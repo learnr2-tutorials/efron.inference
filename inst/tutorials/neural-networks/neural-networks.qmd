@@ -1,0 +1,1311 @@
+---
+title: "Neural Networks and Deep Learning"
+subtitle: "Regularizing feed-forward digit classifiers with weight decay and compressing leukemia gene profiles with bottleneck autoencoders."
+format: live-html
+engine: knitr
+toc: true
+toc-depth: 2
+learnr2:
+  ordering: 18
+---
+
+{{< include _extensions/r-wasm/live/_knitr.qmd >}}
+
+```{r}
+#| label: setup
+#| include: false
+knitr::opts_chunk$set(out.width = "90%")
+library(tidyverse)
+library(CASIdata)
+library(dslabs)
+library(nnet)
+library(broom)
+library(scales)
+```
+
+## Student Information
+
+```{r}
+#| label: student-information-1
+#| echo: false
+learnr2::student_info()
+```
+
+## Introduction
+
+This tutorial covers Chapter 18: Neural Networks and Deep Learning from [*Computer Age Statistical Inference: Algorithms, Evidence, and Data Science*](https://hastie.su.domains/CASI/) by Bradley Efron and Trevor Hastie. You will learn how multi-layer feed-forward networks pair nonlinear hidden activations with backpropagation and $L_2$ weight decay to classify handwritten MNIST digits, and how unsupervised bottleneck autoencoders generalize principal components across `72` acute leukemia microarray profiles.
+
+Open this tutorial in Chrome or Edge so voice recording works.
+
+### Exercise 1
+
+You should be doing this tutorial in a repo named `neural-networks`. If you are not, create one and then connect to it.
+
+Create a new file, `analysis.qmd`, with the title `"Neural Networks and Deep Learning"` and your name as the author. In a bash Terminal, render it:
+
+```bash
+quarto render analysis.qmd
+```
+
+Open `analysis.html` with Live Server (right-click it in the Explorer → **Open with Live Server**) and keep the tab open. It refreshes on every render. Going forward, we will just tell you to "Render" when we want you to take these steps.
+
+Create a `.gitignore` with `analysis_files` followed by a blank line. Commit and push. Use AI however you like.
+
+If `show_file()` fails, it is probably because you have not yet loaded `library(learnr2)` in the R Terminal.
+
+In the R Terminal, run `show_file(".gitignore")`. CP/CR.
+
+```{r}
+#| label: introduction-1
+#| echo: false
+learnr2::question(
+  "You should be doing this tutorial in a repo named neural-networks. If you are not, create one and then connect to it. Create a new file, analysis.qmd, with the title \"Neural Networks and Deep Learning\" and your name as the author. In a bash Terminal, render it: quarto render analysis.qmd Open analysis.html with Live Server (right-click it in the Explorer -> Open with Live Server) and keep the tab open. It refreshes on every render. Going forward, we will just tell you to \"Render\" when we want you to take these steps. Create a .gitignore with analysis_files followed by a blank line. Commit and push. Use AI however you like. If show_file() fails, it is probably because you have not yet loaded library(learnr2) in the R Terminal. In the R Terminal, run show_file(\".gitignore\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+analysis_files
+```
+
+###
+
+Mid-1980s machine learning shifted statistical modeling toward heavily parametrized predictive architectures inspired loosely by biological neurons. Rather than specifying interactions by hand, a neural network passes raw inputs $x_j$ through learned linear combinations $z_\ell^{(2)} = w_{\ell 0}^{(1)} + \sum_{j=1}^p w_{\ell j}^{(1)} x_j$ and smooth nonlinear gates $a_\ell^{(2)} = g(z_\ell^{(2)})$ that construct derived features automatically.
+
+### Exercise 2
+
+Add a chunk to `analysis.qmd` that loads **[tidyverse](https://www.tidyverse.org/)**, **[CASIdata](https://friendly.github.io/CASIdata/)**, **[dslabs](https://cran.r-project.org/package=dslabs)**, **[nnet](https://cran.r-project.org/package=nnet)**, **[broom](https://broom.tidymodels.org/)**, and **[scales](https://scales.r-lib.org/)**, with `#| message: false` so startup messages stay out of the rendered page. Add `execute: echo: false` to the YAML header. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: introduction-2
+#| echo: false
+learnr2::question(
+  "Add a chunk to analysis.qmd that loads tidyverse, CASIdata, dslabs, nnet, broom, and scales, with #| message: false so startup messages stay out of the rendered page. Add execute: echo: false to the YAML header. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+#| message: false
+library(tidyverse)
+library(CASIdata)
+library(dslabs)
+library(nnet)
+library(broom)
+library(scales)
+```
+
+###
+
+Loading **tidyverse** attaches **[dplyr](https://dplyr.tidyverse.org/)**, **[tidyr](https://tidyr.tidyverse.org/)**, **[purrr](https://purrr.tidyverse.org/)**, **[tibble](https://tibble.tidyverse.org/)**, **[stringr](https://stringr.tidyverse.org/)**, and **[ggplot2](https://ggplot2.tidyverse.org/)**, while **broom** tidies generalized linear baselines from base **[stats](https://stat.ethz.ch/R-manual/R-devel/library/stats/html/00Index.html)** and **scales** formats percentage axes cleanly. Venables and Ripley's **nnet** fits single-hidden-layer feed-forward networks and softmax classifiers via quasi-Newton optimization, **dslabs** provides the handwritten MNIST digit subsets `mnist_27` and `mnist_127`, and **CASIdata** provides the `leukemia_small` microarray cohort.
+
+## Feed-forward neural networks and weight decay on MNIST digits
+
+Optical character recognition on the MNIST database (`60,000` training and `10,000` test grayscale images of `28 x 28 = 784` pixels) served as the proving ground where multi-layer neural networks cut test error to `0.93%` against `2.8%` for random forests and `7.2%` for multinomial logistic regression. So that models fit in under a second while exposing exact decision geometry, **dslabs** provides `mnist_27` (`800` training and `200` test images of `2` versus `7`) and `mnist_127` (`1,601` training and `399` test images of `1`, `2`, and `7`), summarizing each `28 x 28` image into upper-left (`x_1`) and lower-right (`x_2`) dark-ink proportions while retaining the curved Bayes probability surface `mnist_27$true_p` across a `125 x 125` (`15,625`-point) grid.
+
+### Exercise 1
+
+Add a new chunk to `analysis.qmd` that loads `mnist_27` with `data(mnist_27, package = "dslabs")`, binds `mnist_27$train` and `mnist_27$test` with a `split` column, and summarizes `n`, `prop_7` (`mean(y == "7")`), `mean_x1`, `sd_x1`, `mean_x2`, and `sd_x2` rounded to `3` decimal places for each `split`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: feed-forward-neural-networks-and-weight-decay-on-mnist-digits-1
+#| echo: false
+learnr2::question(
+  "Add a new chunk to analysis.qmd that loads mnist_27 with data(mnist_27, package = \"dslabs\"), binds mnist_27$train and mnist_27$test with a split column, and summarizes n, prop_7 (mean(y == \"7\")), mean_x1, sd_x1, mean_x2, and sd_x2 rounded to 3 decimal places for each split. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: feed-forward-neural-networks-and-weight-decay-on-mnist-digits-1-answer
+#| echo: true
+data(mnist_27, package = "dslabs")
+bind_rows(
+  mnist_27$train |> mutate(split = "train"),
+  mnist_27$test |> mutate(split = "test")
+) |>
+  summarize(
+    n = n(),
+    prop_7 = round(mean(y == "7"), 3),
+    mean_x1 = round(mean(x_1), 3),
+    sd_x1 = round(sd(x_1), 3),
+    mean_x2 = round(mean(x_2), 3),
+    sd_x2 = round(sd(x_2), 3),
+    .by = split
+  )
+```
+
+###
+
+Classes are balanced across both splits (`49.9%` sevens across the `800` training images and `52.0%` across the `200` test images), with upper-left ink averaging `0.187` (`SD = 0.087`) and lower-right ink averaging `0.288` (`SD = 0.085`). Compressing `784` raw pixels down to two quadrant proportions discards fine stroke detail—raising the irreducible error floor well above `0.93%`—yet gives us `mnist_27$true_p` so we can benchmark every network directly against the exact two-feature Bayes rule.
+
+### Exercise 2
+
+Replace the code in that chunk to compare a linear logistic regression (`glm(I(y == "7") ~ x_1 + x_2, data = mnist_27$train, family = binomial)`) against the exact oracle Bayes classifier from `mnist_27$true_p` (matching each row of `train` and `test` to its nearest `(x_1, x_2)` grid point in `mnist_27$true_p`), displaying `classifier`, `train_err`, and `test_err` rounded to `4` decimal places. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: feed-forward-neural-networks-and-weight-decay-on-mnist-digits-2
+#| echo: false
+learnr2::question(
+  "Replace the code in that chunk to compare a linear logistic regression (glm(I(y == \"7\") ~ x_1 + x_2, data = mnist_27$train, family = binomial)) against the exact oracle Bayes classifier from mnist_27$true_p (matching each row of train and test to its nearest (x_1, x_2) grid point in mnist_27$true_p), displaying classifier, train_err, and test_err rounded to 4 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: feed-forward-neural-networks-and-weight-decay-on-mnist-digits-2-answer
+#| echo: true
+data(mnist_27, package = "dslabs")
+nearest_p <- function(df, grid = mnist_27$true_p) {
+  ux1 <- unique(grid$x_1)
+  ux2 <- unique(grid$x_2)
+  ix1 <- max.col(-outer(df$x_1, ux1, "-")^2, ties.method = "first")
+  ix2 <- max.col(-outer(df$x_2, ux2, "-")^2, ties.method = "first")
+  grid$p[ix1 + (ix2 - 1L) * length(ux1)]
+}
+glm_27 <- glm(I(y == "7") ~ x_1 + x_2, data = mnist_27$train, family = binomial)
+tibble(
+  classifier = c("Linear logistic (glm)", "Oracle Bayes (true_p)"),
+  train_err = round(c(
+    mean((fitted(glm_27) > 0.5) != (mnist_27$train$y == "7")),
+    mean((nearest_p(mnist_27$train) > 0.5) != (mnist_27$train$y == "7"))
+  ), 4),
+  test_err = round(c(
+    mean((predict(glm_27, mnist_27$test, type = "response") > 0.5) != (mnist_27$test$y == "7")),
+    mean((nearest_p(mnist_27$test) > 0.5) != (mnist_27$test$y == "7"))
+  ), 4)
+)
+```
+
+###
+
+Linear logistic regression misclassifies `21.50%` of training digits and `22.50%` of test digits, trailing the curved oracle Bayes rule (`16.75%` on train, `18.00%` on test) by `4.5` percentage points. Without a nonlinear activation $g(\cdot)$ inside the hidden layer, stacking linear weight matrices $W^{(2)} W^{(1)} x$ collapses algebraically into a single matrix $(W^{(2)} W^{(1)}) x$ and reduces the network right back to this straight-line generalized linear model.
+
+### Exercise 3
+
+Backpropagation propagates each layer's error responsibility backward via $\delta^{(k)} = (W^{(k)\top} \delta^{(k+1)}) \circ \dot{g}^{(k)}(z^{(k)})$, multiplying gradients by the activation derivative $\dot{g}(z)$ at every layer. Replace the code in your working chunk to evaluate `sigmoid_grad` (`plogis(z) * (1 - plogis(z))`), `tanh_grad` (`1 - tanh(z)^2`), `relu_grad` (`z > 0`), `leaky_relu_grad` (`1` for `z > 0` else `0.1`), and `softplus_grad` (`plogis(z)`, the derivative of $\log(1 + e^z)$) at `z = c(-4, -1, 0, 1, 4)`, rounded to `4` decimal places. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: feed-forward-neural-networks-and-weight-decay-on-mnist-digits-3
+#| echo: false
+learnr2::question(
+  "Backpropagation propagates each layer's error responsibility backward via delta^(k) = (W^(k)' delta^(k+1)) o g'(z^(k)), multiplying gradients by the activation derivative g'(z) at every layer. Replace the code in your working chunk to evaluate sigmoid_grad (plogis(z) * (1 - plogis(z))), tanh_grad (1 - tanh(z)^2), relu_grad (z > 0), leaky_relu_grad (1 for z > 0 else 0.1), and softplus_grad (plogis(z), the derivative of log(1 + exp(z))) at z = c(-4, -1, 0, 1, 4), rounded to 4 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: feed-forward-neural-networks-and-weight-decay-on-mnist-digits-3-answer
+#| echo: true
+tibble(z = c(-4, -1, 0, 1, 4)) |>
+  mutate(
+    sigmoid_grad = round(plogis(z) * (1 - plogis(z)), 4),
+    tanh_grad = round(1 - tanh(z)^2, 4),
+    relu_grad = if_else(z > 0, 1, 0),
+    leaky_relu_grad = if_else(z > 0, 1, 0.1),
+    softplus_grad = round(plogis(z), 4)
+  )
+```
+
+###
+
+At `|z| = 4`, `sigmoid_grad` shrinks to `0.0177` (even at `z = 0` it peaks at `0.2500`) and `tanh_grad` plunges to `0.0013`, causing multi-layer chain-rule products to vanish when hidden nodes saturate. Rectified linear units $g(z) = \max(0, z)$ preserve an unattenuated derivative of `1` for every positive input while creating exact `0` flat spots for `z < 0`, which leaky ReLU $g_\alpha(z) = z_+ - 0.1 z_-$ remedies by keeping a small `0.1` negative slope.
+
+### Exercise 4
+
+Fit unregularized single-hidden-layer sigmoid neural networks `nnet(y ~ x_1 + x_2, data = mnist_27$train, size = s, decay = 0, maxit = 120, trace = FALSE)` (`set.seed(1)` before each fit) across hidden widths `size = c(2, 5, 15, 30)`, displaying `size`, `n_weights`, `rms_weight` (`round(sqrt(mean(fit$wts^2)), 2)`), `train_err`, and `test_err` rounded to `4` decimal places. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: feed-forward-neural-networks-and-weight-decay-on-mnist-digits-4
+#| echo: false
+learnr2::question(
+  "Fit unregularized single-hidden-layer sigmoid neural networks nnet(y ~ x_1 + x_2, data = mnist_27$train, size = s, decay = 0, maxit = 120, trace = FALSE) (set.seed(1) before each fit) across hidden widths size = c(2, 5, 15, 30), displaying size, n_weights, rms_weight (round(sqrt(mean(fit$wts^2)), 2)), train_err, and test_err rounded to 4 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: feed-forward-neural-networks-and-weight-decay-on-mnist-digits-4-answer
+#| echo: true
+data(mnist_27, package = "dslabs")
+map_dfr(c(2, 5, 15, 30), function(s) {
+  set.seed(1)
+  fit <- nnet(y ~ x_1 + x_2, data = mnist_27$train, size = s, decay = 0, maxit = 120, trace = FALSE)
+  tibble(
+    size = s,
+    n_weights = length(fit$wts),
+    rms_weight = round(sqrt(mean(fit$wts^2)), 2),
+    train_err = round(mean(predict(fit, mnist_27$train, type = "class") != mnist_27$train$y), 4),
+    test_err = round(mean(predict(fit, mnist_27$test, type = "class") != mnist_27$test$y), 4)
+  )
+})
+```
+
+###
+
+Each hidden unit carries `3` incoming parameters (`bias`, `x_1`, `x_2`) and `1` outgoing weight plus `1` output bias ($4s + 1$ total weights, climbing from `9` to `121`), and `nnet()` draws small random starting weights because initializing all weights at zero would lock every hidden unit into identical symmetric updates. Expanding from `2` to `5` hidden units drops `test_err` from `0.2250` to `0.1650`, whereas widening an unpenalized layer to `30` units pushes `train_err` down to `0.1638` while leaving `rms_weight` at `12.04` and degrading `test_err` to `0.2000`.
+
+### Exercise 5
+
+Modern neural-network practice keeps an abundant hidden layer and controls overfitting through quadratic weight decay, adding $\lambda J(W) = \frac{\lambda}{2} \sum w^2$ to binomial deviance just like ridge regression. Replace the code in that chunk to hold `size = 30` (`maxit = 120`, `set.seed(1)` before each fit) fixed across `decay = c(0, 0.01, 0.05, 0.20)` and display `decay`, `rms_weight`, `train_err`, `test_err`, and `oracle_test_err` (`0.1800` from `mnist_27$true_p`). Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: feed-forward-neural-networks-and-weight-decay-on-mnist-digits-5
+#| echo: false
+learnr2::question(
+  "Modern neural-network practice keeps an abundant hidden layer and controls overfitting through quadratic weight decay, adding lambda J(W) = (lambda / 2) sum(w^2) to binomial deviance just like ridge regression. Replace the code in that chunk to hold size = 30 (maxit = 120, set.seed(1) before each fit) fixed across decay = c(0, 0.01, 0.05, 0.20) and display decay, rms_weight, train_err, test_err, and oracle_test_err (0.1800 from mnist_27$true_p). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: feed-forward-neural-networks-and-weight-decay-on-mnist-digits-5-answer
+#| echo: true
+data(mnist_27, package = "dslabs")
+ux1 <- unique(mnist_27$true_p$x_1)
+ux2 <- unique(mnist_27$true_p$x_2)
+ix1 <- max.col(-outer(mnist_27$test$x_1, ux1, "-")^2, ties.method = "first")
+ix2 <- max.col(-outer(mnist_27$test$x_2, ux2, "-")^2, ties.method = "first")
+oracle_err <- mean((mnist_27$true_p$p[ix1 + (ix2 - 1L) * length(ux1)] > 0.5) !=
+  (mnist_27$test$y == "7"))
+
+map_dfr(c(0, 0.01, 0.05, 0.20), function(lam) {
+  set.seed(1)
+  fit <- nnet(y ~ x_1 + x_2, data = mnist_27$train, size = 30, decay = lam, maxit = 120, trace = FALSE)
+  tibble(
+    decay = lam,
+    rms_weight = round(sqrt(mean(fit$wts^2)), 2),
+    train_err = round(mean(predict(fit, mnist_27$train, type = "class") != mnist_27$train$y), 4),
+    test_err = round(mean(predict(fit, mnist_27$test, type = "class") != mnist_27$test$y), 4),
+    oracle_test_err = round(oracle_err, 4)
+  )
+})
+```
+
+###
+
+Introducing light weight decay (`decay = 0.01`) shrinks `rms_weight` nearly fivefold from `12.04` down to `2.61`, keeping `train_err` at `0.1650` while cutting `test_err` from `0.2000` to `0.1650`—within one binomial standard error (`0.027`) of the `0.1800` empirical oracle rate on these `200` test digits (`0.1476` across all `15,625` grid cells). Pushing `decay` up to `0.20` compresses `rms_weight` to `1.19` and flattens the network back to the `0.2250` linear-logistic error rate.
+
+### Exercise 6
+
+Record a spoken explanation describing what that `30`-unit weight-decay comparison table shows for root-mean-square weight size, training error, test error, and the oracle Bayes benchmark.
+
+```{r}
+#| label: feed-forward-neural-networks-and-weight-decay-on-mnist-digits-6
+#| echo: false
+learnr2::question(
+  "Record a spoken explanation describing what that 30-unit weight-decay comparison table shows for root-mean-square weight size, training error, test error, and the oracle Bayes benchmark.",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+On the `30`-unit network with `121` parameters, setting `decay = 0` lets root-mean-square weights reach `12.04`, pushing training error to `0.1638` while test error rises to `0.2000`. Adding `decay = 0.01` shrinks `rms_weight` to `2.61` and lowers test error to `0.1650`, matching the `0.1800` oracle Bayes test benchmark within sampling variability, whereas heavy regularization at `decay = 0.20` shrinks `rms_weight` to `1.19` and raises both training and test error above `0.21`.
+
+###
+
+When datasets scale to tens of thousands of images—such as a three-hidden-layer `(1024, 1024, 2048)` network with nearly `4` million weights on full `784`-pixel MNIST, or a `13`-layer `50`-million-parameter convolutional network on `32 x 32 x 3` CIFAR-100 color images—full-sample optimization gives way to mini-batch stochastic gradient descent with momentum and adaptive learning-rate annealing across hundreds of training epochs. Convolutional layers tame image dimensionality further through weight sharing (`2 x 2` or `3 x 3` local filters scanned across every patch) paired with `2 x 2` max-pooling blocks that impart local translation invariance.
+
+### Exercise 7
+
+In your own words, restate why unregularized wide neural networks overfit training digits and how weight decay, dropout, or early stopping restrains effective capacity.
+
+```{r}
+#| label: feed-forward-neural-networks-and-weight-decay-on-mnist-digits-7
+#| echo: false
+learnr2::question(
+  "In your own words, restate why unregularized wide neural networks overfit training digits and how weight decay, dropout, or early stopping restrains effective capacity.",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+Without a penalty, dozens or thousands of hidden units adopt huge positive and negative weights that carve sharp, step-like kinks around individual noisy training digits, lowering training deviance while hurting held-out accuracy. Weight decay pulls weights toward zero so hidden sigmoids stay smooth, dropout randomly zeroes a fraction $\phi$ of activations and scales survivors by $1 / (1 - \phi)$ so neurons cannot co-adapt, and early stopping halts gradient descent on validation data before weights grow extreme.
+
+###
+
+For $M$-class problems ($M = 10$ on full MNIST, or $M = 3$ on digits `1`, `2`, and `7` in `mnist_127`), the output layer replaces a single logistic gate with the symmetric softmax map:
+
+$$
+g_m^{(K)}(z^{(K)}) = \frac{\exp(z_m^{(K)})}{\sum_{\ell=1}^M \exp(z_\ell^{(K)})}
+$$
+
+This transformation maps unconstrained output scores $z_1^{(K)}, \dots, z_M^{(K)}$ into strictly positive class probabilities summing to `1` for every image.
+
+### Exercise 8
+
+Load `mnist_127` (`data(mnist_127, package = "dslabs")`, `1,601` training and `399` test images across digits `1`, `2`, and `7`) and compare `multinom(y ~ x_1 + x_2, data = mnist_127$train, trace = FALSE)` against two `10`-unit softmax neural networks (`nnet(..., size = 10, decay = 0, maxit = 100, trace = FALSE)` and `decay = 0.02`, each preceded by `set.seed(1)`), displaying `model`, `n_weights`, `rms_weight`, `train_err`, and `test_err`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: feed-forward-neural-networks-and-weight-decay-on-mnist-digits-8
+#| echo: false
+learnr2::question(
+  "Load mnist_127 (data(mnist_127, package = \"dslabs\"), 1,601 training and 399 test images across digits 1, 2, and 7) and compare multinom(y ~ x_1 + x_2, data = mnist_127$train, trace = FALSE) against two 10-unit softmax neural networks (nnet(..., size = 10, decay = 0, maxit = 100, trace = FALSE) and decay = 0.02, each preceded by set.seed(1)), displaying model, n_weights, rms_weight, train_err, and test_err. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: feed-forward-neural-networks-and-weight-decay-on-mnist-digits-8-answer
+#| echo: true
+data(mnist_127, package = "dslabs")
+fit_multinom <- multinom(y ~ x_1 + x_2, data = mnist_127$train, trace = FALSE)
+set.seed(1)
+fit_127_0 <- nnet(y ~ x_1 + x_2, data = mnist_127$train, size = 10, decay = 0, maxit = 100, trace = FALSE)
+set.seed(1)
+fit_127_r <- nnet(y ~ x_1 + x_2, data = mnist_127$train, size = 10, decay = 0.02, maxit = 100, trace = FALSE)
+
+tibble(
+  model = c(
+    "Linear softmax (multinom)",
+    "Softmax NN (size = 10, decay = 0)",
+    "Softmax NN (size = 10, decay = 0.02)"
+  ),
+  n_weights = c(length(coef(fit_multinom)), length(fit_127_0$wts), length(fit_127_r$wts)),
+  rms_weight = round(c(
+    sqrt(mean(coef(fit_multinom)^2)),
+    sqrt(mean(fit_127_0$wts^2)),
+    sqrt(mean(fit_127_r$wts^2))
+  ), 2),
+  train_err = round(c(
+    mean(predict(fit_multinom, mnist_127$train) != mnist_127$train$y),
+    mean(predict(fit_127_0, mnist_127$train, type = "class") != mnist_127$train$y),
+    mean(predict(fit_127_r, mnist_127$train, type = "class") != mnist_127$train$y)
+  ), 4),
+  test_err = round(c(
+    mean(predict(fit_multinom, mnist_127$test) != mnist_127$test$y),
+    mean(predict(fit_127_0, mnist_127$test, type = "class") != mnist_127$test$y),
+    mean(predict(fit_127_r, mnist_127$test, type = "class") != mnist_127$test$y)
+  ), 4)
+)
+```
+
+###
+
+Adding a `10`-unit nonlinear hidden layer ahead of the `3`-class softmax output (`3 * 10 = 30` input-to-hidden weights plus `3 * 11 = 33` hidden-to-output weights, `63` total) slashes three-digit test error from `37.09%` (`0.3709`) under linear `multinom()` down to `24.31%` (`0.2431`), and `decay = 0.02` compresses `rms_weight` more than twofold (`11.62` down to `5.20`) while trimming test error further to `24.06%` (`0.2406`).
+
+### Exercise 9
+
+Verify the algebraic equivalence between inverted dropout and ridge regression (Srivastava et al., 2014, and Wager et al., 2013) on standardized `mnist_27$train` predictors (`X_dm <- scale(as.matrix(mnist_27$train[, c("x_1", "x_2")]))`) and centered digit-`7` indicator (`y_num`) at dropout fraction `phi = 0.30`. Compare `ols_coef`, the exact generalized ridge solution $(X^\top X + \frac{\phi}{1 - \phi} \operatorname{diag}(\|x_1\|^2, \|x_2\|^2))^{-1} X^\top y$ (`exact_ridge_equiv`), and the mean slope across `500` random dropout masks (`dropout_mc_mean`, `set.seed(1)`, where each entry of `X_dm` is zeroed with probability `0.30` and scaled by `1 / 0.70` otherwise) rounded to `3` decimal places. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: feed-forward-neural-networks-and-weight-decay-on-mnist-digits-9
+#| echo: false
+learnr2::question(
+  "Verify the algebraic equivalence between inverted dropout and ridge regression (Srivastava et al., 2014, and Wager et al., 2013) on standardized mnist_27$train predictors (X_dm <- scale(as.matrix(mnist_27$train[, c(\"x_1\", \"x_2\")]))) and centered digit-7 indicator (y_num) at dropout fraction phi = 0.30. Compare ols_coef, the exact generalized ridge solution (X'X + (phi / (1 - phi)) diag(||x_1||^2, ||x_2||^2))^(-1) X'y (exact_ridge_equiv), and the mean slope across 500 random dropout masks (dropout_mc_mean, set.seed(1), where each entry of X_dm is zeroed with probability 0.30 and scaled by 1 / 0.70 otherwise) rounded to 3 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: feed-forward-neural-networks-and-weight-decay-on-mnist-digits-9-answer
+#| echo: true
+data(mnist_27, package = "dslabs")
+X_dm <- scale(as.matrix(mnist_27$train[, c("x_1", "x_2")]))
+y_num <- scale(as.numeric(mnist_27$train$y == "7"), scale = FALSE)[, 1]
+phi <- 0.30
+D_mat <- diag(colSums(X_dm^2))
+beta_ols <- as.numeric(solve(crossprod(X_dm), crossprod(X_dm, y_num)))
+beta_ridge <- as.numeric(solve(crossprod(X_dm) + (phi / (1 - phi)) * D_mat, crossprod(X_dm, y_num)))
+
+set.seed(1)
+drop_draws <- replicate(500, {
+  Xd <- X_dm * matrix(rbinom(length(X_dm), 1, 1 - phi) / (1 - phi), nrow = nrow(X_dm))
+  as.numeric(solve(crossprod(Xd), crossprod(Xd, y_num)))
+})
+
+tibble(
+  predictor = c("x_1 (upper-left ink)", "x_2 (lower-right ink)"),
+  ols_coef = round(beta_ols, 3),
+  exact_ridge_equiv = round(beta_ridge, 3),
+  dropout_mc_mean = round(rowMeans(drop_draws), 3)
+)
+```
+
+###
+
+Dropping `30%` of node inputs at random shrinks `x_1`'s slope from `0.335` to `0.218` and `x_2`'s slope from `-0.114` to `-0.050`, matching the closed-form $\frac{\phi}{1 - \phi} D$ ridge formula to three decimal places (`0.218` and `-0.050`). Adding small random affine or shading distortions to training images ("learning with hints") induces a closely related quadratic ridge penalty by forcing weights to remain stable across perturbed copies of the same label.
+
+### Exercise 10
+
+Make a rough plot of the `200` test digits in `mnist_27$test` (`x_2` against `x_1`, colored by `y`), overlaid with `geom_contour(breaks = 0.5)` evaluated on `mnist_27$true_p` comparing the unregularized `size = 30, decay = 0` network (`maxit = 120`, `set.seed(1)`) in solid black against the oracle Bayes probability `p` in dashed red. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: feed-forward-neural-networks-and-weight-decay-on-mnist-digits-10
+#| echo: false
+learnr2::question(
+  "Make a rough plot of the 200 test digits in mnist_27$test (x_2 against x_1, colored by y), overlaid with geom_contour(breaks = 0.5) evaluated on mnist_27$true_p comparing the unregularized size = 30, decay = 0 network (maxit = 120, set.seed(1)) in solid black against the oracle Bayes probability p in dashed red. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: feed-forward-neural-networks-and-weight-decay-on-mnist-digits-10-answer
+#| echo: true
+#| fig-alt: "Scatterplot of 200 MNIST test digits (2 versus 7) across upper-left ink x_1 (0 to 0.52) and lower-right ink x_2 (0 to 0.61), overlaid with a smooth curved dashed red oracle Bayes p = 0.50 contour and a jagged solid black contour from an unregularized 30-unit neural network that carves isolated loops and sharp bends in sparse corners."
+data(mnist_27, package = "dslabs")
+set.seed(1)
+fit_unreg <- nnet(y ~ x_1 + x_2, data = mnist_27$train, size = 30, decay = 0, maxit = 120, trace = FALSE)
+grid_rough <- mnist_27$true_p |>
+  mutate(pred_p = as.numeric(predict(fit_unreg, mnist_27$true_p, type = "raw")))
+
+ggplot(mnist_27$test, aes(x = x_1, y = x_2)) +
+  geom_point(aes(color = y), alpha = 0.75) +
+  geom_contour(data = grid_rough, aes(z = p), breaks = 0.5, color = "firebrick", linetype = "dashed") +
+  geom_contour(data = grid_rough, aes(z = pred_p), breaks = 0.5, color = "black")
+```
+
+###
+
+Look at how the solid black `decay = 0` contour twists into sharp zigzags and spurious islands away from the central data cloud, chasing isolated training digits wherever the `121` unpenalized weights grow large.
+
+### Exercise 11
+
+Polish that boundary comparison into a two-panel faceted chart (`facet_wrap(~ panel)`) contrasting `Unregularized (size = 30, decay = 0)` (`20.0%` test error) and `Weight Decay (size = 30, decay = 0.01)` (`16.5%` test error) `p = 0.50` solid contours against the dashed oracle Bayes `p = 0.50` contour across the `200` `mnist_27$test` digits. Format both ink-proportion axes with `label_percent()`, apply `theme_minimal()` with the legend on top, and include a clear title, a takeaway subtitle citing the `20.0%` versus `16.5%` test errors, readable axis labels, and a source caption. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: feed-forward-neural-networks-and-weight-decay-on-mnist-digits-11
+#| echo: false
+learnr2::question(
+  "Polish that boundary comparison into a two-panel faceted chart (facet_wrap(~ panel)) contrasting Unregularized (size = 30, decay = 0) (20.0% test error) and Weight Decay (size = 30, decay = 0.01) (16.5% test error) p = 0.50 solid contours against the dashed oracle Bayes p = 0.50 contour across the 200 mnist_27$test digits. Format both ink-proportion axes with label_percent(), apply theme_minimal() with the legend on top, and include a clear title, a takeaway subtitle citing the 20.0% versus 16.5% test errors, readable axis labels, and a source caption. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: feed-forward-neural-networks-and-weight-decay-on-mnist-digits-11-answer
+#| echo: true
+#| fig-alt: "Two-panel faceted scatterplot of 200 MNIST test digits (2 versus 7) by upper-left ink proportion (0% to 52%) and lower-right ink proportion (0% to 61%). In the left panel, the unregularized 30-unit network (20.0% test error) traces jagged loops around sparse regions, whereas in the right panel, L2 weight decay (decay = 0.01, 16.5% test error) smooths the solid decision boundary right onto the curved dashed oracle Bayes contour."
+data(mnist_27, package = "dslabs")
+set.seed(1)
+fit_unreg <- nnet(y ~ x_1 + x_2, data = mnist_27$train, size = 30, decay = 0, maxit = 120, trace = FALSE)
+set.seed(1)
+fit_reg <- nnet(y ~ x_1 + x_2, data = mnist_27$train, size = 30, decay = 0.01, maxit = 120, trace = FALSE)
+
+grid_panels <- bind_rows(
+  mnist_27$true_p |>
+    mutate(
+      panel = "Unregularized (size = 30, decay = 0)",
+      pred_p = as.numeric(predict(fit_unreg, mnist_27$true_p, type = "raw"))
+    ),
+  mnist_27$true_p |>
+    mutate(
+      panel = "Weight Decay (size = 30, decay = 0.01)",
+      pred_p = as.numeric(predict(fit_reg, mnist_27$true_p, type = "raw"))
+    )
+) |>
+  mutate(panel = factor(panel, levels = c(
+    "Unregularized (size = 30, decay = 0)",
+    "Weight Decay (size = 30, decay = 0.01)"
+  )))
+
+test_panels <- bind_rows(
+  mnist_27$test |> mutate(panel = "Unregularized (size = 30, decay = 0)"),
+  mnist_27$test |> mutate(panel = "Weight Decay (size = 30, decay = 0.01)")
+) |>
+  mutate(
+    panel = factor(panel, levels = levels(grid_panels$panel)),
+    digit = paste("Digit", y)
+  )
+
+ggplot(test_panels, aes(x = x_1, y = x_2)) +
+  geom_point(aes(color = digit), alpha = 0.75, size = 1.8) +
+  geom_contour(
+    data = grid_panels,
+    aes(z = p),
+    breaks = 0.5,
+    linetype = "dashed",
+    color = "gray30",
+    linewidth = 0.8
+  ) +
+  geom_contour(
+    data = grid_panels,
+    aes(z = pred_p),
+    breaks = 0.5,
+    color = "#1a202c",
+    linewidth = 0.9
+  ) +
+  facet_wrap(~ panel) +
+  scale_x_continuous(labels = label_percent()) +
+  scale_y_continuous(labels = label_percent()) +
+  theme_minimal() +
+  theme(legend.position = "top") +
+  labs(
+    title = "Neural Network Decision Boundaries on Held-Out MNIST Digits (2 vs. 7)",
+    subtitle = "L2 weight decay (decay = 0.01) eliminates jagged overfitting loops and cuts 30-unit test error\nfrom 20.0% to 16.5%, closely tracking the dashed oracle Bayes p = 0.50 curve",
+    x = "Upper-Left Quadrant Ink Proportion",
+    y = "Lower-Right Quadrant Ink Proportion",
+    color = NULL,
+    caption = "Source: LeCun and Cortes (2010) MNIST corpus via dslabs::mnist_27 (800 train, 200 test digits)"
+  )
+```
+
+###
+
+Notice how keeping all `30` hidden units (`121` parameters) while penalizing squared weights lets the right-hand network bend smoothly through the upper-left corner—where curved strokes of `2` and `7` overlap—without chasing outlier points in empty regions.
+
+### Exercise 12
+
+Describe out loud what your finished two-panel MNIST neural-network boundary graphic shows.
+
+```{r}
+#| label: feed-forward-neural-networks-and-weight-decay-on-mnist-digits-12
+#| echo: false
+learnr2::question(
+  "Describe out loud what your finished two-panel MNIST neural-network boundary graphic shows.",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+The two-panel plot displays `200` held-out MNIST `2` and `7` digits by upper-left and lower-right ink percentages, comparing each `30`-unit neural network's solid `p = 0.50` decision boundary against the dashed curved oracle Bayes boundary. Without regularization in the left panel, the `121`-weight network weaves jagged loops and reaches `20.0%` test error, whereas adding `decay = 0.01` in the right panel smooths the curve right along the Bayes boundary and cuts test error to `16.5%`.
+
+###
+
+Neural networks also adapt immediately to *unsupervised* learning when class labels are absent: setting the target equal to the input vector $x_i$ itself turns a hidden bottleneck layer into a nonlinear cousin of principal components.
+
+### Exercise 13
+
+Commit `analysis.qmd` with the message below, and push.
+
+```default
+Compare unregularized and weight-decay MNIST neural networks
+```
+
+In the bash Terminal, run `git log --oneline -3`. CP/CR.
+
+```{r}
+#| label: feed-forward-neural-networks-and-weight-decay-on-mnist-digits-13
+#| echo: false
+learnr2::question(
+  "Commit analysis.qmd with the message below, and push. Compare unregularized and weight-decay MNIST neural networks In the bash Terminal, run `git log --oneline -3`. CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+8c42b19 (HEAD -> main, origin/main) Compare unregularized and weight-decay MNIST neural networks
+3f10a44 Initial commit
+```
+
+###
+
+While supervised networks require labeled responses $y_i$, unlabeled images and genomic profiles are often far cheaper to collect than expert diagnoses. Autoencoders compress unlabeled $p$-dimensional vectors $x_i$ through a narrow $q$-unit hidden bottleneck ($q < p$) and train the network to reconstruct $x_i$ at the output layer.
+
+## Bottleneck autoencoders versus principal components
+
+Principal component analysis (PCA) finds the $q$-dimensional orthonormal matrix $V \in \mathbb{R}^{p \times q}$ minimizing total squared Euclidean reconstruction error $\sum_{i=1}^n \|x_i - V V^\top x_i\|_2^2$, and an autoencoder generalizes that problem by inserting nonlinear hidden gates between input and output. In **CASIdata**, `leukemia_small` stores `3,571` pre-standardized gene expression rows (`mean = 0`, `SD = 1`) across `72` acute leukemia columns (`47` `ALL` and `25` `AML` patients). So that nonlinear bottleneck networks converge in under half a second while preserving dominant cross-gene correlation without peeking at `ALL`/`AML` labels, we transpose to `72` patient rows and select the `20` genes with the largest squared loadings across the first `3` unsupervised principal axes of the full `72 x 3,571` matrix.
+
+### Exercise 1
+
+Start a new chunk in `analysis.qmd` that loads `leukemia_small` (`data(leukemia_small, package = "CASIdata")`), transposes it to `leuk_mat` (`72 x 3,571`), extracts `subtype` (`"AML"` vs `"ALL"` from `colnames(leukemia_small)`), selects the `20` genes `X` with largest `rowSums(svd(leuk_mat, nu = 0, nv = 3)$v^2)`, and summarizes `n_patients`, `n_all`, `n_aml`, `total_genes`, `selected_genes`, `mean_gene_sd`, and `mean_abs_cor` (mean absolute off-diagonal correlation across `X`) rounded to `3` decimal places. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: bottleneck-autoencoders-versus-principal-components-1
+#| echo: false
+learnr2::question(
+  "Start a new chunk in analysis.qmd that loads leukemia_small (data(leukemia_small, package = \"CASIdata\")), transposes it to leuk_mat (72 x 3,571), extracts subtype (\"AML\" vs \"ALL\" from colnames(leukemia_small)), selects the 20 genes X with largest rowSums(svd(leuk_mat, nu = 0, nv = 3)$v^2), and summarizes n_patients, n_all, n_aml, total_genes, selected_genes, mean_gene_sd, and mean_abs_cor (mean absolute off-diagonal correlation across X) rounded to 3 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: bottleneck-autoencoders-versus-principal-components-1-answer
+#| echo: true
+data(leukemia_small, package = "CASIdata")
+leuk_mat <- t(as.matrix(leukemia_small))
+subtype <- if_else(str_starts(colnames(leukemia_small), "AML"), "AML", "ALL")
+X <- leuk_mat[, order(rowSums(svd(leuk_mat, nu = 0, nv = 3)$v^2), decreasing = TRUE)[1:20]]
+
+tibble(
+  n_patients = nrow(leuk_mat),
+  n_all = sum(subtype == "ALL"),
+  n_aml = sum(subtype == "AML"),
+  total_genes = ncol(leuk_mat),
+  selected_genes = ncol(X),
+  mean_gene_sd = round(mean(apply(X, 2, sd)), 3),
+  mean_abs_cor = round(mean(abs(cor(X)[upper.tri(cor(X))])), 3)
+)
+```
+
+###
+
+Across all `72` patients (`47` `ALL` and `25` `AML`), each gene in `leukemia_small` already carries unit standard deviation (`mean_gene_sd = 1`), so a zero-rank baseline predicting `0` everywhere has reconstruction MSE equal to `(71 / 72) * 1 = 0.9861`. Because our `20` unsupervised high-loading genes share strong co-regulation (`mean_abs_cor = 0.389`), low-dimensional bottlenecks can capture substantial shared variance without consulting `subtype`.
+
+### Exercise 2
+
+Verify mathematically and numerically that removing the hidden nonlinearity reduces a rank-$q$ autoencoder $\widehat{X} = X W^{(1)} W^{(2)}$ (`W1` is `20 x q`, `W2` is `q x 20`, no orthogonality imposed) to the exact Eckart–Young PCA subspace. Replace the code in that chunk to compare `pca_mse` from `prcomp(X, center = FALSE, scale. = FALSE)` against `linear_nn_mse` optimized from random Gaussian weights (`set.seed(1)`, `optim(..., method = "BFGS")`) across `q = c(1, 2, 3, 5)`, displaying `q`, `pca_mse`, `linear_nn_mse` (both rounded to `4` decimals), `abs_mse_diff`, and `max_offdiag_w1` (maximum absolute off-diagonal entry of $W^{(1)\top} W^{(1)}$, rounded to `3` decimals). Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: bottleneck-autoencoders-versus-principal-components-2
+#| echo: false
+learnr2::question(
+  "Verify mathematically and numerically that removing the hidden nonlinearity reduces a rank-q autoencoder X_hat = X W^(1) W^(2) (W1 is 20 x q, W2 is q x 20, no orthogonality imposed) to the exact Eckart-Young PCA subspace. Replace the code in that chunk to compare pca_mse from prcomp(X, center = FALSE, scale. = FALSE) against linear_nn_mse optimized from random Gaussian weights (set.seed(1), optim(..., method = \"BFGS\")) across q = c(1, 2, 3, 5), displaying q, pca_mse, linear_nn_mse (both rounded to 4 decimals), abs_mse_diff, and max_offdiag_w1 (maximum absolute off-diagonal entry of W^(1)' W^(1), rounded to 3 decimals). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: bottleneck-autoencoders-versus-principal-components-2-answer
+#| echo: true
+data(leukemia_small, package = "CASIdata")
+leuk_mat <- t(as.matrix(leukemia_small))
+X <- leuk_mat[, order(rowSums(svd(leuk_mat, nu = 0, nv = 3)$v^2), decreasing = TRUE)[1:20]]
+pca_x <- prcomp(X, center = FALSE, scale. = FALSE)
+
+map_dfr(c(1, 2, 3, 5), function(q) {
+  X_pca <- pca_x$x[, 1:q, drop = FALSE] %*% t(pca_x$rotation[, 1:q, drop = FALSE])
+  p <- ncol(X)
+  set.seed(1)
+  init <- rnorm(2 * p * q, sd = 0.1)
+  loss_fn <- function(par) {
+    W1 <- matrix(par[1:(p * q)], p, q)
+    W2 <- matrix(par[(p * q + 1):(2 * p * q)], q, p)
+    mean((X - X %*% W1 %*% W2)^2)
+  }
+  grad_fn <- function(par) {
+    W1 <- matrix(par[1:(p * q)], p, q)
+    W2 <- matrix(par[(p * q + 1):(2 * p * q)], q, p)
+    R <- (X %*% W1 %*% W2 - X) * (2 / length(X))
+    c(as.vector(t(X) %*% R %*% t(W2)), as.vector(t(W1) %*% t(X) %*% R))
+  }
+  opt <- optim(init, loss_fn, grad_fn, method = "BFGS", control = list(maxit = 200))
+  W1_hat <- matrix(opt$par[1:(p * q)], p, q)
+  gram <- t(W1_hat) %*% W1_hat
+  max_off <- if (q == 1) 0 else max(abs(gram[upper.tri(gram)]))
+  tibble(
+    q = q,
+    pca_mse = round(mean((X - X_pca)^2), 4),
+    linear_nn_mse = round(opt$value, 4),
+    abs_mse_diff = round(abs(mean((X - X_pca)^2) - opt$value), 7),
+    max_offdiag_w1 = round(max_off, 3)
+  )
+})
+```
+
+###
+
+At every bottleneck rank (`q = 1, 2, 3, 5`), unconstrained gradient optimization reproduces the exact `prcomp()` MSE (`0.6231`, `0.3202`, `0.2535`, and `0.1855`, differing by at most `0.0000001`), even though the learned encoder columns $W^{(1)}$ are rotated and non-orthogonal (`max_offdiag_w1 = 1.330` at `q = 3`). Linear bottlenecks identify the principal subspace $\operatorname{col}(V_q)$ without uniquely fixing its coordinate axes.
+
+### Exercise 3
+
+Now test nonlinear sigmoid bottlenecks across `q = c(1, 2, 3, 5)` (`set.seed(1)` before each fit): compare `pca_mse` against a single-hidden-layer linear-decoder autoencoder (`nnet(X, X, size = q, linout = TRUE, decay = 1e-3, maxit = 250, trace = FALSE)`) and a two-stage curved-decoder autoencoder that maps the $q$-unit sigmoid bottleneck `Z_q` through an `8`-unit nonlinear hidden layer (`nnet(Z_q, X, size = 8, linout = TRUE, decay = 0.02, maxit = 250, trace = FALSE)`), displaying `q`, `pca_mse`, `ae_linear_decoder_mse`, `ae_curved_decoder_mse`, and `pct_reduction` (`100 * (pca_mse - ae_curved_decoder_mse) / pca_mse`). Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: bottleneck-autoencoders-versus-principal-components-3
+#| echo: false
+learnr2::question(
+  "Now test nonlinear sigmoid bottlenecks across q = c(1, 2, 3, 5) (set.seed(1) before each fit): compare pca_mse against a single-hidden-layer linear-decoder autoencoder (nnet(X, X, size = q, linout = TRUE, decay = 1e-3, maxit = 250, trace = FALSE)) and a two-stage curved-decoder autoencoder that maps the q-unit sigmoid bottleneck Z_q through an 8-unit nonlinear hidden layer (nnet(Z_q, X, size = 8, linout = TRUE, decay = 0.02, maxit = 250, trace = FALSE)), displaying q, pca_mse, ae_linear_decoder_mse, ae_curved_decoder_mse, and pct_reduction (100 * (pca_mse - ae_curved_decoder_mse) / pca_mse). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: bottleneck-autoencoders-versus-principal-components-3-answer
+#| echo: true
+data(leukemia_small, package = "CASIdata")
+leuk_mat <- t(as.matrix(leukemia_small))
+X <- leuk_mat[, order(rowSums(svd(leuk_mat, nu = 0, nv = 3)$v^2), decreasing = TRUE)[1:20]]
+pca_x <- prcomp(X, center = FALSE, scale. = FALSE)
+
+map_dfr(c(1, 2, 3, 5), function(q) {
+  X_pca <- pca_x$x[, 1:q, drop = FALSE] %*% t(pca_x$rotation[, 1:q, drop = FALSE])
+  set.seed(1)
+  ae1 <- nnet(X, X, size = q, linout = TRUE, decay = 1e-3, maxit = 250, trace = FALSE)
+  W_in <- matrix(ae1$wts[1:((ncol(X) + 1) * q)], nrow = ncol(X) + 1, ncol = q)
+  Z_q <- plogis(cbind(1, X) %*% W_in)
+  set.seed(1)
+  ae2 <- nnet(Z_q, X, size = 8, linout = TRUE, decay = 0.02, maxit = 250, trace = FALSE)
+  pca_m <- mean((X - X_pca)^2)
+  nl_m <- mean((X - fitted(ae2))^2)
+  tibble(
+    q = q,
+    pca_mse = round(pca_m, 4),
+    ae_linear_decoder_mse = round(mean((X - fitted(ae1))^2), 4),
+    ae_curved_decoder_mse = round(nl_m, 4),
+    pct_reduction = round(100 * (pca_m - nl_m) / pca_m, 1)
+  )
+})
+```
+
+###
+
+Notice two distinct phenomena in that table. First, a single-hidden-layer autoencoder with a *linear* output layer (`ae_linear_decoder_mse`) never beats `pca_mse` (`0.6233` vs `0.6231` at `q = 1`, `0.3206` vs `0.3202` at `q = 2`, and `0.2842` vs `0.2535` at `q = 3` from a local minimum), because linear output weights $W^{(2)}$ still restrict every reconstructed vector $\widehat{x}_i$ to a flat $q$-dimensional plane (Bourlard and Kamp, 1988). Second, stacking a nonlinear hidden decoder stage (`ae_curved_decoder_mse`) lets the $q$-coordinate code bend into a curved manifold in $\mathbb{R}^{20}$, cutting full-sample reconstruction MSE below PCA by `10.6%` at `q = 1` (`0.5567`), `12.7%` at `q = 2` (`0.2794`), and `14.1%` at `q = 5` (`0.1593`).
+
+### Exercise 4
+
+Record a spoken explanation describing what that `q = 1, 2, 3, 5` table shows across linear PCA, the single-layer linear-decoder autoencoder, and the two-stage curved-decoder autoencoder.
+
+```{r}
+#| label: bottleneck-autoencoders-versus-principal-components-4
+#| echo: false
+learnr2::question(
+  "Record a spoken explanation describing what that q = 1, 2, 3, 5 table shows across linear PCA, the single-layer linear-decoder autoencoder, and the two-stage curved-decoder autoencoder.",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+Across bottleneck ranks `q = 1, 2, 3, 5`, linear PCA lowers reconstruction MSE from `0.6231` down to `0.1855`. A single-hidden-layer sigmoid autoencoder with a linear output layer cannot beat PCA at any rank—matching `0.3206` at `q = 2` and stalling at `0.2842` at `q = 3`—because its linear decoder stays confined to a flat $q$-dimensional subspace, whereas adding a nonlinear decoder stage bends the reconstruction manifold and cuts MSE by `5.7%` to `14.1%`.
+
+###
+
+In-sample MSE rewards extra decoder parameters automatically, so statistical inference asks whether curved decoding still wins on held-out patients when $n = 72$ is small.
+
+### Exercise 5
+
+Split the `72` patients into `52` training and `20` held-out test patients (`set.seed(1); tr_idx <- sample(seq_len(nrow(X)), 52)`) and evaluate held-out reconstruction MSE across `q = c(1, 2, 3, 5)` for `prcomp(X_tr, center = TRUE, scale. = FALSE)`, the single-layer autoencoder (`decay = 0.02`), and the two-stage curved-decoder autoencoder (`decay = 0.10`), displaying `q`, `pca_test_mse`, `ae_1layer_test_mse`, and `ae_curved_test_mse` rounded to `4` decimal places. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: bottleneck-autoencoders-versus-principal-components-5
+#| echo: false
+learnr2::question(
+  "Split the 72 patients into 52 training and 20 held-out test patients (set.seed(1); tr_idx <- sample(seq_len(nrow(X)), 52)) and evaluate held-out reconstruction MSE across q = c(1, 2, 3, 5)` for prcomp(X_tr, center = TRUE, scale. = FALSE), the single-layer autoencoder (decay = 0.02), and the two-stage curved-decoder autoencoder (decay = 0.10), displaying q, pca_test_mse, ae_1layer_test_mse, and ae_curved_test_mse rounded to 4 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: bottleneck-autoencoders-versus-principal-components-5-answer
+#| echo: true
+data(leukemia_small, package = "CASIdata")
+leuk_mat <- t(as.matrix(leukemia_small))
+X <- leuk_mat[, order(rowSums(svd(leuk_mat, nu = 0, nv = 3)$v^2), decreasing = TRUE)[1:20]]
+
+set.seed(1)
+tr_idx <- sample(seq_len(nrow(X)), 52)
+X_tr <- X[tr_idx, ]
+X_te <- X[-tr_idx, ]
+pc_tr <- prcomp(X_tr, center = TRUE, scale. = FALSE)
+
+map_dfr(c(1, 2, 3, 5), function(q) {
+  Z_te_p <- sweep(X_te, 2, pc_tr$center, "-") %*% pc_tr$rotation[, 1:q, drop = FALSE]
+  X_te_p <- sweep(Z_te_p %*% t(pc_tr$rotation[, 1:q, drop = FALSE]), 2, pc_tr$center, "+")
+  set.seed(1)
+  ae1_tr <- nnet(X_tr, X_tr, size = q, linout = TRUE, decay = 0.02, maxit = 250, trace = FALSE)
+  W_in <- matrix(ae1_tr$wts[1:((ncol(X_tr) + 1) * q)], nrow = ncol(X_tr) + 1, ncol = q)
+  Z_tr <- plogis(cbind(1, X_tr) %*% W_in)
+  Z_te <- plogis(cbind(1, X_te) %*% W_in)
+  set.seed(1)
+  dec_tr <- nnet(Z_tr, X_tr, size = 8, linout = TRUE, decay = 0.10, maxit = 250, trace = FALSE)
+  tibble(
+    q = q,
+    pca_test_mse = round(mean((X_te - X_te_p)^2), 4),
+    ae_1layer_test_mse = round(mean((X_te - predict(ae1_tr, X_te))^2), 4),
+    ae_curved_test_mse = round(mean((X_te - predict(dec_tr, Z_te))^2), 4)
+  )
+})
+```
+
+###
+
+On `20` unseen leukemia patients, curved decoding edges PCA slightly at tight bottlenecks (`0.3080` vs `0.3101` at `q = 2`) before parameter variance overtakes bias reduction at `q = 5` (`0.2353` vs `0.2184`). Deep nonlinear autoencoders earn large out-of-sample gains when unlabeled sample sizes reach tens of thousands—such as `60,000` MNIST images—whereas `52` microarray profiles leave limited room beyond linear eigen-directions.
+
+### Exercise 6
+
+What happens when hidden width equals input dimension (`size = 20 = p`), removing the bottleneck altogether? Replace the code in that chunk to train a `20`-unit autoencoder on `X_tr` (`52` patients, `maxit = 60`, `set.seed(1)` before each fit) across `decay = c(0, 0.05, 0.25, 0.60)`, evaluating both `clean_test_mse` on `X_te` and `denoised_test_mse` when `X_te` is corrupted with Gaussian measurement noise (`sd = 0.50`, `set.seed(1)`). Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: bottleneck-autoencoders-versus-principal-components-6
+#| echo: false
+learnr2::question(
+  "What happens when hidden width equals input dimension (size = 20 = p), removing the bottleneck altogether? Replace the code in that chunk to train a 20-unit autoencoder on X_tr (52 patients, maxit = 60, set.seed(1) before each fit) across decay = c(0, 0.05, 0.25, 0.60), evaluating both clean_test_mse on X_te and denoised_test_mse when X_te is corrupted with Gaussian measurement noise (sd = 0.50, set.seed(1)). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: bottleneck-autoencoders-versus-principal-components-6-answer
+#| echo: true
+data(leukemia_small, package = "CASIdata")
+leuk_mat <- t(as.matrix(leukemia_small))
+X <- leuk_mat[, order(rowSums(svd(leuk_mat, nu = 0, nv = 3)$v^2), decreasing = TRUE)[1:20]]
+
+set.seed(1)
+tr_idx <- sample(seq_len(nrow(X)), 52)
+X_tr <- X[tr_idx, ]
+X_te <- X[-tr_idx, ]
+set.seed(1)
+X_te_noisy <- X_te + matrix(rnorm(length(X_te), sd = 0.50), nrow = nrow(X_te))
+
+map_dfr(c(0, 0.05, 0.25, 0.60), function(lam) {
+  set.seed(1)
+  f <- nnet(X_tr, X_tr, size = 20, linout = TRUE, decay = lam, maxit = 60, trace = FALSE)
+  tibble(
+    decay = lam,
+    rms_weight = round(sqrt(mean(f$wts^2)), 3),
+    clean_test_mse = round(mean((X_te - predict(f, X_te))^2), 4),
+    denoised_test_mse = round(mean((X_te - predict(f, X_te_noisy))^2), 4)
+  )
+})
+```
+
+###
+
+Without a structural bottleneck (`20` inputs into `20` hidden units), `decay = 0` leaves `rms_weight` at `0.629` with `clean_test_mse = 0.0794` and passes noisy inputs through at `denoised_test_mse = 0.2683`. Penalizing weights lowers `clean_test_mse` to `0.0581` at `decay = 0.25` and cuts `denoised_test_mse` by a quarter down to `0.1997` at `decay = 0.60` (`rms_weight = 0.435`)—showing how weight decay, $L_1$ sparsity, or denoising input corruption lets wide or even overcomplete hidden layers ($q \ge p$) extract noise-filtering features without a narrow bottleneck.
+
+### Exercise 7
+
+Now inspect what the `q = 2` unsupervised sigmoid bottleneck (`nnet(X, X, size = 2, linout = TRUE, decay = 1e-3, maxit = 250, trace = FALSE)`, `set.seed(1)`) discovered across all `72` patients without ever seeing clinical diagnoses. Extract its `72 x 2` hidden activations `h1` and `h2` (`plogis(cbind(1, X) %*% W_q2)`) and summarize `n`, `mean_h1`, `sd_h1`, `mean_h2`, and `sd_h2` rounded to `3` decimal places for each `subtype`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: bottleneck-autoencoders-versus-principal-components-7
+#| echo: false
+learnr2::question(
+  "Now inspect what the q = 2 unsupervised sigmoid bottleneck (nnet(X, X, size = 2, linout = TRUE, decay = 1e-3, maxit = 250, trace = FALSE), set.seed(1)) discovered across all 72 patients without ever seeing clinical diagnoses. Extract its 72 x 2 hidden activations h1 and h2 (plogis(cbind(1, X) %*% W_q2)) and summarize n, mean_h1, sd_h1, mean_h2, and sd_h2 rounded to 3 decimal places for each subtype. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: bottleneck-autoencoders-versus-principal-components-7-answer
+#| echo: true
+data(leukemia_small, package = "CASIdata")
+leuk_mat <- t(as.matrix(leukemia_small))
+subtype <- if_else(str_starts(colnames(leukemia_small), "AML"), "AML", "ALL")
+X <- leuk_mat[, order(rowSums(svd(leuk_mat, nu = 0, nv = 3)$v^2), decreasing = TRUE)[1:20]]
+
+set.seed(1)
+ae_q2 <- nnet(X, X, size = 2, linout = TRUE, decay = 1e-3, maxit = 250, trace = FALSE)
+W_q2 <- matrix(ae_q2$wts[1:((ncol(X) + 1) * 2)], nrow = ncol(X) + 1, ncol = 2)
+Z_ae2 <- plogis(cbind(1, X) %*% W_q2)
+
+tibble(subtype = subtype, h1 = Z_ae2[, 1], h2 = Z_ae2[, 2]) |>
+  summarize(
+    n = n(),
+    mean_h1 = round(mean(h1), 3),
+    sd_h1 = round(sd(h1), 3),
+    mean_h2 = round(mean(h2), 3),
+    sd_h2 = round(sd(h2), 3),
+    .by = subtype
+  )
+```
+
+###
+
+Even though `ae_q2` minimized unlabeled gene reconstruction error alone, `Unit 1` jumps from a mean activation of `0.336` (`SD = 0.108`) in `ALL` to `0.570` (`SD = 0.148`) in `AML`, while `Unit 2` shifts in the opposite direction from `0.584` (`SD = 0.058`) down to `0.467` (`SD = 0.109`).
+
+### Exercise 8
+
+Quantify how cleanly those unlabeled `2`-coordinate bottlenecks separate `AML` from `ALL` by fitting binary logistic regressions on the first `2` PCA scores (`Z_pca2`) versus the `2` sigmoid autoencoder activations (`Z_ae2`), displaying `embedding`, `coord_cor` (correlation between coordinate `1` and coordinate `2`), `aml_deviance`, `aml_accuracy`, and `misclassified`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: bottleneck-autoencoders-versus-principal-components-8
+#| echo: false
+learnr2::question(
+  "Quantify how cleanly those unlabeled 2-coordinate bottlenecks separate AML from ALL by fitting binary logistic regressions on the first 2 PCA scores (Z_pca2) versus the 2 sigmoid autoencoder activations (Z_ae2), displaying embedding, coord_cor (correlation between coordinate 1 and coordinate 2), aml_deviance, aml_accuracy, and misclassified. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: bottleneck-autoencoders-versus-principal-components-8-answer
+#| echo: true
+data(leukemia_small, package = "CASIdata")
+leuk_mat <- t(as.matrix(leukemia_small))
+subtype <- if_else(str_starts(colnames(leukemia_small), "AML"), "AML", "ALL")
+X <- leuk_mat[, order(rowSums(svd(leuk_mat, nu = 0, nv = 3)$v^2), decreasing = TRUE)[1:20]]
+pca_x <- prcomp(X, center = FALSE, scale. = FALSE)
+
+set.seed(1)
+ae_q2 <- nnet(X, X, size = 2, linout = TRUE, decay = 1e-3, maxit = 250, trace = FALSE)
+W_q2 <- matrix(ae_q2$wts[1:((ncol(X) + 1) * 2)], nrow = ncol(X) + 1, ncol = 2)
+Z_ae2 <- plogis(cbind(1, X) %*% W_q2)
+Z_pca2 <- pca_x$x[, 1:2]
+
+glm_p2 <- glm(I(subtype == "AML") ~ Z_pca2[, 1] + Z_pca2[, 2], family = binomial)
+glm_a2 <- glm(I(subtype == "AML") ~ Z_ae2[, 1] + Z_ae2[, 2], family = binomial)
+
+tibble(
+  embedding = c("Linear PCA (q = 2)", "Sigmoid Autoencoder (q = 2)"),
+  coord_cor = round(c(cor(Z_pca2[, 1], Z_pca2[, 2]), cor(Z_ae2[, 1], Z_ae2[, 2])), 3),
+  aml_deviance = round(c(deviance(glm_p2), deviance(glm_a2)), 2),
+  aml_accuracy = round(c(
+    mean((fitted(glm_p2) > 0.5) == (subtype == "AML")),
+    mean((fitted(glm_a2) > 0.5) == (subtype == "AML"))
+  ), 4),
+  misclassified = c(
+    sum((fitted(glm_p2) > 0.5) != (subtype == "AML")),
+    sum((fitted(glm_a2) > 0.5) != (subtype == "AML"))
+  )
+)
+```
+
+###
+
+Both two-dimensional unsupervised compressions classify `67` of the `72` patients (`93.06%`, `5` misclassified) accurately when paired with a `3`-parameter logistic classifier, illustrating why autoencoder weights trained on abundant unlabeled data historically served as "warm-start" initializations for supervised networks before massive labeled benchmarks became widespread. Unlike orthogonal PCA scores (`coord_cor = 0`), the two sigmoid hidden units share a mild `-0.092` correlation.
+
+### Exercise 9
+
+Inspect the `20` incoming gene weights `W_q2[-1, ]` learned by `Unit 1` and `Unit 2` in `ae_q2`, displaying `hidden_unit`, `min_weight`, `max_weight`, `mean_abs_weight`, `abs_cor_pc1`, and `abs_cor_pc2` rounded to `3` decimal places. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: bottleneck-autoencoders-versus-principal-components-9
+#| echo: false
+learnr2::question(
+  "Inspect the 20 incoming gene weights W_q2[-1, ] learned by Unit 1 and Unit 2 in ae_q2, displaying hidden_unit, min_weight, max_weight, mean_abs_weight, abs_cor_pc1, and abs_cor_pc2 rounded to 3 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: bottleneck-autoencoders-versus-principal-components-9-answer
+#| echo: true
+data(leukemia_small, package = "CASIdata")
+leuk_mat <- t(as.matrix(leukemia_small))
+X <- leuk_mat[, order(rowSums(svd(leuk_mat, nu = 0, nv = 3)$v^2), decreasing = TRUE)[1:20]]
+pca_x <- prcomp(X, center = FALSE, scale. = FALSE)
+
+set.seed(1)
+ae_q2 <- nnet(X, X, size = 2, linout = TRUE, decay = 1e-3, maxit = 250, trace = FALSE)
+W_genes <- matrix(ae_q2$wts[1:((ncol(X) + 1) * 2)], nrow = ncol(X) + 1, ncol = 2)[-1, ]
+
+tibble(
+  hidden_unit = c("Unit 1", "Unit 2"),
+  min_weight = round(apply(W_genes, 2, min), 3),
+  max_weight = round(apply(W_genes, 2, max), 3),
+  mean_abs_weight = round(colMeans(abs(W_genes)), 3),
+  abs_cor_pc1 = round(abs(cor(W_genes, pca_x$rotation[, 1]))[, 1], 3),
+  abs_cor_pc2 = round(abs(cor(W_genes, pca_x$rotation[, 2]))[, 1], 3)
+)
+```
+
+###
+
+Notice why `W_genes` stays small (`[-0.088, 0.101]` for `Unit 1` and `[-0.041, 0.046]` for `Unit 2`): keeping incoming weights modest places $W^{(1)} x_i$ right inside the nearly linear central ramp of `plogis()`, allowing `Unit 2` (`abs_cor_pc1 = 0.967`) and `Unit 1` (`abs_cor_pc2 = 0.849`) to span the top two principal gene axes without saturating near `0` or `1`.
+
+### Exercise 10
+
+Make a rough scatterplot of the `72` leukemia patients in the unsupervised `q = 2` sigmoid autoencoder bottleneck plane (`h1` on the horizontal axis, `h2` on the vertical axis, colored by `subtype`), adding the dashed `p = 0.50` logistic boundary line separating `AML` from `ALL`. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: bottleneck-autoencoders-versus-principal-components-10
+#| echo: false
+learnr2::question(
+  "Make a rough scatterplot of the 72 leukemia patients in the unsupervised q = 2 sigmoid autoencoder bottleneck plane (h1 on the horizontal axis, h2 on the vertical axis, colored by subtype), adding the dashed p = 0.50 logistic boundary line separating AML from ALL. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: bottleneck-autoencoders-versus-principal-components-10-answer
+#| echo: true
+#| fig-alt: "Scatterplot of 72 acute leukemia patients (47 ALL and 25 AML) in the unsupervised two-unit sigmoid autoencoder bottleneck plane, with Unit 1 activation h1 (0.22 to 0.79) on the x-axis, Unit 2 activation h2 (0.28 to 0.73) on the y-axis, and a dashed diagonal separation line. ALL patients cluster in the upper-left while AML patients cluster in the lower-right."
+data(leukemia_small, package = "CASIdata")
+leuk_mat <- t(as.matrix(leukemia_small))
+subtype <- if_else(str_starts(colnames(leukemia_small), "AML"), "AML", "ALL")
+X <- leuk_mat[, order(rowSums(svd(leuk_mat, nu = 0, nv = 3)$v^2), decreasing = TRUE)[1:20]]
+
+set.seed(1)
+ae_q2 <- nnet(X, X, size = 2, linout = TRUE, decay = 1e-3, maxit = 250, trace = FALSE)
+W_q2 <- matrix(ae_q2$wts[1:((ncol(X) + 1) * 2)], nrow = ncol(X) + 1, ncol = 2)
+Z_ae2 <- plogis(cbind(1, X) %*% W_q2)
+emb_df <- tibble(subtype = subtype, h1 = Z_ae2[, 1], h2 = Z_ae2[, 2])
+b <- coef(glm(I(subtype == "AML") ~ h1 + h2, data = emb_df, family = binomial))
+
+ggplot(emb_df, aes(x = h1, y = h2, color = subtype)) +
+  geom_point(size = 2) +
+  geom_abline(intercept = -b[1] / b[3], slope = -b[2] / b[3], linetype = "dashed")
+```
+
+###
+
+Even before polishing, the `47` `ALL` patients pack tightly into the upper-left region (low `h1`, high `h2`) while the `25` `AML` patients spread across the lower-right region (high `h1`, lower `h2`), leaving only `5` borderline cases across the dashed separator.
+
+### Exercise 11
+
+Polish that `q = 2` unsupervised leukemia bottleneck embedding into a finished chart. Add `68%` normal concentration ellipses (`stat_ellipse(level = 0.68)`), keep the dashed `p = 0.50` subtype separator (`intercept = 0.309`, `slope = 0.521` from `b`), format both sigmoid activation axes with `label_percent()`, apply `theme_minimal()` with the legend on top, and include a clear title, a takeaway subtitle citing the `93.1%` (`67` of `72`) unsupervised subtype separation and `0.321` two-unit reconstruction MSE, readable axis labels, and a source caption. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: bottleneck-autoencoders-versus-principal-components-11
+#| echo: false
+learnr2::question(
+  "Polish that q = 2 unsupervised leukemia bottleneck embedding into a finished chart. Add 68% normal concentration ellipses (stat_ellipse(level = 0.68)), keep the dashed p = 0.50 subtype separator (intercept = 0.309, slope = 0.521 from b), format both sigmoid activation axes with label_percent(), apply theme_minimal() with the legend on top, and include a clear title, a takeaway subtitle citing the 93.1% (67 of 72) unsupervised subtype separation and 0.321 two-unit reconstruction MSE, readable axis labels, and a source caption. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: bottleneck-autoencoders-versus-principal-components-11-answer
+#| echo: true
+#| fig-alt: "Scatterplot with 68% concentration ellipses showing 72 acute leukemia patients (47 ALL, 25 AML) in the unsupervised two-unit sigmoid autoencoder bottleneck space, with Hidden Unit 1 activation (22% to 79%) on the horizontal axis and Hidden Unit 2 activation (28% to 73%) on the vertical axis. A dashed diagonal line separates ALL in the upper-left from AML in the lower-right with 93.1% accuracy (67 of 72 patients)."
+data(leukemia_small, package = "CASIdata")
+leuk_mat <- t(as.matrix(leukemia_small))
+subtype <- if_else(str_starts(colnames(leukemia_small), "AML"), "AML", "ALL")
+X <- leuk_mat[, order(rowSums(svd(leuk_mat, nu = 0, nv = 3)$v^2), decreasing = TRUE)[1:20]]
+
+set.seed(1)
+ae_q2 <- nnet(X, X, size = 2, linout = TRUE, decay = 1e-3, maxit = 250, trace = FALSE)
+W_q2 <- matrix(ae_q2$wts[1:((ncol(X) + 1) * 2)], nrow = ncol(X) + 1, ncol = 2)
+Z_ae2 <- plogis(cbind(1, X) %*% W_q2)
+emb_df <- tibble(
+  subtype = if_else(subtype == "ALL", "ALL (n = 47)", "AML (n = 25)"),
+  y_aml = subtype == "AML",
+  h1 = Z_ae2[, 1],
+  h2 = Z_ae2[, 2]
+)
+b <- coef(glm(y_aml ~ h1 + h2, data = emb_df, family = binomial))
+
+ggplot(emb_df, aes(x = h1, y = h2, color = subtype)) +
+  stat_ellipse(level = 0.68, linewidth = 0.7, alpha = 0.65) +
+  geom_point(size = 2.3, alpha = 0.85) +
+  geom_abline(
+    intercept = -b[1] / b[3],
+    slope = -b[2] / b[3],
+    linetype = "dashed",
+    color = "gray25",
+    linewidth = 0.8
+  ) +
+  scale_x_continuous(labels = label_percent()) +
+  scale_y_continuous(labels = label_percent()) +
+  theme_minimal() +
+  theme(legend.position = "top") +
+  labs(
+    title = "Unsupervised Two-Unit Autoencoder Bottleneck Across Acute Leukemia Patients",
+    subtitle = "Trained solely to reconstruct 20 unlabeled genes (MSE = 0.321), the two sigmoid units\nseparate 67 of 72 ALL and AML patients (93.1% accuracy) along the dashed p = 0.50 line",
+    x = "Hidden Bottleneck Unit 1 Activation",
+    y = "Hidden Bottleneck Unit 2 Activation",
+    color = NULL,
+    caption = "Source: Golub et al. (1999) acute leukemia microarray study via CASIdata::leukemia_small (n = 72)"
+  )
+```
+
+###
+
+Stepping back from Chapter 18 as a whole, notice how classic generative probability models have receded behind pure prediction and representation benchmarks such as MNIST and CIFAR-100—leaving held-out test splits, cross-validation, and regularization penalties as the primary inferential guardrails against million-parameter overfitting.
+
+### Exercise 12
+
+Describe out loud what your finished two-unit leukemia autoencoder bottleneck graphic shows.
+
+```{r}
+#| label: bottleneck-autoencoders-versus-principal-components-12
+#| echo: false
+learnr2::question(
+  "Describe out loud what your finished two-unit leukemia autoencoder bottleneck graphic shows.",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+The scatterplot maps `72` acute leukemia patients—`47` `ALL` and `25` `AML`—across the percentage activations of Hidden Unit `1` (`22%` to `79%`) and Hidden Unit `2` (`28%` to `73%`) from an unsupervised two-unit sigmoid autoencoder trained on `20` genes. Even without subtype labels during training, `ALL` patients concentrate in the upper-left ellipse around `34%` and `58%` while `AML` patients fall in the lower-right ellipse around `57%` and `47%`, separating `67` of `72` patients (`93.1%`) across the dashed logistic boundary.
+
+###
+
+Together, supervised feed-forward networks and unsupervised bottleneck autoencoders show how simple linear combinations composed with smooth gates scale from classical regression and PCA to deep hierarchical feature extractors.
+
+## Summary
+
+This tutorial covered Chapter 18: Neural Networks and Deep Learning from [*Computer Age Statistical Inference: Algorithms, Evidence, and Data Science*](https://hastie.su.domains/CASI/) by Bradley Efron and Trevor Hastie. You have learned how multi-layer feed-forward networks pair nonlinear hidden activations with backpropagation and $L_2$ weight decay to classify handwritten MNIST digits, and how unsupervised bottleneck autoencoders generalize principal components across `72` acute leukemia microarray profiles.
+
+For foundational perspectives on deep architectures and nonlinear dimensionality reduction, read Yann LeCun, Yoshua Bengio, and Geoffrey Hinton's [*Deep Learning*](https://doi.org/10.1038/nature14539) in *Nature* and Geoffrey E. Hinton and Ruslan R. Salakhutdinov's [*Reducing the Dimensionality of Data with Neural Networks*](https://doi.org/10.1126/science.1127647) in *Science*.
+
+### Exercise 1
+
+Render one last time. Commit and push.
+
+Open your repo on GitHub, click `analysis.qmd`, and paste the URL of that page below.
+
+```{r}
+#| label: summary-1
+#| echo: false
+learnr2::question(
+  "Render one last time. Commit and push. Open your repo on GitHub, click analysis.qmd, and paste the URL of that page below.",
+  type = "reflection_editable",
+  show_text = FALSE
+)
+```
+
+###
+
+Your answer should look like `https://github.com/your-github-username/neural-networks/blob/main/analysis.qmd`.
+
+###
+
+Your completed analysis demonstrates both sides of neural regularization: $L_2$ weight decay smoothing a `121`-parameter MNIST boundary from `20.0%` down to `16.5%` test error, and a `2`-unit unsupervised bottleneck compressing `20` leukemia genes while preserving `93.1%` clinical subtype separation.
+
+### Exercise 2
+
+Publish your analysis to GitHub Pages. In a bash Terminal, run:
+
+```bash
+quarto publish gh-pages analysis.qmd
+```
+
+Paste the URL of your published page.
+
+```{r}
+#| label: summary-2
+#| echo: false
+learnr2::question(
+  "Publish your analysis to GitHub Pages. In a bash Terminal, run: quarto publish gh-pages analysis.qmd Paste the URL of your published page.",
+  type = "reflection_editable",
+  show_text = FALSE
+)
+```
+
+###
+
+Your answer should look like `https://your-github-username.github.io/neural-networks/`.
+
+###
+
+Chapter 19 turns next to support-vector machines and reproducing-kernel Hilbert spaces, which replace learned hidden layers with implicit infinite-dimensional feature maps and convex margin penalties.
+
+## Your Answers
+
+```{r}
+#| label: your-answers-1
+#| echo: false
+learnr2::question(
+  "How many minutes, approximately, did it take you to complete this
+  tutorial? For example, an hour and a half would be 90 minutes.",
+  type = "reflection_editable",
+  validate = "integer"
+)
+```
+
+```{r}
+#| label: your-answers-2
+#| echo: false
+learnr2::download_answers_button(filename_prefix = "neural-networks")
+```

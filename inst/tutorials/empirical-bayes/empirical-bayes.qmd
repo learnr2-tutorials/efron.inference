@@ -1,0 +1,1232 @@
+---
+title: "Empirical Bayes"
+subtitle: "Borrowing indirect evidence across parallel insurance policies, Malaysian butterfly counts, and cancer lymph-node surgeries."
+format: live-html
+engine: knitr
+toc: true
+toc-depth: 2
+learnr2:
+  ordering: 6
+---
+
+{{< include _extensions/r-wasm/live/_knitr.qmd >}}
+
+```{r}
+#| label: setup
+#| include: false
+knitr::opts_chunk$set(out.width = "90%")
+library(tidyverse)
+library(CASIdata)
+library(deconvolveR)
+library(splines)
+library(scales)
+```
+
+## Student Information
+
+```{r}
+#| label: student-information-1
+#| echo: false
+learnr2::student_info()
+```
+
+## Introduction
+
+This tutorial covers Chapter 6: Empirical Bayes from [*Computer Age Statistical Inference: Algorithms, Evidence, and Data Science*](https://hastie.su.domains/CASI/) by Bradley Efron and Trevor Hastie. You will learn how large parallel datasets supply their own Bayesian prior information by comparing Robbins' formula against Gamma-Poisson maximum likelihood on `9,461` auto insurance policies, forecasting unseen Malaysian butterfly species, and deconvolving lymph-node malignancy rates across `844` cancer surgeries.
+
+Open this tutorial in Chrome or Edge so voice recording works.
+
+### Exercise 1
+
+You should be doing this tutorial in a repo named `empirical-bayes`. If you are not, create one and then connect to it.
+
+Create a new file, `analysis.qmd`, with the title `"Empirical Bayes"` and your name as the author. In a bash Terminal, render it:
+
+```bash
+quarto render analysis.qmd
+```
+
+Open `analysis.html` with Live Server (right-click it in the Explorer → **Open with Live Server**) and keep the tab open. It refreshes on every render. Going forward, we will just tell you to "Render" when we want you to take these steps.
+
+Create a `.gitignore` with `analysis_files` followed by a blank line. Commit and push. Use AI however you like.
+
+If `show_file()` fails, it is probably because you have not yet loaded `library(learnr2)` in the R Terminal.
+
+In the R Terminal, run `show_file(".gitignore")`. CP/CR.
+
+```{r}
+#| label: introduction-1
+#| echo: false
+learnr2::question(
+  "You should be doing this tutorial in a repo named empirical-bayes. If you are not, create one and then connect to it. Create a new file, analysis.qmd, with the title \"Empirical Bayes\" and your name as the author. In a bash Terminal, render it: quarto render analysis.qmd Open analysis.html with Live Server (right-click it in the Explorer -> Open with Live Server) and keep the tab open. It refreshes on every render. Going forward, we will just tell you to \"Render\" when we want you to take these steps. Create a .gitignore with analysis_files followed by a blank line. Commit and push. Use AI however you like. If show_file() fails, it is probably because you have not yet loaded library(learnr2) in the R Terminal. In the R Terminal, run show_file(\".gitignore\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+analysis_files
+```
+
+###
+
+Classical textbook Bayes requires specifying a prior density $g(\theta)$ before observing a single subject's outcome $x_k$. When a study observes hundreds or thousands of parallel units $k = 1, \dots, N$ drawn from that same unknown distribution $g(\theta)$, frequentist estimation across the whole ensemble recovers Bayesian posterior rules without subjective guesswork.
+
+### Exercise 2
+
+Add a chunk to `analysis.qmd` that loads **[tidyverse](https://www.tidyverse.org/)**, **[CASIdata](https://friendly.github.io/CASIdata/)**, **[deconvolveR](https://bnaras.github.io/deconvolveR/)**, **[splines](https://stat.ethz.ch/R-manual/R-devel/library/splines/html/00Index.html)**, and **[scales](https://scales.r-lib.org/)**, with `#| message: false` so startup messages stay out of the rendered page. Add `execute: echo: false` to the YAML header. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: introduction-2
+#| echo: false
+learnr2::question(
+  "Add a chunk to analysis.qmd that loads tidyverse, CASIdata, deconvolveR, splines, and scales, with #| message: false so startup messages stay out of the rendered page. Add execute: echo: false to the YAML header. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+#| message: false
+library(tidyverse)
+library(CASIdata)
+library(deconvolveR)
+library(splines)
+library(scales)
+```
+
+###
+
+Loading **tidyverse** attaches **[readr](https://readr.tidyverse.org/)**, **[dplyr](https://dplyr.tidyverse.org/)**, **[tidyr](https://tidyr.tidyverse.org/)**, **[purrr](https://purrr.tidyverse.org/)**, and **[ggplot2](https://ggplot2.tidyverse.org/)**, while **CASIdata** archives Corbet's butterfly trapping table and surgical lymph-node counts. Base **[stats](https://stat.ethz.ch/R-manual/R-devel/library/stats/html/00Index.html)** and **splines** build natural spline bases for likelihood optimization, **deconvolveR** implements penalized empirical Bayes deconvolution, and **scales** formats plot ticks cleanly.
+
+### Exercise 3
+
+Create a `data` directory at the top level of the `empirical-bayes` repo.
+
+In the bash Terminal, run `ls`. CP/CR.
+
+```{r}
+#| label: introduction-3
+#| echo: false
+learnr2::question(
+  "Create a data directory at the top level of the empirical-bayes repo. In the bash Terminal, run ls. CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+empirical-bayes $ ls
+analysis.html  analysis.qmd  data
+```
+
+###
+
+Empirical Bayes theory originated in the 1940s and 1950s through Alan Turing, Ronald Fisher, I. J. Good, and Herbert Robbins, yet spread slowly for decades. Its bottleneck was not arithmetic speed—early formulas took minutes by hand—but a shortage of large parallel datasets until automated registries, sequencers, and sensors arrived.
+
+## Robbins' formula and missing butterfly species
+
+Actuaries pricing next year's automobile coverage and ecologists estimating how many unseen species inhabit a rainforest face a shared Poisson structure: each unit $k$ generates counts $x_k \sim \text{Poisson}(\theta_k)$ at its own latent rate $\theta_k \sim g(\theta)$. This section compares nonparametric marginal ratios against parametric Gamma-prior likelihood fits on `9,461` European auto insurance policies and Alexander Corbet's Malaysian butterfly collection.
+
+### Exercise 1
+
+Download `auto_claims.csv` from `https://github.com/learnr2-tutorials/efron.inference/raw/refs/heads/main/inst/tutorials/empirical-bayes/data/auto_claims.csv` into your `data/` directory.
+
+In the bash Terminal, run `ls data`. CP/CR.
+
+```{r}
+#| label: robbins-formula-and-missing-butterfly-species-1
+#| echo: false
+learnr2::question(
+  "Download auto_claims.csv from https://github.com/learnr2-tutorials/efron.inference/raw/refs/heads/main/inst/tutorials/empirical-bayes/data/auto_claims.csv into your data/ directory. In the bash Terminal, run ls data. CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+empirical-bayes $ ls data
+auto_claims.csv
+```
+
+###
+
+Compiled from a single year of European automobile insurance records (Carlin and Louis, 1996), `auto_claims.csv` tallies how many policyholders `policies` ($y_x$) filed `claims` ($x$) ranging from `0` up to `7` accidents.
+
+### Exercise 2
+
+Add a new chunk to `analysis.qmd` that reads `data/auto_claims.csv` without column-type messages and summarizes `total_policies`, `zero_claim_policies`, `pct_zero_claims`, `mean_claims`, and `max_claims` (rounding proportions and means to `3` decimal places). Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: robbins-formula-and-missing-butterfly-species-2
+#| echo: false
+learnr2::question(
+  "Add a new chunk to analysis.qmd that reads data/auto_claims.csv without column-type messages and summarizes total_policies, zero_claim_policies, pct_zero_claims, mean_claims, and max_claims (rounding proportions and means to 3 decimal places). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: robbins-formula-and-missing-butterfly-species-2-answer
+#| echo: true
+read_csv("data/auto_claims.csv", show_col_types = FALSE) |>
+  summarize(
+    total_policies = sum(policies),
+    zero_claim_policies = policies[claims == 0],
+    pct_zero_claims = round(policies[claims == 0] / sum(policies), 3),
+    mean_claims = round(sum(claims * policies) / sum(policies), 3),
+    max_claims = max(claims)
+  )
+```
+
+###
+
+Across all `9,461` policyholders, `7,840` drivers (`82.9%`) filed zero claims during the year, `mean_claims` sits at `0.214` accidents per policy, and the heaviest claimant filed `7` claims. Treating `0` claims as a driver's permanent accident rate (`0.000`) would ignore random Poisson luck among risky drivers who happened to escape accidents for twelve months.
+
+### Exercise 3
+
+Under $x_k \mid \theta_k \sim \text{Poisson}(\theta_k)$ with any prior $g(\theta)$, Bayes' rule rewrites the posterior mean $E\{\theta \mid x\} = (x + 1) f(x + 1) / f(x)$ strictly in terms of consecutive marginal probabilities $f(x) = \int (e^{-\theta}\theta^x / x!) g(\theta)\,d\theta$. Replace the code in that chunk to plug empirical counts $y_x$ into Robbins' formula $\widehat{E}\{\theta \mid x\} = (x + 1) y_{x+1} / y_x$ using `lead(policies)`, displaying `claims`, `policies`, `marginal_share` (`round(..., 4)`), `next_policies`, and `robbins_mean` (`round(..., 3)`). Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: robbins-formula-and-missing-butterfly-species-3
+#| echo: false
+learnr2::question(
+  "Under x_k | theta_k ~ Poisson(theta_k) with any prior g(theta), Bayes' rule rewrites the posterior mean E{theta | x} = (x + 1) f(x + 1) / f(x) strictly in terms of consecutive marginal probabilities f(x) = integral (e^(-theta) theta^x / x!) g(theta) dtheta. Replace the code in that chunk to plug empirical counts y_x into Robbins' formula E_hat{theta | x} = (x + 1) y_{x+1} / y_x using lead(policies), displaying claims, policies, marginal_share (round(..., 4)), next_policies, and robbins_mean (round(..., 3)). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: robbins-formula-and-missing-butterfly-species-3-answer
+#| echo: true
+read_csv("data/auto_claims.csv", show_col_types = FALSE) |>
+  mutate(
+    marginal_share = round(policies / sum(policies), 4),
+    next_policies = lead(policies),
+    robbins_mean = round((claims + 1) * lead(policies) / policies, 3)
+  )
+```
+
+###
+
+Customers with `0` claims this year are predicted to average `0.168` claims next year (`1 * 1317 / 7840`), and `1`-claim customers average `0.363` (`2 * 239 / 1317`)—strong shrinkage toward the portfolio mean of `0.214`. In the sparse upper tail, however, tiny denominators wreck the ratio: `robbins_mean` leaps to `6` (`6 * 4 / 4`) at `claims = 5` before dropping back to `1.75` at `claims = 6` and `NA` at `claims = 7`.
+
+### Exercise 4
+
+Stabilize those tail ratios with parametric empirical Bayes by assuming a Gamma prior $g(\theta) = \theta^{\nu - 1} e^{-\theta / \sigma} / [\sigma^\nu \Gamma(\nu)]$, whose marginal count distribution is Negative Binomial (`dnbinom(x, size = nu, prob = 1 / (1 + sigma))`). Replace the code in that chunk to estimate $(\hat{\nu}, \hat{\sigma})$ by maximum likelihood via `optim()` and display `claims`, `policies`, `expected_policies` (`round(..., 2)`), `robbins_mean`, and `gamma_mle_mean` (`round(..., 3)`). Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: robbins-formula-and-missing-butterfly-species-4
+#| echo: false
+learnr2::question(
+  "Stabilize those tail ratios with parametric empirical Bayes by assuming a Gamma prior g(theta) = theta^(nu - 1) e^(-theta / sigma) / [sigma^nu Gamma(nu)], whose marginal count distribution is Negative Binomial (dnbinom(x, size = nu, prob = 1 / (1 + sigma))). Replace the code in that chunk to estimate (nu_hat, sigma_hat) by maximum likelihood via optim() and display claims, policies, expected_policies (round(..., 2)), robbins_mean, and gamma_mle_mean (round(..., 3)). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: robbins-formula-and-missing-butterfly-species-4-answer
+#| echo: true
+claims_df <- read_csv("data/auto_claims.csv", show_col_types = FALSE)
+neg_ll_claims <- function(par, x, y) {
+  nu <- exp(par[1])
+  sigma <- exp(par[2])
+  -sum(y * dnbinom(x, size = nu, prob = 1 / (1 + sigma), log = TRUE))
+}
+fit_claims <- optim(c(0, 0), neg_ll_claims, x = claims_df$claims, y = claims_df$policies)
+nu_hat <- exp(fit_claims$par[1])
+sigma_hat <- exp(fit_claims$par[2])
+
+claims_df |>
+  mutate(
+    expected_policies = round(sum(policies) * dnbinom(claims, size = nu_hat, prob = 1 / (1 + sigma_hat)), 2),
+    robbins_mean = round((claims + 1) * lead(policies) / policies, 3),
+    gamma_mle_mean = round(
+      (claims + 1) * dnbinom(claims + 1, size = nu_hat, prob = 1 / (1 + sigma_hat)) /
+        dnbinom(claims, size = nu_hat, prob = 1 / (1 + sigma_hat)),
+      3
+    )
+  )
+```
+
+###
+
+Maximum likelihood yields $\hat{\nu} = 0.702$ and $\hat{\sigma} = 0.305$ (matching the `0.214` portfolio mean via $\hat{\nu}\hat{\sigma} = 0.214$), turning Robbins' ratio on fitted counts $\hat{y}_x$ into the linear rule $\widehat{E}\{\theta \mid x\} = (x + \hat{\nu})\hat{\sigma}/(1 + \hat{\sigma})$. Expected next-year claims now climb smoothly by `0.234` per accident (`0.164, 0.398, 0.632, 0.866, 1.10, 1.33, 1.57, 1.80`), eliminating the `6`-claim spike at `x = 5` while closely matching observed counts (`7,847` vs `7,840` at `x = 0`).
+
+### Exercise 5
+
+Record a spoken explanation describing what that auto-claims comparison table shows for `robbins_mean` versus `gamma_mle_mean` from `0` to `7` claims.
+
+```{r}
+#| label: robbins-formula-and-missing-butterfly-species-5
+#| echo: false
+learnr2::question(
+  "Record a spoken explanation describing what that auto-claims comparison table shows for robbins_mean versus gamma_mle_mean from 0 to 7 claims.",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+Where policy counts are large at `0`, `1`, and `2` claims (`7,840`, `1,317`, and `239` drivers), Robbins' nonparametric estimates (`0.168`, `0.363`, `0.527`) agree closely with the Gamma maximum likelihood posterior means (`0.164`, `0.398`, `0.632`), shrinking raw claim counts toward the `0.214` portfolio average. Above `3` claims where counts drop to `4` and `1`, Robbins' ratio swings wildly up to `6` at `5` claims and fails at `7`, whereas the Gamma model progresses smoothly from `0.866` to `1.80`.
+
+###
+
+Nonparametric *f*-modeling works directly on the marginal distribution $f(x)$ with zero assumptions on $g(\theta)$ when counts per bin are abundant, whereas parametric *g*-modeling imposes smooth structure on $g(\theta)$ to rescue sparse tails.
+
+### Exercise 6
+
+In your own words, restate how borrowing indirect evidence across `9,461` parallel policyholders estimates a Bayesian expectation without assuming a subjective prior.
+
+```{r}
+#| label: robbins-formula-and-missing-butterfly-species-6
+#| echo: false
+learnr2::question(
+  "In your own words, restate how borrowing indirect evidence across 9,461 parallel policyholders estimates a Bayesian expectation without assuming a subjective prior.",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+A single driver with `0` claims provides almost no direct information about whether their true accident rate $\theta_k$ is `0.02` or `0.25`. Because all `9,461` policyholders draw their latent rates from the same population distribution $g(\theta)$, the empirical ratio of `1,317` one-claim policies to `7,840` zero-claim policies estimates the marginal ratio $f(1) / f(0)$ frequentistically and supplies the `0.168` Bayesian expectation without guessing $g(\theta)$ subjectively.
+
+###
+
+Replacing a philosopher's subjective prior with frequentist estimation across parallel cases marks the core conceptual shift from classical twentieth-century direct inference to twenty-first-century indirect evidence.
+
+### Exercise 7
+
+Start a new chunk in `analysis.qmd` that loads `data(butterfly, package = "CASIdata")` and summarizes `max_k`, `species`, `specimens` (`sum(k * count)`), `singletons` (`count` at `k == 1`), `doubletons` (`count` at `k == 2`), and Turing's `missing_mass` (`round(count[k == 1] / sum(k * count), 4)`). Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: robbins-formula-and-missing-butterfly-species-7
+#| echo: false
+learnr2::question(
+  "Start a new chunk in analysis.qmd that loads data(butterfly, package = \"CASIdata\") and summarizes max_k, species, specimens (sum(k * count)), singletons (count at k == 1), doubletons (count at k == 2), and Turing's missing_mass (round(count[k == 1] / sum(k * count), 4)). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: robbins-formula-and-missing-butterfly-species-7-answer
+#| echo: true
+data(butterfly, package = "CASIdata")
+as_tibble(butterfly) |>
+  summarize(
+    max_k = max(k),
+    species = sum(count),
+    specimens = sum(k * count),
+    singletons = count[k == 1],
+    doubletons = count[k == 2],
+    missing_mass = round(count[k == 1] / sum(k * count), 4)
+  )
+```
+
+###
+
+During two years of wartime fieldwork in Malaya, naturalist Alexander Corbet trapped `118` singleton species once each and `74` doubleton species twice each across `501` species seen `1` to `24` times (`3,306` specimens, as **CASIdata** omits common butterflies caught more than `24` times). Within this `k <= 24` cohort, Turing's missing-mass estimator $\widehat{M} = y_1 / N$ attributes `3.57%` of total sighting rate to species still at `x = 0`.
+
+### Exercise 8
+
+If Corbet traps for $t$ additional two-year time units ($t = 0.5$ equals one extra year), expanding $E(t) = \sum_{k=1}^S e^{-\theta_k}(1 - e^{-\theta_k t})$ in powers of $t$ yields the Good-Turing alternating series $\widehat{E}(t) = \sum_{k=1}^{24} (-1)^{k-1} y_k t^k$ with Poisson standard error $\widehat{\text{se}}(t) = (\sum_{k=1}^{24} y_k t^{2k})^{1/2}$. Replace the code in that chunk to evaluate `gt_species` and `gt_se` (both rounded to `1` decimal place) across `t = seq(0.1, 1.0, by = 0.1)`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: robbins-formula-and-missing-butterfly-species-8
+#| echo: false
+learnr2::question(
+  "If Corbet traps for t additional two-year time units (t = 0.5 equals one extra year), expanding E(t) = sum_{k=1}^S e^(-theta_k)(1 - e^(-theta_k t)) in powers of t yields the Good-Turing alternating series E_hat(t) = sum_{k=1}^24 (-1)^(k-1) y_k t^k with Poisson standard error se_hat(t) = (sum_{k=1}^24 y_k t^(2k))^(1/2). Replace the code in that chunk to evaluate gt_species and gt_se (both rounded to 1 decimal place) across t = seq(0.1, 1.0, by = 0.1). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: robbins-formula-and-missing-butterfly-species-8-answer
+#| echo: true
+data(butterfly, package = "CASIdata")
+tibble(t = seq(0.1, 1.0, by = 0.1)) |>
+  mutate(
+    gt_species = round(map_dbl(t, ~ sum(butterfly$count * (-1)^(butterfly$k - 1) * .x^butterfly$k)), 1),
+    gt_se = round(map_dbl(t, ~ sqrt(sum(butterfly$count * .x^(2 * butterfly$k)))), 1)
+  )
+```
+
+###
+
+Without ever observing the missing `k = 0` cell directly, the alternating series answers Corbet's one-year question ($t = 0.5$) at `45.2` expected new butterfly species (`SE = 5.9`), climbing to `75` new species (`SE = 22.4`) after another full two-year campaign ($t = 1.0$).
+
+### Exercise 9
+
+Test what happens past $t = 1$ and compare against Ronald Fisher's parametric Gamma-prior solution $\widehat{E}(t) = y_1 \{1 - (1 + \hat{\gamma} t)^{-\hat{\nu}}\} / (\hat{\gamma}\hat{\nu})$, where $\hat{\gamma} = \hat{\sigma} / (1 + \hat{\sigma})$ and $(\hat{\nu}, \hat{\sigma})$ maximize the Poisson log-likelihood of `count` on `k = 1..24` anchored at $e_1 = y_1 = 118$. Replace the code in that chunk to fit $(\hat{\nu}, \hat{\sigma})$ via `optim(..., method = "BFGS")` and display `t`, `gt_species`, and `fisher_gamma` (rounded to `1` decimal place) at `t = c(0.2, 0.5, 1.0, 1.2, 1.5)`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: robbins-formula-and-missing-butterfly-species-9
+#| echo: false
+learnr2::question(
+  "Test what happens past t = 1 and compare against Ronald Fisher's parametric Gamma-prior solution E_hat(t) = y_1 {1 - (1 + gamma_hat * t)^(-nu_hat)} / (gamma_hat * nu_hat), where gamma_hat = sigma_hat / (1 + sigma_hat) and (nu_hat, sigma_hat) maximize the Poisson log-likelihood of count on k = 1..24 anchored at e_1 = y_1 = 118. Replace the code in that chunk to fit (nu_hat, sigma_hat) via optim(..., method = \"BFGS\") and display t, gt_species, and fisher_gamma (rounded to 1 decimal place) at t = c(0.2, 0.5, 1.0, 1.2, 1.5). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: robbins-formula-and-missing-butterfly-species-9-answer
+#| echo: true
+data(butterfly, package = "CASIdata")
+neg_ll_butterfly <- function(par, k, y) {
+  nu <- exp(par[1])
+  sigma <- exp(par[2])
+  g <- sigma / (1 + sigma)
+  ex <- y[1] * exp(lgamma(nu + k) - lgamma(nu + 1) - lfactorial(k) + (k - 1) * log(g))
+  -sum(dpois(y, lambda = ex, log = TRUE))
+}
+fit_bf <- optim(c(log(0.1), log(90)), neg_ll_butterfly, k = butterfly$k, y = butterfly$count, method = "BFGS")
+nu_bf <- exp(fit_bf$par[1])
+sig_bf <- exp(fit_bf$par[2])
+g_bf <- sig_bf / (1 + sig_bf)
+
+tibble(t = c(0.2, 0.5, 1.0, 1.2, 1.5)) |>
+  mutate(
+    gt_species = round(map_dbl(t, ~ sum(butterfly$count * (-1)^(butterfly$k - 1) * .x^butterfly$k)), 1),
+    fisher_gamma = round(butterfly$count[1] * (1 - (1 + g_bf * t)^(-nu_bf)) / (g_bf * nu_bf), 1)
+  )
+```
+
+###
+
+Fisher's Poisson fit recovers $\hat{\nu} = 0.104$ and $\hat{\sigma} = 89.79$, closely shadowing Good-Turing up to $t = 1.0$ (`47` vs `45.2` at $t = 0.5$ and `79.2` vs `75` at $t = 1.0$). Past $t = 1$, high powers $t^{24}$ amplify random count noise so violently that `gt_species` reverses to `34.9` at $t = 1.2$ and plunges to `-17,093` at $t = 1.5$, whereas Fisher's Gamma curve rises steadily toward `104` at $t = 1.5$ (and `123` at $t = 2.0$, though multi-year projections lean heavily on the Gamma assumption).
+
+### Exercise 10
+
+Apply those exact missing-species and missing-mass formulas to Shakespeare's vocabulary using `data(bardWordCount, package = "deconvolveR")`, which records word-frequency counts `k = 1..100` from Shakespeare's `884,647`-word canon (`31,534` distinct words overall, omitting ultra-frequent words used more than `100` times). Start a new chunk that computes `singletons`, `doubletons`, `missing_mass` (`bardWordCount[1] / 884647`, rounded to `4` places), `expected_new_t1`, `se_new_t1` (both rounded to `1` place at $t = 1$), and `poem_expected_new` (`round(..., 2)` at $t = 429 / 884647$ for the `429`-word poem *"Shall I die?"* found in 1985). Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: robbins-formula-and-missing-butterfly-species-10
+#| echo: false
+learnr2::question(
+  "Apply those exact missing-species and missing-mass formulas to Shakespeare's vocabulary using data(bardWordCount, package = \"deconvolveR\"), which records word-frequency counts k = 1..100 from Shakespeare's 884,647-word canon (31,534 distinct words overall, omitting ultra-frequent words used more than 100 times). Start a new chunk that computes singletons, doubletons, missing_mass (bardWordCount[1] / 884647, rounded to 4 places), expected_new_t1, se_new_t1 (both rounded to 1 place at t = 1), and poem_expected_new (round(..., 2) at t = 429 / 884647 for the 429-word poem \"Shall I die?\" found in 1985). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: robbins-formula-and-missing-butterfly-species-10-answer
+#| echo: true
+data(bardWordCount, package = "deconvolveR")
+k_bard <- seq_along(bardWordCount)
+canon_words <- 884647
+t_poem <- 429 / canon_words
+
+tibble(
+  singletons = bardWordCount[1],
+  doubletons = bardWordCount[2],
+  missing_mass = round(bardWordCount[1] / canon_words, 4),
+  expected_new_t1 = round(sum(bardWordCount * (-1)^(k_bard - 1) * 1^k_bard), 1),
+  se_new_t1 = round(sqrt(sum(bardWordCount * 1^(2 * k_bard))), 1),
+  poem_expected_new = round(sum(bardWordCount * (-1)^(k_bard - 1) * t_poem^k_bard), 2)
+)
+```
+
+###
+
+Shakespeare used `14,376` distinct words just once and `4,343` words twice: unseen words represent only `1.63%` of usage-weighted word occurrences (`missing_mass = 0.0163`), yet discovering a second `884,647`-word canon ($t = 1$) would surface `11,486` distinct new words (`SE = 175` across `k <= 100`, or `11,430` including `k > 100`). For the `429`-word Bodleian poem ($t = 0.000485$), Good-Turing predicts `6.97` previously unseen words compared with `9` actually observed.
+
+### Exercise 11
+
+Return to Corbet's butterflies (`data(butterfly, package = "CASIdata")`) and make a rough plot comparing the nonparametric Good-Turing curve against Fisher's Gamma-prior curve across `t = seq(0, 1, by = 0.05)`. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: robbins-formula-and-missing-butterfly-species-11
+#| echo: false
+learnr2::question(
+  "Return to Corbet's butterflies (data(butterfly, package = \"CASIdata\")) and make a rough plot comparing the nonparametric Good-Turing curve against Fisher's Gamma-prior curve across t = seq(0, 1, by = 0.05). Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: robbins-formula-and-missing-butterfly-species-11-answer
+#| echo: true
+#| fig-alt: "Line plot of expected new butterfly species from 0 to 80 across additional trapping time t from 0.0 to 1.0, comparing the solid nonparametric Good-Turing curve against the dashed Fisher Gamma-prior curve. Both curves rise concavely from 0, with Fisher's Gamma curve lying slightly above Good-Turing (47.0 vs 45.2 at t = 0.5 and 79.2 vs 75.0 at t = 1.0)."
+data(butterfly, package = "CASIdata")
+neg_ll_butterfly <- function(par, k, y) {
+  nu <- exp(par[1])
+  sigma <- exp(par[2])
+  g <- sigma / (1 + sigma)
+  ex <- y[1] * exp(lgamma(nu + k) - lgamma(nu + 1) - lfactorial(k) + (k - 1) * log(g))
+  -sum(dpois(y, lambda = ex, log = TRUE))
+}
+fit_bf <- optim(c(log(0.1), log(90)), neg_ll_butterfly, k = butterfly$k, y = butterfly$count, method = "BFGS")
+nu_bf <- exp(fit_bf$par[1])
+sig_bf <- exp(fit_bf$par[2])
+g_bf <- sig_bf / (1 + sig_bf)
+
+tibble(t = seq(0, 1, by = 0.05)) |>
+  mutate(
+    `Good-Turing (Nonparametric)` = map_dbl(t, ~ sum(butterfly$count * (-1)^(butterfly$k - 1) * .x^butterfly$k)),
+    `Fisher Gamma MLE` = butterfly$count[1] * (1 - (1 + g_bf * t)^(-nu_bf)) / (g_bf * nu_bf)
+  ) |>
+  pivot_longer(-t, names_to = "model", values_to = "new_species") |>
+  ggplot(aes(x = t, y = new_species, linetype = model, color = model)) +
+  geom_line(linewidth = 0.9)
+```
+
+###
+
+Over the full two-year horizon $0 \le t \le 1$, both curves bend downward as the easiest-to-spot unseen species get captured early, leaving increasingly elusive species behind.
+
+### Exercise 12
+
+Polish that butterfly comparison into a finished graphic over `0 <= t <= 1`. Overlay vertical `±1 SE` error bars on the Good-Turing series at `t = seq(0.1, 1.0, by = 0.1)`, mark Corbet's one-year target (`t = 0.5`, `45.2` vs `47.0` new species) with a vertical guide line, place the legend on top with `theme_minimal()`, and include a clear title, a takeaway subtitle citing the `45.2 ± 5.9` one-year forecast and close parametric agreement, readable axis labels, and a source caption. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: robbins-formula-and-missing-butterfly-species-12
+#| echo: false
+learnr2::question(
+  "Polish that butterfly comparison into a finished graphic over 0 <= t <= 1. Overlay vertical +/-1 SE error bars on the Good-Turing series at t = seq(0.1, 1.0, by = 0.1), mark Corbet's one-year target (t = 0.5, 45.2 vs 47.0 new species) with a vertical guide line, place the legend on top with theme_minimal(), and include a clear title, a takeaway subtitle citing the 45.2 +/- 5.9 one-year forecast and close parametric agreement, readable axis labels, and a source caption. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: robbins-formula-and-missing-butterfly-species-12-answer
+#| echo: true
+#| fig-alt: "Chart of expected newly discovered Malaysian butterfly species against additional trapping time t from 0.0 to 1.0 (in 2-year units), comparing the nonparametric Good-Turing curve with plus-or-minus 1 SE bars against Fisher's parametric Gamma MLE curve. At Corbet's 1-year horizon (t = 0.5), Good-Turing predicts 45.2 +/- 5.9 new species versus 47.0 under Fisher's Gamma model, and at t = 1.0 the error bar widens to +/-22.4 around 75.0 species."
+data(butterfly, package = "CASIdata")
+neg_ll_butterfly <- function(par, k, y) {
+  nu <- exp(par[1])
+  sigma <- exp(par[2])
+  g <- sigma / (1 + sigma)
+  ex <- y[1] * exp(lgamma(nu + k) - lgamma(nu + 1) - lfactorial(k) + (k - 1) * log(g))
+  -sum(dpois(y, lambda = ex, log = TRUE))
+}
+fit_bf <- optim(c(log(0.1), log(90)), neg_ll_butterfly, k = butterfly$k, y = butterfly$count, method = "BFGS")
+nu_bf <- exp(fit_bf$par[1])
+sig_bf <- exp(fit_bf$par[2])
+g_bf <- sig_bf / (1 + sig_bf)
+
+curves_bf <- tibble(t = seq(0, 1, by = 0.02)) |>
+  mutate(
+    `Nonparametric Good-Turing` = map_dbl(t, ~ sum(butterfly$count * (-1)^(butterfly$k - 1) * .x^butterfly$k)),
+    `Parametric Gamma MLE (Fisher)` = butterfly$count[1] * (1 - (1 + g_bf * t)^(-nu_bf)) / (g_bf * nu_bf)
+  ) |>
+  pivot_longer(-t, names_to = "method", values_to = "expected_species")
+
+se_bars_bf <- tibble(t = seq(0.1, 1.0, by = 0.1)) |>
+  mutate(
+    est = map_dbl(t, ~ sum(butterfly$count * (-1)^(butterfly$k - 1) * .x^butterfly$k)),
+    se = map_dbl(t, ~ sqrt(sum(butterfly$count * .x^(2 * butterfly$k))))
+  )
+
+ggplot(curves_bf, aes(x = t, y = expected_species)) +
+  geom_vline(xintercept = 0.5, linetype = "dotted", color = "gray45", linewidth = 0.7) +
+  geom_errorbar(
+    data = se_bars_bf,
+    aes(x = t, y = est, ymin = est - se, ymax = est + se),
+    width = 0.022,
+    color = "#2b6cb0",
+    linewidth = 0.6
+  ) +
+  geom_line(aes(color = method, linetype = method), linewidth = 1) +
+  annotate(
+    "text",
+    x = 0.52,
+    y = 22,
+    label = "1 extra year (t = 0.5)\n45.2 +/- 5.9 species",
+    hjust = 0,
+    size = 3.2,
+    color = "gray25"
+  ) +
+  scale_color_manual(values = c("Nonparametric Good-Turing" = "#2b6cb0", "Parametric Gamma MLE (Fisher)" = "#c53030")) +
+  theme_minimal() +
+  theme(legend.position = "top") +
+  labs(
+    title = "Expected Unseen Butterfly Species by Additional Trapping Time",
+    subtitle = "One extra year (t = 0.5) yields 45.2 +/- 5.9 new species nonparametrically vs 47.0 under Fisher's Gamma model,\nwhile alternating-series uncertainty widens sharply to +/-22.4 at t = 1.0",
+    x = "Additional Trapping Time t (multiples of Corbet's 2-year baseline)",
+    y = "Expected Newly Captured Species",
+    color = NULL,
+    linetype = NULL,
+    caption = "Source: Corbet Malaysian butterfly collection (501 species with 1-24 captures; CASIdata / Fisher, Corbet, and Williams, 1943)"
+  )
+```
+
+###
+
+Look at how the blue `±1 SE` bars expand from `±1.1` at $t = 0.1$ to `±5.9` at $t = 0.5$ and `±22.4` at $t = 1.0$, visually signaling the exact boundary ($t = 1$) beyond which the nonparametric alternating series destabilizes.
+
+### Exercise 13
+
+Describe out loud what your finished Malaysian butterfly missing-species graphic shows.
+
+```{r}
+#| label: robbins-formula-and-missing-butterfly-species-13
+#| echo: false
+learnr2::question(
+  "Describe out loud what your finished Malaysian butterfly missing-species graphic shows.",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+The chart plots expected newly discovered butterfly species across additional trapping time `t` from `0` to `1` two-year units, comparing the nonparametric Good-Turing curve and its `±1 SE` error bars against Fisher's parametric Gamma curve. Both curves track closely throughout—predicting `45.2 ± 5.9` versus `47.0` new species at Corbet's one-year mark `t = 0.5`—while the nonparametric standard error bars fan out from `±1.1` at `t = 0.1` to `±22.4` at `t = 1.0` right before the alternating series breaks down.
+
+###
+
+Both auto insurance claims and butterfly trapping required only simple ratios or two-parameter Gamma priors. Modern clinical studies demand flexible multi-parameter priors estimated by numerical optimization.
+
+### Exercise 14
+
+Commit `analysis.qmd` with the message below, and push.
+
+```default
+Compare empirical Bayes insurance and missing-species models
+```
+
+In the bash Terminal, run `git log --oneline -3`. CP/CR.
+
+```{r}
+#| label: robbins-formula-and-missing-butterfly-species-14
+#| echo: false
+learnr2::question(
+  "Commit analysis.qmd with the message below, and push. Compare empirical Bayes insurance and missing-species models In the bash Terminal, run git log --oneline -3. CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+c94b217 (HEAD -> main, origin/main) Compare empirical Bayes insurance and missing-species models
+41d09e2 Initial commit
+```
+
+###
+
+When sample sizes $n_k$ vary dramatically from patient to patient, Binomial noise blurs the true underlying risk distribution $g(\theta)$ and calls for smooth spline deconvolution.
+
+## Lymph-node deconvolution in cancer surgery
+
+Surgeons removing an intestinal tumor also excise surrounding satellite lymph nodes (`n`) and test how many are malignant (`x`) to guide post-operative therapy. This section uses `data(nodes, package = "CASIdata")` across `844` cancer surgeries to deconvolve the true malignancy prior $g(\theta)$ via natural cubic splines and contrast patient-specific empirical Bayes posteriors against raw ratios $p_k = x_k / n_k$.
+
+### Exercise 1
+
+Start a new chunk in `analysis.qmd` that loads `data(nodes, package = "CASIdata")` and prints `as_tibble(nodes)`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: lymph-node-deconvolution-in-cancer-surgery-1
+#| echo: false
+learnr2::question(
+  "Start a new chunk in analysis.qmd that loads data(nodes, package = \"CASIdata\") and prints as_tibble(nodes). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: lymph-node-deconvolution-in-cancer-surgery-1-answer
+#| echo: true
+data(nodes, package = "CASIdata")
+as_tibble(nodes)
+```
+
+###
+
+Reported by Gholami et al. (2015), the `844` surgeries immediately display stark variation: patient `1` had `0` malignant nodes out of `26` removed (`0%`), patient `2` had `14` out of `14` (`100%`), and patient `7` had `7` out of `32` (`21.9%`).
+
+### Exercise 2
+
+Replace the code in that chunk to compute `prop_pos = x / n` and summarize `patients`, `min_n`, `mean_n`, `sd_n` (means and SDs rounded to `2` decimal places), `max_n`, `zero_positive` (`sum(x == 0)`), `pct_zero`, and `pct_ge_half` (`mean(prop_pos >= 0.50)`, proportions rounded to `3` decimal places). Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: lymph-node-deconvolution-in-cancer-surgery-2
+#| echo: false
+learnr2::question(
+  "Replace the code in that chunk to compute prop_pos = x / n and summarize patients, min_n, mean_n, sd_n (means and SDs rounded to 2 decimal places), max_n, zero_positive (sum(x == 0)), pct_zero, and pct_ge_half (mean(prop_pos >= 0.50), proportions rounded to 3 decimal places). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: lymph-node-deconvolution-in-cancer-surgery-2-answer
+#| echo: true
+data(nodes, package = "CASIdata")
+as_tibble(nodes) |>
+  mutate(prop_pos = x / n) |>
+  summarize(
+    patients = n(),
+    min_n = min(n),
+    mean_n = round(mean(n), 2),
+    sd_n = round(sd(n), 2),
+    max_n = max(n),
+    zero_positive = sum(x == 0),
+    pct_zero = round(mean(x == 0), 3),
+    pct_ge_half = round(mean(prop_pos >= 0.50), 3)
+  )
+```
+
+###
+
+Removed node counts `n` span `1` to `69` around a mean of `19.0` (`SD = 11.2`). Nearly two-fifths of all surgeries—`322` of `844` patients (`38.2%`)—yielded `x = 0` positive nodes, while `20.7%` had raw malignancy ratios at or above `0.50`. Because Binomial variance $\theta_k(1 - \theta_k) / n_k$ is huge when $n_k$ is small, many `x = 0` outcomes come from patients with modest positive risk $\theta_k > 0$ rather than true zero risk.
+
+### Exercise 3
+
+Model $x_k \mid \theta_k \sim \text{Binomial}(n_k, \theta_k)$ across the `99`-point grid $\theta \in \{0.01, 0.02, \dots, 0.99\}$ with a flexible exponential-family prior $g_\alpha(\theta_i) \propto \exp(Q_i^\top \alpha)$ built from a `5`-degree-of-freedom natural cubic spline basis `ns(theta, df = 5)`. Replace the code in that chunk to fit $\hat{\alpha}$ by maximizing the $L_2$-penalized marginal log-likelihood $\sum_{k=1}^{844} \log(\sum_i P_{ki} g_\alpha(\theta_i)) - \|\alpha\|_2$ via `optim(..., method = "BFGS")` and verify it against `deconv(tau = theta, X = nodes, family = "Binomial", c0 = 1, pDegree = 5)`, comparing `prob_at_001`, `prob_le_020`, `prob_ge_080` (`round(..., 3)`), and `max_abs_diff` (`round(..., 6)`). Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: lymph-node-deconvolution-in-cancer-surgery-3
+#| echo: false
+learnr2::question(
+  "Model x_k | theta_k ~ Binomial(n_k, theta_k) across the 99-point grid theta in {0.01, 0.02, ..., 0.99} with a flexible exponential-family prior g_alpha(theta_i) proportional to exp(Q_i^T alpha) built from a 5-degree-of-freedom natural cubic spline basis ns(theta, df = 5). Replace the code in that chunk to fit alpha_hat by maximizing the L2-penalized marginal log-likelihood sum_{k=1}^844 log(sum_i P_{ki} g_alpha(theta_i)) - ||alpha||_2 via optim(..., method = \"BFGS\") and verify it against deconv(tau = theta, X = nodes, family = \"Binomial\", c0 = 1, pDegree = 5), comparing prob_at_001, prob_le_020, prob_ge_080 (round(..., 3)), and max_abs_diff (round(..., 6)). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: lymph-node-deconvolution-in-cancer-surgery-3-answer
+#| echo: true
+data(nodes, package = "CASIdata")
+theta <- seq(0.01, 0.99, by = 0.01)
+Q_ns <- scale(ns(theta, df = 5), center = TRUE, scale = FALSE)
+Q_ns <- sweep(Q_ns, 2, sqrt(colSums(Q_ns^2)), "/")
+P_bin <- sapply(theta, function(th) dbinom(nodes$x, size = nodes$n, prob = th))
+
+pen_binom_nll <- function(alpha) {
+  g <- exp(as.vector(Q_ns %*% alpha))
+  g <- g / sum(g)
+  -sum(log(as.vector(P_bin %*% g))) + sqrt(sum(alpha^2))
+}
+opt_ns <- optim(rep(1, 5), pen_binom_nll, method = "BFGS")
+g_optim <- exp(as.vector(Q_ns %*% opt_ns$par))
+g_optim <- g_optim / sum(g_optim)
+
+dec_nodes <- deconv(tau = theta, X = nodes, family = "Binomial", c0 = 1, pDegree = 5)
+dec_tbl <- as_tibble(dec_nodes$stats)
+
+tibble(
+  method = c("Penalized ns() + optim()", "deconvolveR::deconv()"),
+  prob_at_001 = round(c(g_optim[theta == 0.01], dec_tbl$g[dec_tbl$theta == 0.01]), 3),
+  prob_le_020 = round(c(sum(g_optim[theta <= 0.20]), sum(dec_tbl$g[dec_tbl$theta <= 0.20])), 3),
+  prob_ge_080 = round(c(sum(g_optim[theta >= 0.80]), sum(dec_tbl$g[dec_tbl$theta >= 0.80])), 3),
+  max_abs_diff = round(c(0, max(abs(g_optim - dec_tbl$g))), 6)
+)
+```
+
+###
+
+Hand-coded `ns()` + `optim()` and **deconvolveR**'s `deconv()` agree to `0.000061` across all `99` grid points! Stripping out Binomial sampling noise cuts the `38.2%` raw zero spike down to `12.3%` at $\theta = 0.01$, while estimating that `59.1%` of surgical patients have $\theta \le 0.20$ and `6.9%` have severe malignancy $\theta \ge 0.80$.
+
+### Exercise 4
+
+Inspect the deconvolved prior's point masses and Fisher-information standard errors from `deconv()` across seven benchmark grid values: `c(0.01, 0.05, 0.10, 0.20, 0.50, 0.80, 0.95)`. Replace the code in that chunk to display `theta`, `g_prob`, `se_g`, `cum_prob`, and `se_cum` rounded to `4` decimal places. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: lymph-node-deconvolution-in-cancer-surgery-4
+#| echo: false
+learnr2::question(
+  "Inspect the deconvolved prior's point masses and Fisher-information standard errors from deconv() across seven benchmark grid values: c(0.01, 0.05, 0.10, 0.20, 0.50, 0.80, 0.95). Replace the code in that chunk to display theta, g_prob, se_g, cum_prob, and se_cum rounded to 4 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: lymph-node-deconvolution-in-cancer-surgery-4-answer
+#| echo: true
+data(nodes, package = "CASIdata")
+theta <- seq(0.01, 0.99, by = 0.01)
+as_tibble(deconv(tau = theta, X = nodes, family = "Binomial", c0 = 1, pDegree = 5)$stats) |>
+  filter(round(theta, 2) %in% c(0.01, 0.05, 0.10, 0.20, 0.50, 0.80, 0.95)) |>
+  transmute(
+    theta = round(theta, 2),
+    g_prob = round(g, 4),
+    se_g = round(SE.g, 4),
+    cum_prob = round(G, 4),
+    se_cum = round(SE.G, 4)
+  )
+```
+
+###
+
+Notice the subtle secondary hump in `g_prob`: after falling steeply from `0.1233` (`SE = 0.0087`) at $\theta = 0.01$ to `0.0039` at $\theta = 0.20$, prior mass rises back to `0.0087` near $\theta = 0.50$ and `0.0044` near $\theta = 0.95$, with cumulative probabilities estimated to within `±0.019` across the entire interval.
+
+### Exercise 5
+
+Combine that estimated prior $\hat{g}(\theta_i)$ with each patient's Binomial likelihood $\binom{n_k}{x_k} \theta_i^{x_k}(1 - \theta_i)^{n_k - x_k}$ via Bayes' rule $\hat{g}(\theta_i \mid x_k, n_k) \propto \hat{g}(\theta_i) P_{ki}$. Start a new chunk comparing four surgical cases—`0 / 1`, `0 / 10`, `7 / 32`, and `15 / 20`—displaying `profile`, `x`, `n`, `raw_mle`, `eb_mean`, `eb_sd`, `ci90_low`, `ci90_high`, and `prob_ge_50` (`3` decimal places, `2` for grid quantiles). Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: lymph-node-deconvolution-in-cancer-surgery-5
+#| echo: false
+learnr2::question(
+  "Combine that estimated prior g_hat(theta_i) with each patient's Binomial likelihood choose(n_k, x_k) theta_i^(x_k) (1 - theta_i)^(n_k - x_k) via Bayes' rule g_hat(theta_i | x_k, n_k) proportional to g_hat(theta_i) P_{ki}. Start a new chunk comparing four surgical cases---0 / 1, 0 / 10, 7 / 32, and 15 / 20---displaying profile, x, n, raw_mle, eb_mean, eb_sd, ci90_low, ci90_high, and prob_ge_50 (3 decimal places, 2 for grid quantiles). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: lymph-node-deconvolution-in-cancer-surgery-5-answer
+#| echo: true
+data(nodes, package = "CASIdata")
+theta <- seq(0.01, 0.99, by = 0.01)
+dec_tbl <- as_tibble(deconv(tau = theta, X = nodes, family = "Binomial", c0 = 1, pDegree = 5)$stats)
+
+tibble(
+  profile = c("0 / 1", "0 / 10", "7 / 32", "15 / 20"),
+  x = c(0, 0, 7, 15),
+  n = c(1, 10, 32, 20)
+) |>
+  rowwise() |>
+  mutate(
+    raw_mle = round(x / n, 3),
+    post = list({
+      w <- dec_tbl$g * dbinom(x, size = n, prob = dec_tbl$theta)
+      w / sum(w)
+    }),
+    eb_mean = round(sum(dec_tbl$theta * post), 3),
+    eb_sd = round(sqrt(sum((dec_tbl$theta - sum(dec_tbl$theta * post))^2 * post)), 3),
+    ci90_low = round(dec_tbl$theta[which(cumsum(post) >= 0.05)[1]], 2),
+    ci90_high = round(dec_tbl$theta[which(cumsum(post) >= 0.95)[1]], 2),
+    prob_ge_50 = round(sum(post[dec_tbl$theta >= 0.50]), 3)
+  ) |>
+  select(-post) |>
+  ungroup()
+```
+
+###
+
+Look at the two patients whose raw MLE is `0.000`: when only `1` node was removed (`0 / 1`), the empirical Bayes posterior mean jumps to `0.147` with a `90%` credible interval `[0.01, 0.53]` and a `6.9%` chance of high risk ($\theta \ge 0.50$). When `10` nodes test negative (`0 / 10`), `eb_mean` drops fourfold to `0.038` (`90%` interval `[0.01, 0.10]`, `prob_ge_50 = 0.000`). Meanwhile, `7 / 32` (`0.219` -> `0.234`, `prob_ge_50 = 0.001`) is almost certainly below the `50%` aggressive-therapy cutoff, whereas `15 / 20` shrinks from `0.750` to `0.699` (`90%` interval `[0.50, 0.87]`) and exceeds `0.50` with `95.7%` probability.
+
+### Exercise 6
+
+Record a spoken explanation describing what that four-patient posterior table shows, focusing on why `0 / 1` and `0 / 10` diverge and how `7 / 32` and `15 / 20` guide clinical follow-up.
+
+```{r}
+#| label: lymph-node-deconvolution-in-cancer-surgery-6
+#| echo: false
+learnr2::question(
+  "Record a spoken explanation describing what that four-patient posterior table shows, focusing on why 0 / 1 and 0 / 10 diverge and how 7 / 32 and 15 / 20 guide clinical follow-up.",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+Although `0 / 1` and `0 / 10` both have a raw proportion of `0`, testing just `1` negative node leaves huge uncertainty (`eb_mean = 0.147`, `90%` interval `0.01` to `0.53`), whereas `10` negative nodes strongly rule out high malignancy (`eb_mean = 0.038`, `90%` interval `0.01` to `0.10`). For larger node counts, `7 / 32` stays safely below the `50%` threshold (`eb_mean = 0.234`, `prob_ge_50 = 0.001`), while `15 / 20` pulls slightly downward from `0.750` to `0.699` yet still exceeds `0.50` with `95.7%` posterior probability.
+
+###
+
+Raw proportions $x_k / n_k$ discard the denominator $n_k$. Empirical Bayes automatically weights direct patient evidence (`x` out of `n`) against indirect ensemble evidence ($\hat{g}(\theta)$ from all `844` surgeries) in exact proportion to Binomial precision.
+
+### Exercise 7
+
+Isolate how sample size $n_k$ alone governs shrinkage when the direct ratio is fixed at `x / n = 0.50`. Replace the code in that chunk to compute `raw_mle`, `eb_mean`, `eb_sd`, `ci90_low`, and `ci90_high` for `1 / 2`, `3 / 6`, `10 / 20`, and `25 / 50`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: lymph-node-deconvolution-in-cancer-surgery-7
+#| echo: false
+learnr2::question(
+  "Isolate how sample size n_k alone governs shrinkage when the direct ratio is fixed at x / n = 0.50. Replace the code in that chunk to compute raw_mle, eb_mean, eb_sd, ci90_low, and ci90_high for 1 / 2, 3 / 6, 10 / 20, and 25 / 50. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: lymph-node-deconvolution-in-cancer-surgery-7-answer
+#| echo: true
+data(nodes, package = "CASIdata")
+theta <- seq(0.01, 0.99, by = 0.01)
+dec_tbl <- as_tibble(deconv(tau = theta, X = nodes, family = "Binomial", c0 = 1, pDegree = 5)$stats)
+
+tibble(x = c(1, 3, 10, 25), n = c(2, 6, 20, 50)) |>
+  rowwise() |>
+  mutate(
+    raw_mle = x / n,
+    post = list({
+      w <- dec_tbl$g * dbinom(x, size = n, prob = dec_tbl$theta)
+      w / sum(w)
+    }),
+    eb_mean = round(sum(dec_tbl$theta * post), 3),
+    eb_sd = round(sqrt(sum((dec_tbl$theta - sum(dec_tbl$theta * post))^2 * post)), 3),
+    ci90_low = round(dec_tbl$theta[which(cumsum(post) >= 0.05)[1]], 2),
+    ci90_high = round(dec_tbl$theta[which(cumsum(post) >= 0.95)[1]], 2)
+  ) |>
+  select(-post) |>
+  ungroup()
+```
+
+###
+
+Because `59.1%` of the surgical prior sits below $\theta = 0.20$, every `50%` patient shrinks downward—strongly at `1 / 2` (`0.388`, `90%` interval `[0.04, 0.79]`), moderately at `3 / 6` (`0.454`, `[0.22, 0.69]`), and gently at `25 / 50` (`0.481`, `[0.38, 0.58]`) where `50` excised nodes provide strong direct evidence.
+
+### Exercise 8
+
+Make a rough density plot across `theta = seq(0.01, 0.99, by = 0.01)` showing the deconvolved prior density (`g / 0.01`, dashed) alongside the four empirical Bayes posterior densities (`post / 0.01`) for `0 / 1`, `0 / 10`, `7 / 32`, and `15 / 20`. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: lymph-node-deconvolution-in-cancer-surgery-8
+#| echo: false
+learnr2::question(
+  "Make a rough density plot across theta = seq(0.01, 0.99, by = 0.01) showing the deconvolved prior density (g / 0.01, dashed) alongside the four empirical Bayes posterior densities (post / 0.01) for 0 / 1, 0 / 10, 7 / 32, and 15 / 20. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: lymph-node-deconvolution-in-cancer-surgery-8-answer
+#| echo: true
+#| fig-alt: "Rough density plot over true malignancy probability theta from 0.01 to 0.99 comparing the dashed deconvolved surgical prior density against four solid empirical Bayes posterior density curves for patients 0/1, 0/10, 7/32, and 15/20. Patient 0/10 spikes sharply above 20 near theta = 0.01, 0/1 trails gradually out past 0.50, 7/32 forms a bell peak near 0.23, and 15/20 peaks near 0.72."
+data(nodes, package = "CASIdata")
+theta <- seq(0.01, 0.99, by = 0.01)
+dec_tbl <- as_tibble(deconv(tau = theta, X = nodes, family = "Binomial", c0 = 1, pDegree = 5)$stats)
+
+post_curves <- tibble(
+  curve = c("0 / 1 (mean 14.7%)", "0 / 10 (mean 3.8%)", "7 / 32 (mean 23.4%)", "15 / 20 (mean 69.9%)"),
+  x = c(0, 0, 7, 15),
+  n = c(1, 10, 32, 20)
+) |>
+  rowwise() |>
+  reframe(
+    curve = curve,
+    theta = dec_tbl$theta,
+    density = {
+      w <- dec_tbl$g * dbinom(x, size = n, prob = dec_tbl$theta)
+      (w / sum(w)) / 0.01
+    }
+  )
+
+prior_curve <- dec_tbl |>
+  transmute(curve = "Deconvolved Prior g(theta)", theta = theta, density = g / 0.01)
+
+bind_rows(prior_curve, post_curves) |>
+  ggplot(aes(x = theta, y = density, color = curve, linetype = curve == "Deconvolved Prior g(theta)")) +
+  geom_line(linewidth = 0.9) +
+  guides(linetype = "none")
+```
+
+###
+
+Because `0 / 10` concentrates almost all its mass below `0.10`, its sharp spike near `0.01` towers over the interior bell curves for `7 / 32` and `15 / 20`.
+
+### Exercise 9
+
+Polish that prior-and-posterior comparison into a finished density chart. Include a translucent `±1 SE` ribbon around the dashed deconvolved prior (`(g ± SE.g) / 0.01`), mark the `50%` poor-prognosis threshold with a vertical dotted line, cap or coordinate-zoom the vertical range (`coord_cartesian(ylim = c(0, 14))`) so both interior curves and zero-spike curves remain legible, format the horizontal axis with `label_percent()`, drop the uninterpretable numeric density y-axis (`y = NULL`, `axis.text.y = element_blank()`, `axis.ticks.y = element_blank()`) on `theme_minimal()` with the legend on top, and add a clear title, a takeaway subtitle contrasting `0 / 1` (`14.7%`) against `0 / 10` (`3.8%`), a readable x-axis label, and a source caption. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: lymph-node-deconvolution-in-cancer-surgery-9
+#| echo: false
+learnr2::question(
+  "Polish that prior-and-posterior comparison into a finished density chart. Include a translucent +/-1 SE ribbon around the dashed deconvolved prior ((g +/- SE.g) / 0.01), mark the 50% poor-prognosis threshold with a vertical dotted line, cap or coordinate-zoom the vertical range (coord_cartesian(ylim = c(0, 14))) so both interior curves and zero-spike curves remain legible, format the horizontal axis with label_percent(), drop the uninterpretable numeric density y-axis (y = NULL, axis.text.y = element_blank(), axis.ticks.y = element_blank()) on theme_minimal() with the legend on top, and add a clear title, a takeaway subtitle contrasting 0 / 1 (14.7%) against 0 / 10 (3.8%), a readable x-axis label, and a source caption. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: lymph-node-deconvolution-in-cancer-surgery-9-answer
+#| echo: true
+#| fig-alt: "Density curves over true lymph-node malignancy probability theta (0% to 100%) comparing the dashed deconvolved surgical prior (with +/-1 SE gray ribbon) against empirical Bayes posterior densities for surgical patients 0/1, 0/10, 7/32, and 15/20, with a dotted vertical line at the 50% high-risk cutoff. Patient 0/10 hugs the left boundary (mean 3.8%) while 0/1 spreads past 50% (mean 14.7%), 7/32 peaks below the cutoff at 23.4%, and 15/20 concentrates to the right of 50% around 69.9%."
+data(nodes, package = "CASIdata")
+theta <- seq(0.01, 0.99, by = 0.01)
+dec_tbl <- as_tibble(deconv(tau = theta, X = nodes, family = "Binomial", c0 = 1, pDegree = 5)$stats)
+
+prior_df <- dec_tbl |>
+  transmute(
+    theta = theta,
+    density = g / 0.01,
+    d_low = pmax(0, (g - SE.g) / 0.01),
+    d_high = (g + SE.g) / 0.01
+  )
+
+curves_all <- bind_rows(
+  prior_df |> transmute(series = "Prior g(theta) (844 surgeries)", theta, density),
+  tibble(
+    series = c("0 / 1 (EB 14.7%)", "0 / 10 (EB 3.8%)", "7 / 32 (EB 23.4%)", "15 / 20 (EB 69.9%)"),
+    x = c(0, 0, 7, 15),
+    n = c(1, 10, 32, 20)
+  ) |>
+    rowwise() |>
+    reframe(
+      series = series,
+      theta = dec_tbl$theta,
+      density = {
+        w <- dec_tbl$g * dbinom(x, size = n, prob = dec_tbl$theta)
+        (w / sum(w)) / 0.01
+      }
+    )
+) |>
+  mutate(
+    series = factor(
+      series,
+      levels = c(
+        "Prior g(theta) (844 surgeries)",
+        "0 / 1 (EB 14.7%)",
+        "0 / 10 (EB 3.8%)",
+        "7 / 32 (EB 23.4%)",
+        "15 / 20 (EB 69.9%)"
+      )
+    )
+  )
+
+ggplot(curves_all, aes(x = theta, y = density)) +
+  geom_ribbon(
+    data = prior_df,
+    aes(x = theta, ymin = d_low, ymax = d_high),
+    inherit.aes = FALSE,
+    fill = "gray65",
+    alpha = 0.35
+  ) +
+  geom_vline(xintercept = 0.50, linetype = "dotted", color = "gray35", linewidth = 0.7) +
+  geom_line(aes(color = series, linetype = series), linewidth = 0.95) +
+  annotate(
+    "text",
+    x = 0.515,
+    y = 11.5,
+    label = "High-risk therapy\nthreshold (50%)",
+    hjust = 0,
+    size = 3.1,
+    color = "gray25"
+  ) +
+  scale_x_continuous(labels = label_percent()) +
+  scale_linetype_manual(values = c("dashed", "solid", "solid", "solid", "solid")) +
+  coord_cartesian(ylim = c(0, 14)) +
+  theme_minimal() +
+  theme(
+    legend.position = "top",
+    axis.text.y = element_blank(),
+    axis.ticks.y = element_blank(),
+    panel.grid.minor.y = element_blank(),
+    panel.grid.major.y = element_blank()
+  ) +
+  labs(
+    title = "Deconvolved Malignancy Prior and Patient Posteriors in Cancer Surgery",
+    subtitle = "Ten negative nodes (0/10, EB mean 3.8%) pin risk near zero while a single negative node (0/1, 14.7%)\ntrails past the 50% threshold, separating low-risk 7/32 (23.4%) from high-risk 15/20 (69.9%)",
+    x = "True Satellite Lymph-Node Malignancy Probability (theta)",
+    y = NULL,
+    color = NULL,
+    linetype = NULL,
+    caption = "Source: Gholami et al. (2015) intestinal cancer lymph-node study (n = 844 surgeries; CASIdata / deconvolveR)"
+  )
+```
+
+###
+
+Seeing the dashed prior curve alongside the four patient posteriors shows deconvolution in action: the ensemble prior peaks near `1%` with a long right shoulder (`59.1%` at or below `20%`, `6.9%` at or above `80%`), pulling noisy small-$n$ surgeries strongly toward low risk while letting high-$n$ surgeries speak for themselves.
+
+### Exercise 10
+
+Describe out loud what your finished lymph-node deconvolution and patient-posterior graphic shows.
+
+```{r}
+#| label: lymph-node-deconvolution-in-cancer-surgery-10
+#| echo: false
+learnr2::question(
+  "Describe out loud what your finished lymph-node deconvolution and patient-posterior graphic shows.",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+The density chart compares the dashed spline-deconvolved malignancy prior across `844` intestinal cancer surgeries against empirical Bayes posterior curves for four patients across `0%` to `100%` true risk. Patient `0 / 10` hugs the left boundary with a `3.8%` posterior mean, whereas `0 / 1` spreads past the `50%` follow-up threshold with a `14.7%` mean, while `7 / 32` concentrates safely below `50%` around `23.4%` and `15 / 20` sits well above `50%` around `69.9%`.
+
+###
+
+Chapter 7 extends this exact indirect-evidence principle to normal means through James-Stein shrinkage and ridge regression, proving mathematically when borrowing strength beats every individual unbiased estimate.
+
+## Summary
+
+This tutorial covered Chapter 6: Empirical Bayes from [*Computer Age Statistical Inference: Algorithms, Evidence, and Data Science*](https://hastie.su.domains/CASI/) by Bradley Efron and Trevor Hastie. You have learned how large parallel datasets supply their own Bayesian prior information by comparing Robbins' formula against Gamma-Poisson maximum likelihood on `9,461` auto insurance policies, forecasting unseen Malaysian butterfly species, and deconvolving lymph-node malignancy rates across `844` cancer surgeries.
+
+For the foundational papers behind these methods, read Herbert Robbins's [*An Empirical Bayes Approach to Statistics*](https://projecteuclid.org/ebooks/berkeley-symposium-on-mathematical-statistics-and-probability/Proceedings-of-the-Third-Berkeley-Symposium-on-Mathematical-Statistics-and/chapter/An-Empirical-Bayes-Approach-to-Statistics/bsmsp/1200501653) in the *Proceedings of the Third Berkeley Symposium*, I. J. Good and G. H. Toulmin's [*The Number of New Species, and the Increase in Population Coverage, when a Sample is Increased*](https://doi.org/10.1093/biomet/43.1-2.45) in *Biometrika*, and Bradley Efron's [*Empirical Bayes Deconvolution Estimates*](https://doi.org/10.1093/biomet/asv068) in *Biometrika*.
+
+### Exercise 1
+
+Render one last time. Commit and push.
+
+Open your repo on GitHub, click `analysis.qmd`, and paste the URL of that page below.
+
+```{r}
+#| label: summary-1
+#| echo: false
+learnr2::question(
+  "Render one last time. Commit and push. Open your repo on GitHub, click analysis.qmd, and paste the URL of that page below.",
+  type = "reflection_editable",
+  show_text = FALSE
+)
+```
+
+###
+
+Your answer should look like `https://github.com/your-github-username/empirical-bayes/blob/main/analysis.qmd`.
+
+###
+
+Your completed analysis spans both classic empirical Bayes strategies: nonparametric *f*-modeling on marginal counts (Robbins' auto-claim ratio and Good-Turing butterfly series) and smooth parametric or spline *g*-modeling on latent priors (Gamma-Poisson insurance and butterfly fits plus `5`-df natural spline Binomial deconvolution).
+
+### Exercise 2
+
+Publish your analysis to GitHub Pages. In a bash Terminal, run:
+
+```bash
+quarto publish gh-pages analysis.qmd
+```
+
+Paste the URL of your published page.
+
+```{r}
+#| label: summary-2
+#| echo: false
+learnr2::question(
+  "Publish your analysis to GitHub Pages. In a bash Terminal, run: quarto publish gh-pages analysis.qmd Paste the URL of your published page.",
+  type = "reflection_editable",
+  show_text = FALSE
+)
+```
+
+###
+
+Your answer should look like `https://your-github-username.github.io/empirical-bayes/`.
+
+###
+
+Across insurance underwriting, biodiversity surveys, authorship attribution, and surgical oncology, parallel structure turns "other cases" into quantitative prior knowledge calibrated by frequentist likelihood and standard errors.
+
+## Your Answers
+
+```{r}
+#| label: your-answers-1
+#| echo: false
+learnr2::question(
+  "How many minutes, approximately, did it take you to complete this
+  tutorial? For example, an hour and a half would be 90 minutes.",
+  type = "reflection_editable",
+  validate = "integer"
+)
+```
+
+```{r}
+#| label: your-answers-2
+#| echo: false
+learnr2::download_answers_button(filename_prefix = "empirical-bayes")
+```

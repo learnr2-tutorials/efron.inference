@@ -1,0 +1,1279 @@
+---
+title: "Survival Analysis and the EM Algorithm"
+subtitle: "Estimating right-censored cancer survival with Kaplan-Meier curves, the log-rank test, and Cox proportional hazards before generalizing incomplete-data likelihoods with the EM algorithm."
+format: live-html
+engine: knitr
+toc: true
+toc-depth: 2
+learnr2:
+  ordering: 9
+---
+
+{{< include _extensions/r-wasm/live/_knitr.qmd >}}
+
+```{r}
+#| label: setup
+#| include: false
+knitr::opts_chunk$set(out.width = "90%")
+library(tidyverse)
+library(CASIdata)
+library(survival)
+library(broom)
+library(scales)
+```
+
+## Student Information
+
+```{r}
+#| label: student-information-1
+#| echo: false
+learnr2::student_info()
+```
+
+## Introduction
+
+This tutorial covers Chapter 9: Survival Analysis and the EM Algorithm from [*Computer Age Statistical Inference: Algorithms, Evidence, and Data Science*](https://hastie.su.domains/CASI/) by Bradley Efron and Trevor Hastie. You will learn how actuarial hazard rates extend to right-censored oncology trials through Kaplan-Meier product-limit curves, the conditional hypergeometric log-rank test, and Cox's partial-likelihood proportional hazards regression, and how Fisher's fake-data principle powers the Expectation-Maximization (EM) algorithm when observations are partially missing.
+
+Open this tutorial in Chrome or Edge so voice recording works.
+
+### Exercise 1
+
+You should be doing this tutorial in a repo named `survival-analysis-and-em`. If you are not, create one and then connect to it.
+
+Create a new file, `analysis.qmd`, with the title `"Survival Analysis and the EM Algorithm"` and your name as the author. In a bash Terminal, render it:
+
+```bash
+quarto render analysis.qmd
+```
+
+Open `analysis.html` with Live Server (right-click it in the Explorer → **Open with Live Server**) and keep the tab open. It refreshes on every render. Going forward, we will just tell you to "Render" when we want you to take these steps.
+
+Create a `.gitignore` with `analysis_files` followed by a blank line. Commit and push. Use AI however you like.
+
+If `show_file()` fails, it is probably because you have not yet loaded `library(learnr2)` in the R Terminal.
+
+In the R Terminal, run `show_file(".gitignore")`. CP/CR.
+
+```{r}
+#| label: introduction-1
+#| echo: false
+learnr2::question(
+  "You should be doing this tutorial in a repo named survival-analysis-and-em. If you are not, create one and then connect to it. Create a new file, analysis.qmd, with the title \"Survival Analysis and the EM Algorithm\" and your name as the author. In a bash Terminal, render it: quarto render analysis.qmd Open analysis.html with Live Server (right-click it in the Explorer -> Open with Live Server) and keep the tab open. It refreshes on every render. Going forward, we will just tell you to \"Render\" when we want you to take these steps. Create a .gitignore with analysis_files followed by a blank line. Commit and push. Use AI however you like. If show_file() fails, it is probably because you have not yet loaded library(learnr2) in the R Terminal. In the R Terminal, run show_file(\".gitignore\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+analysis_files
+```
+
+###
+
+For centuries, government demographers and life-insurance actuaries built survival tables to price annuities. Between `1955` and `1975`, biostatisticians reshaped those actuarial ideas for clinical trials, creating four landmark tools—Kaplan-Meier estimation, the log-rank test, Cox proportional hazards regression, and the EM algorithm—whose computational demands and Fisherian conditioning grew hand in hand.
+
+### Exercise 2
+
+Add a chunk to `analysis.qmd` that loads **[tidyverse](https://www.tidyverse.org/)**, **[CASIdata](https://friendly.github.io/CASIdata/)**, **[survival](https://cran.r-project.org/package=survival)**, **[broom](https://broom.tidymodels.org/)**, and **[scales](https://scales.r-lib.org/)**, with `#| message: false` so startup messages stay out of the rendered page. Add `execute: echo: false` to the YAML header. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: introduction-2
+#| echo: false
+learnr2::question(
+  "Add a chunk to analysis.qmd that loads tidyverse, CASIdata, survival, broom, and scales, with #| message: false so startup messages stay out of the rendered page. Add execute: echo: false to the YAML header. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+#| message: false
+library(tidyverse)
+library(CASIdata)
+library(survival)
+library(broom)
+library(scales)
+```
+
+###
+
+Loading **tidyverse** attaches **[dplyr](https://dplyr.tidyverse.org/)**, **[tidyr](https://tidyr.tidyverse.org/)**, **[purrr](https://purrr.tidyverse.org/)**, and **[ggplot2](https://ggplot2.tidyverse.org/)**, while **CASIdata** ships the book's datasets (loaded via `data(..., package = "CASIdata")`), **broom** tidies fitted model objects, and **scales** formats percentage axes. In **survival**, `Surv(t, d)` pairs each subject's observed follow-up time `t` with an event indicator `d` (`1` if death occurred at `t`, `0` if follow-up ended with the patient still alive).
+
+## Censored Kaplan-Meier curves and log-rank testing
+
+Clinical cancer trials routinely conclude while many participants remain alive, producing *right-censored* survival times known only to exceed each survivor's follow-up duration. This section connects cross-sectional actuarial hazard rates in **CASIdata**'s `insurance` life table to the Northern California Oncology Group (`ncog`) head-and-neck cancer trial comparing chemotherapy alone (`Arm A`) against chemotherapy plus radiation (`Arm B`).
+
+### Exercise 1
+
+Add a new chunk to `analysis.qmd` that loads `insurance` with `data(insurance, package = "CASIdata")`, converts it to a tibble, computes the annual death hazard `hazard = y / n` and cumulative survival from age `30` (`surv_prob = cumprod(1 - hazard)`), and displays milestone rows at ages `30, 40, 50, 59, 60, 70, 80, 89` with `hazard` and `surv_prob` rounded to `3` decimal places. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: censored-kaplan-meier-curves-and-log-rank-testing-1
+#| echo: false
+learnr2::question(
+  "Add a new chunk to analysis.qmd that loads insurance with data(insurance, package = \"CASIdata\"), converts it to a tibble, computes the annual death hazard hazard = y / n and cumulative survival from age 30 (surv_prob = cumprod(1 - hazard)), and displays milestone rows at ages 30, 40, 50, 59, 60, 70, 80, 89 with hazard and surv_prob rounded to 3 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: censored-kaplan-meier-curves-and-log-rank-testing-1-answer
+#| echo: true
+data(insurance, package = "CASIdata")
+as_tibble(insurance) |>
+  mutate(
+    hazard = round(y / n, 3),
+    surv_prob = round(cumprod(1 - y / n), 3)
+  ) |>
+  filter(age %in% c(30, 40, 50, 59, 60, 70, 80, 89))
+```
+
+###
+
+Instead of waiting `60` years to watch a cohort of `30`-year-olds grow old, actuaries chain one year's age-specific hazards $\hat{h}_k = y_k / n_k$ across `12,275` policy holders via $\widehat{S}_{30,j} = \prod_{k=30}^{j}(1 - \hat{h}_k)$, estimating a `0.893` probability of surviving past age `59`, `0.506` past age `80`, and `0.168` past age `89`. Whereas a memoryless exponential lifetime $S(t) = e^{-t/c}$ keeps hazard $h(t) = f(t)/S(t) = 1/c$ constant at every age, human mortality accelerates from `0.009` at age `50` to `0.127` at age `89`.
+
+### Exercise 2
+
+Replace the code in your working chunk to load `ncog` with `data(ncog, package = "CASIdata")`, convert it to a tibble, and print it. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: censored-kaplan-meier-curves-and-log-rank-testing-2
+#| echo: false
+learnr2::question(
+  "Replace the code in your working chunk to load ncog with data(ncog, package = \"CASIdata\"), convert it to a tibble, and print it. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: censored-kaplan-meier-curves-and-log-rank-testing-2-answer
+#| echo: true
+data(ncog, package = "CASIdata")
+as_tibble(ncog)
+```
+
+###
+
+Recorded across `96` head-and-neck cancer patients in the Northern California Oncology Group trial, `ncog` tracks each patient's treatment start date (`day`, `month`, `year`), follow-up survival time `t` in days from initial therapy, event indicator `d` (`1` for observed death, `0` for right-censored loss to follow-up), and randomized `arm` (`"A"` for chemotherapy alone versus `"B"` for chemotherapy plus radiation).
+
+### Exercise 3
+
+Show why naive summaries that ignore right-censoring distort treatment comparisons. Replace the code in that chunk to summarize `ncog` by `arm` with `n_patients`, `n_deaths` (`sum(d == 1)`), `n_censored` (`sum(d == 0)`), `pct_censored` (`round(100 * mean(d == 0), 1)`), `raw_mean_days` (`round(mean(t), 1)` across all patients), `deaths_only_mean_days` (`round(mean(t[d == 1]), 1)`), and `naive_2yr_rate` (`round(mean(t > 730), 3)`). Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: censored-kaplan-meier-curves-and-log-rank-testing-3
+#| echo: false
+learnr2::question(
+  "Show why naive summaries that ignore right-censoring distort treatment comparisons. Replace the code in that chunk to summarize ncog by arm with n_patients, n_deaths (sum(d == 1)), n_censored (sum(d == 0)), pct_censored (round(100 * mean(d == 0), 1)), raw_mean_days (round(mean(t), 1) across all patients), deaths_only_mean_days (round(mean(t[d == 1]), 1)), and naive_2yr_rate (round(mean(t > 730), 3)). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: censored-kaplan-meier-curves-and-log-rank-testing-3-answer
+#| echo: true
+data(ncog, package = "CASIdata")
+as_tibble(ncog) |>
+  summarize(
+    n_patients = n(),
+    n_deaths = sum(d == 1),
+    n_censored = sum(d == 0),
+    pct_censored = round(100 * mean(d == 0), 1),
+    raw_mean_days = round(mean(t), 1),
+    deaths_only_mean_days = round(mean(t[d == 1]), 1),
+    naive_2yr_rate = round(mean(t > 730), 3),
+    .by = arm
+  )
+```
+
+###
+
+Right-censoring hits the stronger arm nearly twice as often: `31.1%` (`14` of `45`) of `Arm B` patients were still alive or censored when follow-up closed, compared with `17.6%` (`9` of `51`) in `Arm A`. Treating right-censored follow-up times as deaths (`raw_mean_days` of `357.8` and `639.2`) understates true survival, while discarding censored survivors (`deaths_only_mean_days`) selectively deletes long-term survivors and slashes `Arm B`'s mean nearly in half to `345.3` days.
+
+### Exercise 4
+
+Fit the Kaplan-Meier product-limit survival curve `survfit(Surv(t, d) ~ arm, data = ncog)` in days and extract `summary(...)$table` as a tibble showing `arm`, `n`, `events`, `km_median_days`, `conf_low_days`, and `conf_high_days`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: censored-kaplan-meier-curves-and-log-rank-testing-4
+#| echo: false
+learnr2::question(
+  "Fit the Kaplan-Meier product-limit survival curve survfit(Surv(t, d) ~ arm, data = ncog) in days and extract summary(...)$table as a tibble showing arm, n, events, km_median_days, conf_low_days, and conf_high_days. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: censored-kaplan-meier-curves-and-log-rank-testing-4-answer
+#| echo: true
+data(ncog, package = "CASIdata")
+km_days <- survfit(Surv(t, d) ~ arm, data = ncog)
+as_tibble(summary(km_days)$table, rownames = "strata") |>
+  transmute(
+    arm = sub("arm=", "", strata),
+    n = as.integer(records),
+    events = as.integer(events),
+    km_median_days = median,
+    conf_low_days = `0.95LCL`,
+    conf_high_days = `0.95UCL`
+  )
+```
+
+###
+
+Shrinking the life-table bin width to zero yields Kaplan and Meier's (1958) product-limit estimator $\widehat{S}(t_{(j)}) = \prod_{k \le j} [(n_k - d_{(k)}) / n_k]$, which steps down only at observed deaths ($d_{(k)} = 1$) while censored losses ($d_{(k)} = 0$) reduce the risk set $n_k$ for all later deaths. Estimated median survival climbs from `218` days (`95%` CI `[157, 405]`) on chemotherapy alone to `339` days (`95%` CI `[194, 1,557]`) on combined chemotherapy and radiation.
+
+### Exercise 5
+
+Evaluate Kaplan-Meier survival in months (`t / (365 / 12)`) at follow-up milestones `12`, `24`, `36`, and `48` months using `summary(..., times = c(12, 24, 36, 48), extend = TRUE)`, displaying `arm`, `months`, `n_risk`, `surv`, `std_err`, `conf_low`, and `conf_high` rounded to `3` decimal places. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: censored-kaplan-meier-curves-and-log-rank-testing-5
+#| echo: false
+learnr2::question(
+  "Evaluate Kaplan-Meier survival in months (t / (365 / 12)) at follow-up milestones 12, 24, 36, and 48 months using summary(..., times = c(12, 24, 36, 48), extend = TRUE), displaying arm, months, n_risk, surv, std_err, conf_low, and conf_high rounded to 3 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: censored-kaplan-meier-curves-and-log-rank-testing-5-answer
+#| echo: true
+data(ncog, package = "CASIdata")
+km_mo <- summary(
+  survfit(Surv(t / (365 / 12), d) ~ arm, data = ncog),
+  times = c(12, 24, 36, 48),
+  extend = TRUE
+)
+tibble(
+  arm = sub("arm=", "", km_mo$strata),
+  months = km_mo$time,
+  n_risk = km_mo$n.risk,
+  surv = round(km_mo$surv, 3),
+  std_err = round(km_mo$std.err, 3),
+  conf_low = round(km_mo$lower, 3),
+  conf_high = round(km_mo$upper, 3)
+)
+```
+
+###
+
+Greenwood's delta-method formula $\widehat{\text{se}}(\widehat{S}_j) = \widehat{S}_j [\sum_{k \le j} y_k / \{n_k(n_k - y_k)\}]^{1/2}$ supplies pointwise uncertainty, which `survfit()` exponentiates on the log-survival scale ($\exp[\log \widehat{S}_j \pm 1.96\,\widehat{\text{se}}/\widehat{S}_j]$). At `24` months, `Arm B` survival (`0.358`, `95%` CI `[0.239, 0.537]`) nearly doubles `Arm A` (`0.183`, `[0.098, 0.344]`), and by `48` months `Arm A` hits `0.000` (`0` at risk after its last survivor died at `46.6` months, yielding `NaN` / `NA` bounds) while `8` `Arm B` patients remain at risk (`0.328`).
+
+### Exercise 6
+
+Record a spoken explanation describing what the `12`-to-`48`-month Kaplan-Meier milestone table shows for `Arm A` and `Arm B`, including their survival probabilities, numbers at risk, and `95%` confidence intervals.
+
+```{r}
+#| label: censored-kaplan-meier-curves-and-log-rank-testing-6
+#| echo: false
+learnr2::question(
+  "Record a spoken explanation describing what the 12-to-48-month Kaplan-Meier milestone table shows for Arm A and Arm B, including their survival probabilities, numbers at risk, and 95% confidence intervals.",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+At `12` months, estimated survival is `0.354` (`15` at risk) in `Arm A` versus `0.482` (`21` at risk) in `Arm B`, and by `24` months `Arm B` (`0.358`, `95%` CI `[0.239, 0.537]`) is nearly double `Arm A` (`0.183`, `95%` CI `[0.098, 0.344]`), though their pointwise intervals still overlap. At `48` months, `Arm A` has `0` patients left at risk and `0.000` estimated survival, whereas `Arm B` retains `8` patients at risk with `0.328` survival (`95%` CI `[0.212, 0.509]`).
+
+###
+
+Notice why inspecting a single milestone like `12` or `24` months is inconclusive: the pointwise Greenwood `95%` confidence intervals overlap at individual horizons even though `Arm B` sits above `Arm A` across the entire follow-up window.
+
+### Exercise 7
+
+Build the conditional hypergeometric life-table comparison across the first `6` months (`m_bin = ceiling(t / (365 / 12))`) to see how the log-rank test evaluates each period's `2 x 2` death table. Replace the code in your working chunk to compute `risk_B`, `died_B`, `risk_A`, `died_A`, conditional null expectation `exp_A = risk_A * nd / ntot`, and hypergeometric variance `var_A = risk_A * risk_B * nd * (ntot - nd) / (ntot^2 * (ntot - 1))` for `month` `1` through `6`, rounded to `2` decimal places. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: censored-kaplan-meier-curves-and-log-rank-testing-7
+#| echo: false
+learnr2::question(
+  "Build the conditional hypergeometric life-table comparison across the first 6 months (m_bin = ceiling(t / (365 / 12))) to see how the log-rank test evaluates each period's 2 x 2 death table. Replace the code in your working chunk to compute risk_B, died_B, risk_A, died_A, conditional null expectation exp_A = risk_A * nd / ntot, and hypergeometric variance var_A = risk_A * risk_B * nd * (ntot - nd) / (ntot^2 * (ntot - 1)) for month 1 through 6, rounded to 2 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: censored-kaplan-meier-curves-and-log-rank-testing-7-answer
+#| echo: true
+data(ncog, package = "CASIdata")
+ncog_m <- as_tibble(ncog) |>
+  mutate(m_bin = ceiling(t / (365 / 12)))
+
+map_dfr(1:6, function(k) {
+  n_b <- sum(ncog_m$arm == "B" & ncog_m$m_bin >= k)
+  d_b <- sum(ncog_m$arm == "B" & ncog_m$m_bin == k & ncog_m$d == 1)
+  n_a <- sum(ncog_m$arm == "A" & ncog_m$m_bin >= k)
+  d_a <- sum(ncog_m$arm == "A" & ncog_m$m_bin == k & ncog_m$d == 1)
+  n_d <- d_a + d_b
+  n_tot <- n_a + n_b
+  tibble(
+    month = k,
+    risk_B = n_b,
+    died_B = d_b,
+    risk_A = n_a,
+    died_A = d_a,
+    exp_A = round(n_a * n_d / n_tot, 2),
+    var_A = round(n_a * n_b * n_d * (n_tot - n_d) / (n_tot^2 * (n_tot - 1)), 2)
+  )
+})
+```
+
+###
+
+Look at `month = 6`: conditioning on the `32` `Arm A` and `33` `Arm B` patients at risk (`n_tot = 65`) and the `11` total deaths (`7` in `Arm A`, `4` in `Arm B`), the null hypothesis $h_{A6} = h_{B6}$ gives `died_A` a hypergeometric distribution with expectation `exp_A = 5.42` and variance `var_A = 2.32`. Summing across all `47` monthly bins gives `42` observed `Arm A` deaths versus `32.9` expected (`V = 16.0`, $Z = 2.27$).
+
+### Exercise 8
+
+Now run the exact continuous-time Mantel-Haenszel log-rank test across every distinct death day with `survdiff(Surv(t, d) ~ arm, data = ncog)`, displaying `arm`, `n`, `observed`, `expected`, `o_minus_e`, `variance`, `z_stat`, `chisq`, and `two_sided_p` rounded to `2` decimal places (`4` for `two_sided_p`). Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: censored-kaplan-meier-curves-and-log-rank-testing-8
+#| echo: false
+learnr2::question(
+  "Now run the exact continuous-time Mantel-Haenszel log-rank test across every distinct death day with survdiff(Surv(t, d) ~ arm, data = ncog), displaying arm, n, observed, expected, o_minus_e, variance, z_stat, chisq, and two_sided_p rounded to 2 decimal places (4 for two_sided_p). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: censored-kaplan-meier-curves-and-log-rank-testing-8-answer
+#| echo: true
+data(ncog, package = "CASIdata")
+lr_fit <- survdiff(Surv(t, d) ~ arm, data = ncog)
+tibble(
+  arm = c("Arm A: Chemo", "Arm B: Chemo + Radiation"),
+  n = as.integer(lr_fit$n),
+  observed = lr_fit$obs,
+  expected = round(lr_fit$exp, 2),
+  o_minus_e = round(lr_fit$obs - lr_fit$exp, 2),
+  variance = round(diag(lr_fit$var), 2),
+  z_stat = round((lr_fit$obs - lr_fit$exp) / sqrt(diag(lr_fit$var)), 2),
+  chisq = round(lr_fit$chisq, 2),
+  two_sided_p = round(lr_fit$pvalue, 4)
+)
+```
+
+###
+
+Evaluated at exact death days, `Arm A` suffers `42` deaths against `32.51` expected under equal hazards (`+9.49` excess deaths), while `Arm B` experiences `31` deaths against `40.49` expected (`-9.49`), producing $Z = 2.29$ ($\chi_1^2 = 5.24$, two-sided `p = 0.0221`, one-sided `p = 0.0111`). Because `survdiff()` depends only on the ordering of event times, any monotone rescaling of `t` (from days to months or $\log t$) leaves `chisq = 5.24` completely unchanged.
+
+### Exercise 9
+
+In your own words, restate from the recent knowledge drops how the log-rank test uses conditional `2 x 2` risk-set tables to handle right-censoring and combine evidence across all death times.
+
+```{r}
+#| label: censored-kaplan-meier-curves-and-log-rank-testing-9
+#| echo: false
+learnr2::question(
+  "In your own words, restate from the recent knowledge drops how the log-rank test uses conditional 2 x 2 risk-set tables to handle right-censoring and combine evidence across all death times.",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+At each death time, the log-rank test conditions on the numbers of patients currently at risk in `Arm A` and `Arm B` and on the total number of deaths at that time, so right-censored patients simply drop out of future risk sets without biasing earlier comparisons. Under equal hazard rates, `Arm A`'s deaths follow a conditional hypergeometric mean $E_i$ and variance $V_i$, and summing $O_i - E_i$ across all death times divided by $\sqrt{\sum V_i}$ forms an asymptotically standard normal test statistic.
+
+###
+
+Adding raw discrepancies $\sum (O_i - E_i)$ before dividing by $\sqrt{\sum V_i}$—rather than averaging noisy period-by-period $Z_i$ ratios—concentrates power against proportional hazard alternatives while preventing late periods with tiny risk sets from dominating the test.
+
+### Exercise 10
+
+Make a rough Kaplan-Meier plot of survival probability (`0` to `1`) over follow-up `months` (`t / (365 / 12)`) comparing `Arm A` and `Arm B` using `tidy(survfit(...))` with a time-`0` anchor at `estimate = 1`, `geom_step()`, and plus-sign markers (`shape = 3`) where censored losses occur (`n.censor > 0`). Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: censored-kaplan-meier-curves-and-log-rank-testing-10
+#| echo: false
+learnr2::question(
+  "Make a rough Kaplan-Meier plot of survival probability (0 to 1) over follow-up months (t / (365 / 12)) comparing Arm A and Arm B using tidy(survfit(...)) with a time-0 anchor at estimate = 1, geom_step(), and plus-sign markers (shape = 3) where censored losses occur (n.censor > 0). Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: censored-kaplan-meier-curves-and-log-rank-testing-10-answer
+#| echo: true
+#| fig-alt: "Rough step-function Kaplan-Meier plot of survival probability (0 to 1) over follow-up months (0 to 76) for NCOG head-and-neck cancer Arms A and B, with plus marks at censored follow-up times. Both curves drop steeply during the first 10 months, after which Arm B stays roughly 15 to 20 percentage points above Arm A and extends out to 75.5 months with censored survivors."
+data(ncog, package = "CASIdata")
+km_tidy <- survfit(Surv(t / (365 / 12), d) ~ arm, data = ncog) |>
+  tidy()
+km_df <- bind_rows(
+  km_tidy |> distinct(strata) |> mutate(time = 0, estimate = 1, n.censor = 0),
+  km_tidy
+) |>
+  arrange(strata, time)
+
+ggplot(km_df, aes(x = time, y = estimate, color = strata)) +
+  geom_step(linewidth = 0.9) +
+  geom_point(data = filter(km_df, n.censor > 0), shape = 3, size = 2.2)
+```
+
+###
+
+Notice the high early mortality in both arms during the first `10` months—where monthly death hazards peak—followed by a long plateau in `Arm B` populated by `7` right-censored survivors beyond `36` months (`1,092+` to `2,297+` days).
+
+### Exercise 11
+
+Polish that Kaplan-Meier comparison into a finished `theme_minimal()` graphic over `0` to `60` months (`coord_cartesian(xlim = c(0, 60))`). Add step-aligned `95%` Greenwood confidence ribbons (`alpha = 0.18`), censoring tick marks (`shape = 3`), readable arm labels (`"Arm A: Chemotherapy Only"` and `"Arm B: Chemo + Radiation"`), `scale_y_continuous(labels = label_percent())`, legend on top, a clear title, a takeaway subtitle citing median survival (`11.1` vs `7.2` months) and the log-rank result (`p = 0.022`), human-readable axis labels, and a source caption (`n = 96`). Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: censored-kaplan-meier-curves-and-log-rank-testing-11
+#| echo: false
+learnr2::question(
+  "Polish that Kaplan-Meier comparison into a finished theme_minimal() graphic over 0 to 60 months (coord_cartesian(xlim = c(0, 60))). Add step-aligned 95% Greenwood confidence ribbons (alpha = 0.18), censoring tick marks (shape = 3), readable arm labels (\"Arm A: Chemotherapy Only\" and \"Arm B: Chemo + Radiation\"), scale_y_continuous(labels = label_percent()), legend on top, a clear title, a takeaway subtitle citing median survival (11.1 vs 7.2 months) and the log-rank result (p = 0.022), human-readable axis labels, and a source caption (n = 96). Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: censored-kaplan-meier-curves-and-log-rank-testing-11-answer
+#| echo: true
+#| fig-alt: "Polished Kaplan-Meier survival step curves with shaded 95% Greenwood confidence ribbons and censoring plus ticks from 0 to 60 months for 96 NCOG head-and-neck cancer patients. Arm B (Chemo + Radiation) maintains higher survival than Arm A (Chemotherapy Only) throughout follow-up, extending median survival from 7.2 to 11.1 months (log-rank p = 0.022) and holding near 33% survival past 36 months while Arm A falls to 0% at 46.6 months."
+data(ncog, package = "CASIdata")
+km_raw <- survfit(Surv(t / (365 / 12), d) ~ arm, data = ncog) |>
+  tidy() |>
+  mutate(
+    arm_label = if_else(
+      strata == "arm=A",
+      "Arm A: Chemotherapy Only",
+      "Arm B: Chemo + Radiation"
+    )
+  )
+km_steps <- bind_rows(
+  km_raw |>
+    distinct(arm_label) |>
+    mutate(time = 0, estimate = 1, conf.low = 1, conf.high = 1, n.censor = 0),
+  km_raw
+) |>
+  arrange(arm_label, time)
+
+km_ribbons <- km_steps |>
+  reframe(
+    time = c(rbind(time, lead(time, default = max(time)))),
+    conf.low = rep(conf.low, each = 2),
+    conf.high = rep(conf.high, each = 2),
+    .by = arm_label
+  ) |>
+  filter(!is.na(conf.low), !is.na(conf.high))
+
+ggplot(km_steps, aes(x = time, y = estimate, color = arm_label)) +
+  geom_ribbon(
+    data = km_ribbons,
+    aes(x = time, ymin = conf.low, ymax = conf.high, fill = arm_label),
+    inherit.aes = FALSE,
+    alpha = 0.18
+  ) +
+  geom_step(linewidth = 1) +
+  geom_point(
+    data = filter(km_steps, n.censor > 0),
+    shape = 3,
+    size = 2.4,
+    stroke = 0.8
+  ) +
+  scale_y_continuous(labels = label_percent(), limits = c(0, 1)) +
+  coord_cartesian(xlim = c(0, 60)) +
+  theme_minimal() +
+  theme(legend.position = "top") +
+  labs(
+    title = "Kaplan-Meier Head-and-Neck Cancer Survival by Treatment Arm",
+    subtitle = "Adding radiation lifts median survival from 7.2 to 11.1 months and nearly doubles\n24-month survival from 18.3% to 35.8% (Mantel-Haenszel log-rank p = 0.022)",
+    x = "Follow-Up Time Since Treatment Start (months)",
+    y = "Estimated Survival Probability",
+    color = NULL,
+    fill = NULL,
+    caption = "Source: Northern California Oncology Group trial (CASIdata::ncog, n = 96; 4 Arm B survivors censored past 60 months)"
+  )
+```
+
+###
+
+Duplicating each step's endpoints before calling `geom_ribbon()` keeps the `95%` Greenwood bands horizontal between death times rather than connecting points diagonally. Visualized together, the overlapping pointwise bands and the `p = 0.022` log-rank test tell a coherent story: noisy at any single month, yet consistently separated across four years of follow-up.
+
+### Exercise 12
+
+Describe out loud what your finished `ncog` Kaplan-Meier survival graphic shows.
+
+```{r}
+#| label: censored-kaplan-meier-curves-and-log-rank-testing-12
+#| echo: false
+learnr2::question(
+  "Describe out loud what your finished ncog Kaplan-Meier survival graphic shows.",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+The step chart plots Kaplan-Meier survival probability from `0%` to `100%` across `0` to `60` months for `96` head-and-neck cancer patients, with shaded `95%` Greenwood confidence ribbons and plus-sign ticks marking right-censored survivors. `Arm B` (chemotherapy plus radiation) stays above `Arm A` (chemotherapy alone) after the earliest months, raising median survival from `7.2` to `11.1` months and `24`-month survival from `18.3%` to `35.8%` (`log-rank p = 0.022`), while `Arm A` reaches `0%` at `46.6` months.
+
+###
+
+Kaplan-Meier estimation and log-rank testing handle one or two discrete groups effortlessly, setting the stage for regression across many simultaneous patient covariates.
+
+### Exercise 13
+
+Commit `analysis.qmd` with the message below, and push.
+
+```default
+Compare NCOG survival arms with Kaplan-Meier and log-rank test
+```
+
+In the bash Terminal, run `git log --oneline -3`. CP/CR.
+
+```{r}
+#| label: censored-kaplan-meier-curves-and-log-rank-testing-13
+#| echo: false
+learnr2::question(
+  "Commit analysis.qmd with the message below, and push. Compare NCOG survival arms with Kaplan-Meier and log-rank test In the bash Terminal, run git log --oneline -3. CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+9c41e2b (HEAD -> main, origin/main) Compare NCOG survival arms with Kaplan-Meier and log-rank test
+1b7a04d Initial commit
+```
+
+###
+
+Next we move from two-group conditional tables to David Cox's semiparametric partial likelihood and Arthur Dempster, Nan Laird, and Donald Rubin's Expectation-Maximization algorithm.
+
+## Cox proportional hazards and the EM algorithm
+
+Observational registries must adjust right-censored survival for several continuous and categorical risk factors simultaneously, while right-censoring itself belongs to a much wider family of incomplete-data problems. This section fits Cox's proportional hazards regression to `1,620` childhood cancer patients in **CASIdata**'s `pediatric` cohort and then implements the EM algorithm on `bivnorm` to recover bivariate normal parameters when half of the second coordinate is missing.
+
+### Exercise 1
+
+Start a new chunk in `analysis.qmd` that loads `pediatric` with `data(pediatric, package = "CASIdata")`, converts it to a tibble, and prints it. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: cox-proportional-hazards-and-the-em-algorithm-1
+#| echo: false
+learnr2::question(
+  "Start a new chunk in analysis.qmd that loads pediatric with data(pediatric, package = \"CASIdata\"), converts it to a tibble, and prints it. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: cox-proportional-hazards-and-the-em-algorithm-1-answer
+#| echo: true
+data(pediatric, package = "CASIdata")
+as_tibble(pediatric)
+```
+
+###
+
+Each of the `1,620` rows in `pediatric` describes a child treated for cancer, recording `sex` (`1` = male, `2` = female), `race` (`1` = white, `2` = nonwhite), `age` in years at entry, `entry` in calendar days since July 1, 2001, residential distance `far` in miles from the oncology center, follow-up survival `t` in days, and death indicator `d` (`1` if observed to die, `0` if right-censored).
+
+### Exercise 2
+
+Replace the code in your new working chunk to summarize `pediatric` with `n_children`, `n_deaths` (`sum(d == 1)`), `pct_censored` (`round(100 * mean(d == 0), 1)`), `pct_female` (`round(100 * mean(sex == 2), 1)`), `pct_nonwhite` (`round(100 * mean(race == 2), 1)`), `mean_age`, `sd_age`, `mean_entry`, `sd_entry`, `mean_far`, and `sd_far`, rounding age and distance stats to `2` decimal places and entry stats to `1`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: cox-proportional-hazards-and-the-em-algorithm-2
+#| echo: false
+learnr2::question(
+  "Replace the code in your new working chunk to summarize pediatric with n_children, n_deaths (sum(d == 1)), pct_censored (round(100 * mean(d == 0), 1)), pct_female (round(100 * mean(sex == 2), 1)), pct_nonwhite (round(100 * mean(race == 2), 1)), mean_age, sd_age, mean_entry, sd_entry, mean_far, and sd_far, rounding age and distance stats to 2 decimal places and entry stats to 1. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: cox-proportional-hazards-and-the-em-algorithm-2-answer
+#| echo: true
+data(pediatric, package = "CASIdata")
+as_tibble(pediatric) |>
+  summarize(
+    n_children = n(),
+    n_deaths = sum(d == 1),
+    pct_censored = round(100 * mean(d == 0), 1),
+    pct_female = round(100 * mean(sex == 2), 1),
+    pct_nonwhite = round(100 * mean(race == 2), 1),
+    mean_age = round(mean(age), 2),
+    sd_age = round(sd(age), 2),
+    mean_entry = round(mean(entry), 1),
+    sd_entry = round(sd(entry), 1),
+    mean_far = round(mean(far), 2),
+    sd_far = round(sd(far), 2)
+  )
+```
+
+###
+
+Fortunately, `90.0%` (`1,458` of `1,620`) of the children survived through right-censored follow-up, leaving `162` observed deaths (`10.0%`) to identify regression slopes. Because `age` (`mean = 7.23`, `SD = 4.49` years), `entry` (`mean = 1,687.0`, `SD = 819.4` days), and `far` (`mean = 64.64`, `SD = 51.09` miles) span very different numerical units, standardizing them puts their log-hazard slopes on a common per-SD footing.
+
+### Exercise 3
+
+Standardize `age`, `entry`, and `far` with `scale()` across the `1,620` children, fit Cox's proportional hazards regression `coxph(Surv(t, d) ~ sex + race + age + entry + far)`, and display a tidy table with `term`, `beta`, `std_error`, `z_stat`, `p_value`, `hazard_ratio` (`exp(estimate)`), `hr_low`, and `hr_high` rounded to `3` decimal places (`4` for `p_value`). Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: cox-proportional-hazards-and-the-em-algorithm-3
+#| echo: false
+learnr2::question(
+  "Standardize age, entry, and far with scale() across the 1,620 children, fit Cox's proportional hazards regression coxph(Surv(t, d) ~ sex + race + age + entry + far), and display a tidy table with term, beta, std_error, z_stat, p_value, hazard_ratio (exp(estimate)), hr_low, and hr_high rounded to 3 decimal places (4 for p_value). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: cox-proportional-hazards-and-the-em-algorithm-3-answer
+#| echo: true
+data(pediatric, package = "CASIdata")
+as_tibble(pediatric) |>
+  mutate(across(c(age, entry, far), ~ as.numeric(scale(.x)))) |>
+  coxph(Surv(t, d) ~ sex + race + age + entry + far, data = _) |>
+  tidy() |>
+  transmute(
+    term,
+    beta = round(estimate, 3),
+    std_error = round(std.error, 3),
+    z_stat = round(statistic, 3),
+    p_value = round(p.value, 4),
+    hazard_ratio = round(exp(estimate), 3),
+    hr_low = round(exp(estimate - 1.96 * std.error), 3),
+    hr_high = round(exp(estimate + 1.96 * std.error), 3)
+  )
+```
+
+###
+
+Under $h_i(t) = h_0(t) e^{c_i^\top \beta}$, conditioning on the risk set $R_j$ at each death time $T_{(j)}$ cancels the arbitrary baseline hazard $h_0(T_{(j)})$, leaving Cox's partial likelihood $L(\beta) = \prod_{j=1}^{162} [e^{c_{i_j}^\top \beta} / \sum_{k \in R_j} e^{c_k^\top \beta}]$. Neither `sex` (`HR = 0.977`, `z = -0.144`) nor `race` (`HR = 1.326`, `z = 1.671`) is statistically decisive, whereas older `age` lowers hazard (`HR = 0.791` per `4.49`-year SD, `z = -2.664`), later calendar `entry` sharply improves survival (`HR = 0.631` per `819.4`-day SD, `z = -5.856`), and living `1` SD (`51.09` miles) farther from the hospital raises death hazard by `34.4%` (`HR = 1.344`, `95%` CI `[1.168, 1.547]`, `z = 4.120`).
+
+### Exercise 4
+
+Verify that linear rescaling leaves Cox partial-likelihood *z*-statistics invariant while translating hazard ratios into direct clinical increments. Refit `coxph()` using `female = as.integer(sex == 2)`, `nonwhite = as.integer(race == 2)`, `age_5yr = age / 5`, `entry_yr = entry / 365.25`, and `far_100mi = far / 100`, displaying `term`, `hazard_ratio`, `conf_low`, `conf_high`, `z_stat`, and `p_value` rounded to `3` decimal places (`4` for `p_value`). Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: cox-proportional-hazards-and-the-em-algorithm-4
+#| echo: false
+learnr2::question(
+  "Verify that linear rescaling leaves Cox partial-likelihood z-statistics invariant while translating hazard ratios into direct clinical increments. Refit coxph() using female = as.integer(sex == 2), nonwhite = as.integer(race == 2), age_5yr = age / 5, entry_yr = entry / 365.25, and far_100mi = far / 100, displaying term, hazard_ratio, conf_low, conf_high, z_stat, and p_value rounded to 3 decimal places (4 for p_value). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: cox-proportional-hazards-and-the-em-algorithm-4-answer
+#| echo: true
+data(pediatric, package = "CASIdata")
+as_tibble(pediatric) |>
+  mutate(
+    female = as.integer(sex == 2),
+    nonwhite = as.integer(race == 2),
+    age_5yr = age / 5,
+    entry_yr = entry / 365.25,
+    far_100mi = far / 100
+  ) |>
+  coxph(Surv(t, d) ~ female + nonwhite + age_5yr + entry_yr + far_100mi, data = _) |>
+  tidy(exponentiate = TRUE, conf.int = TRUE) |>
+  transmute(
+    term,
+    hazard_ratio = round(estimate, 3),
+    conf_low = round(conf.low, 3),
+    conf_high = round(conf.high, 3),
+    z_stat = round(statistic, 3),
+    p_value = round(p.value, 4)
+  )
+```
+
+###
+
+Every Wald *z*-statistic is identical (`-0.144`, `1.671`, `-2.664`, `-5.856`, `4.120`), while the clinical scale makes the magnitudes immediate: each `5` additional years of age lowers death hazard by `23.0%` (`HR = 0.770`), each calendar year of protocol progress lowers hazard by `18.5%` (`HR = 0.815`), and living `100` miles farther from the pediatric center raises death hazard by `78.4%` (`HR = 1.784`, `95%` CI `[1.356, 2.347]`).
+
+### Exercise 5
+
+Right-censored survival is a structured case of missing data, which the EM algorithm solves iteratively across general parametric families. Replace the code in your working chunk to load `bivnorm` with `data(bivnorm, package = "CASIdata")`, label rows with `status = if_else(is.na(X2), "X2 missing (rows 21-40)", "Complete (rows 1-20)")`, and summarize each group with `n`, `mean_x1`, `sd_x1`, `mean_x2`, and `sd_x2` using maximum-likelihood divisor `n` (`sqrt(mean((z - mean(z))^2))`), rounded to `3` decimal places. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: cox-proportional-hazards-and-the-em-algorithm-5
+#| echo: false
+learnr2::question(
+  "Right-censored survival is a structured case of missing data, which the EM algorithm solves iteratively across general parametric families. Replace the code in your working chunk to load bivnorm with data(bivnorm, package = \"CASIdata\"), label rows with status = if_else(is.na(X2), \"X2 missing (rows 21-40)\", \"Complete (rows 1-20)\"), and summarize each group with n, mean_x1, sd_x1, mean_x2, and sd_x2 using maximum-likelihood divisor n (sqrt(mean((z - mean(z))^2))), rounded to 3 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: cox-proportional-hazards-and-the-em-algorithm-5-answer
+#| echo: true
+data(bivnorm, package = "CASIdata")
+pop_sd <- function(z) sqrt(mean((z - mean(z))^2))
+as_tibble(bivnorm) |>
+  mutate(status = if_else(is.na(X2), "X2 missing (rows 21-40)", "Complete (rows 1-20)")) |>
+  summarize(
+    n = n(),
+    mean_x1 = round(mean(X1), 3),
+    sd_x1 = round(pop_sd(X1), 3),
+    mean_x2 = round(mean(X2), 3),
+    sd_x2 = round(pop_sd(X2), 3),
+    .by = status
+  )
+```
+
+###
+
+All `40` observations in `bivnorm` record `X1` (full-sample MLE $\hat{\mu}_1 = 1.859$, $\hat{\sigma}_1 = 1.077$), whereas `X2` is `NA` in rows `21` through `40`. Because the `20` incomplete rows happen to have a much larger `X1` average (`2.096` versus `1.622` in rows `1`–`20`), discarding rows `21`–`40` biases both $\hat{\mu}_1$ and $\hat{\mu}_2$ downward whenever `X1` and `X2` are positively correlated.
+
+### Exercise 6
+
+Because `X1` is observed for all `40` rows and `X2 | X1` is observed for `20` rows, the observed-data likelihood factors cleanly into $f(x_1)\,f(x_2 \mid x_1)$, giving an exact analytical MLE to benchmark iterative methods. Replace the code in that chunk to compare three rows—`"Complete cases only (n = 20)"`, `"Step 0: missing X2 set to 0"`, and `"Exact observed-data MLE"` (combining the `40`-row marginal `X1` MLE with the `20`-row `lm(X2 ~ X1)` conditional MLE)—printing `method`, `mu1`, `mu2`, `sd1`, `sd2`, `rho`, and observed `loglik`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: cox-proportional-hazards-and-the-em-algorithm-6
+#| echo: false
+learnr2::question(
+  "Because X1 is observed for all 40 rows and X2 | X1 is observed for 20 rows, the observed-data likelihood factors cleanly into f(x1) f(x2 | x1), giving an exact analytical MLE to benchmark iterative methods. Replace the code in that chunk to compare three rows---\"Complete cases only (n = 20)\", \"Step 0: missing X2 set to 0\", and \"Exact observed-data MLE\" (combining the 40-row marginal X1 MLE with the 20-row lm(X2 ~ X1) conditional MLE)---printing method, mu1, mu2, sd1, sd2, rho, and observed loglik. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: cox-proportional-hazards-and-the-em-algorithm-6-answer
+#| echo: true
+data(bivnorm, package = "CASIdata")
+x1 <- bivnorm$X1
+x2 <- bivnorm$X2
+obs <- !is.na(x2)
+pop_sd <- function(z) sqrt(mean((z - mean(z))^2))
+obs_ll <- function(m1, m2, s1, s2, r) {
+  sum(dnorm(x1, m1, s1, log = TRUE)) +
+    sum(dnorm(x2[obs], m2 + r * (s2 / s1) * (x1[obs] - m1), s2 * sqrt(1 - r^2), log = TRUE))
+}
+
+m1_cc <- mean(x1[obs]); m2_cc <- mean(x2[obs])
+s1_cc <- pop_sd(x1[obs]); s2_cc <- pop_sd(x2[obs])
+r_cc <- mean((x1[obs] - m1_cc) * (x2[obs] - m2_cc)) / (s1_cc * s2_cc)
+
+x2_0 <- if_else(obs, x2, 0)
+m1_0 <- mean(x1); m2_0 <- mean(x2_0)
+s1_0 <- pop_sd(x1); s2_0 <- pop_sd(x2_0)
+r_0 <- mean((x1 - m1_0) * (x2_0 - m2_0)) / (s1_0 * s2_0)
+
+fit_21 <- lm(x2[obs] ~ x1[obs])
+a_hat <- unname(coef(fit_21)[1]); b_hat <- unname(coef(fit_21)[2])
+s21_sq <- mean(resid(fit_21)^2)
+m2_mle <- a_hat + b_hat * m1_0
+s2_mle <- sqrt(b_hat^2 * s1_0^2 + s21_sq)
+r_mle <- b_hat * s1_0 / s2_mle
+
+tibble(
+  method = c("Complete cases only (n = 20)", "Step 0: missing X2 set to 0", "Exact observed-data MLE"),
+  mu1 = round(c(m1_cc, m1_0, m1_0), 3),
+  mu2 = round(c(m2_cc, m2_0, m2_mle), 3),
+  sd1 = round(c(s1_cc, s1_0, s1_0), 3),
+  sd2 = round(c(s2_cc, s2_0, s2_mle), 3),
+  rho = round(c(r_cc, r_0, r_mle), 3),
+  loglik = round(c(
+    obs_ll(m1_cc, m2_cc, s1_cc, s2_cc, r_cc),
+    obs_ll(m1_0, m2_0, s1_0, s2_0, r_0),
+    obs_ll(m1_0, m2_mle, s1_0, s2_mle, r_mle)
+  ), 2)
+)
+```
+
+###
+
+Borrowing strength from all `40` values of `X1` via $\hat{\mu}_2 = \hat{\alpha} + \hat{\beta}\hat{\mu}_1$ lifts the exact observed-data MLE to $\hat{\mu}_2 = 1.065$, $\hat{\sigma}_2 = 0.885$, and $\hat{\rho} = 0.716$ (`loglik = -78.47`), outperforming `20`-row complete-case deletion (`mu2 = 0.925`, `loglik = -81.28`) by `2.81` log-likelihood units. Zero-filling missing `X2` at `Step 0` pulls `mu2` down to `0.463` and `rho` down to `0.162` (`loglik = -86.94`).
+
+### Exercise 7
+
+Implement `25` iterations of the Expectation-Maximization (EM) algorithm starting from that `Step 0` zero-fill vector. In each E-step, compute conditional expectations $\hat{x}_{2i} = \hat{\mu}_2 + \hat{\rho}(\hat{\sigma}_2/\hat{\sigma}_1)(x_{1i} - \hat{\mu}_1)$ for missing rows alongside conditional residual variance $\hat{\sigma}_{2|1}^2 = \hat{\sigma}_2^2(1 - \hat{\rho}^2)$, and in each M-step include $\hat{\sigma}_{2|1}^2$ inside $\hat{\sigma}_2 = [n^{-1}\sum\{(x_{2i}^{\text{imp}} - \hat{\mu}_2)^2 + v_i\}]^{1/2}$. Print `iter`, `mu1`, `mu2`, `sd1`, `sd2`, `rho`, and observed `loglik` at `iter %in% c(0, 1, 2, 5, 10, 25)`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: cox-proportional-hazards-and-the-em-algorithm-7
+#| echo: false
+learnr2::question(
+  "Implement 25 iterations of the Expectation-Maximization (EM) algorithm starting from that Step 0 zero-fill vector. In each E-step, compute conditional expectations x2_hat = mu2 + rho * (sd2 / sd1) * (x1 - mu1) for missing rows alongside conditional residual variance sigma_2|1^2 = sd2^2 * (1 - rho^2), and in each M-step include sigma_2|1^2 inside sd2 = sqrt(mean((x2_imp - mu2)^2 + cond_var)). Print iter, mu1, mu2, sd1, sd2, rho, and observed loglik at iter %in% c(0, 1, 2, 5, 10, 25). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: cox-proportional-hazards-and-the-em-algorithm-7-answer
+#| echo: true
+data(bivnorm, package = "CASIdata")
+x1 <- bivnorm$X1; x2 <- bivnorm$X2; obs <- !is.na(x2)
+pop_sd <- function(z) sqrt(mean((z - mean(z))^2))
+obs_ll <- function(m1, m2, s1, s2, r) {
+  sum(dnorm(x1, m1, s1, log = TRUE)) +
+    sum(dnorm(x2[obs], m2 + r * (s2 / s1) * (x1[obs] - m1), s2 * sqrt(1 - r^2), log = TRUE))
+}
+
+x2_0 <- if_else(obs, x2, 0)
+m1 <- mean(x1); m2 <- mean(x2_0); s1 <- pop_sd(x1); s2 <- pop_sd(x2_0)
+r <- mean((x1 - m1) * (x2_0 - m2)) / (s1 * s2)
+
+em_hist <- vector("list", 26)
+em_hist[[1]] <- tibble(iter = 0L, mu1 = m1, mu2 = m2, sd1 = s1, sd2 = s2, rho = r, loglik = obs_ll(m1, m2, s1, s2, r))
+for (k in 1:25) {
+  x2_imp <- if_else(obs, x2, m2 + r * (s2 / s1) * (x1 - m1))
+  cvar <- if_else(obs, 0, s2^2 * (1 - r^2))
+  m2 <- mean(x2_imp)
+  s2 <- sqrt(mean((x2_imp - m2)^2 + cvar))
+  r <- mean((x1 - m1) * (x2_imp - m2)) / (s1 * s2)
+  em_hist[[k + 1]] <- tibble(iter = k, mu1 = m1, mu2 = m2, sd1 = s1, sd2 = s2, rho = r, loglik = obs_ll(m1, m2, s1, s2, r))
+}
+
+bind_rows(em_hist) |>
+  filter(iter %in% c(0, 1, 2, 5, 10, 25)) |>
+  mutate(across(c(mu1, mu2, sd1, sd2, rho), ~ round(.x, 3)), loglik = round(loglik, 2))
+```
+
+###
+
+Grounded in Fisher's *fake-data principle*, the E-step replaces every complete-data sufficient statistic ($\sum x_{2i}$, $\sum x_{1i}x_{2i}$, and $\sum x_{2i}^2$) with its conditional expectation given the observed data, which requires $\mathbb{E}[X_{2i}^2 \mid X_{1i}] = \hat{x}_{2i}^2 + \hat{\sigma}_{2|1}^2$. Observed log-likelihood increases monotonically at every step (`-86.94` to `-82.34` to `-78.47`), converging to the exact observed-data MLE (`mu2 = 1.064`, `sd2 = 0.885`, `rho = 0.716`).
+
+### Exercise 8
+
+Demonstrate why omitting $\hat{\sigma}_{2|1}^2$ in naive regression plug-in imputation underestimates variance and overstates correlation. Replace the code in that chunk to compare `Step 0`, `25`-step naive regression plug-in (`cvar = 0`), `25`-step EM (`cvar = s2^2 * (1 - r^2)`), and the exact observed-data MLE side by side, printing `method`, `mu1`, `mu2`, `sd1`, `sd2`, `rho`, and `loglik`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: cox-proportional-hazards-and-the-em-algorithm-8
+#| echo: false
+learnr2::question(
+  "Demonstrate why omitting sigma_2|1^2 in naive regression plug-in imputation underestimates variance and overstates correlation. Replace the code in that chunk to compare Step 0, 25-step naive regression plug-in (cvar = 0), 25-step EM (cvar = s2^2 * (1 - r^2)), and the exact observed-data MLE side by side, printing method, mu1, mu2, sd1, sd2, rho, and loglik. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: cox-proportional-hazards-and-the-em-algorithm-8-answer
+#| echo: true
+data(bivnorm, package = "CASIdata")
+x1 <- bivnorm$X1; x2 <- bivnorm$X2; obs <- !is.na(x2)
+pop_sd <- function(z) sqrt(mean((z - mean(z))^2))
+obs_ll <- function(m1, m2, s1, s2, r) {
+  sum(dnorm(x1, m1, s1, log = TRUE)) +
+    sum(dnorm(x2[obs], m2 + r * (s2 / s1) * (x1[obs] - m1), s2 * sqrt(1 - r^2), log = TRUE))
+}
+run_iter <- function(use_cvar) {
+  x2_0 <- if_else(obs, x2, 0)
+  m1 <- mean(x1); m2 <- mean(x2_0); s1 <- pop_sd(x1); s2 <- pop_sd(x2_0)
+  r <- mean((x1 - m1) * (x2_0 - m2)) / (s1 * s2)
+  for (k in 1:25) {
+    x2_imp <- if_else(obs, x2, m2 + r * (s2 / s1) * (x1 - m1))
+    cvar <- if (use_cvar) if_else(obs, 0, s2^2 * (1 - r^2)) else 0
+    m2 <- mean(x2_imp)
+    s2 <- sqrt(mean((x2_imp - m2)^2 + cvar))
+    r <- mean((x1 - m1) * (x2_imp - m2)) / (s1 * s2)
+  }
+  tibble(mu1 = m1, mu2 = m2, sd1 = s1, sd2 = s2, rho = r, loglik = obs_ll(m1, m2, s1, s2, r))
+}
+
+fit_21 <- lm(x2[obs] ~ x1[obs])
+m1_0 <- mean(x1); s1_0 <- pop_sd(x1)
+m2_mle <- unname(coef(fit_21)[1] + coef(fit_21)[2] * m1_0)
+s2_mle <- unname(sqrt(coef(fit_21)[2]^2 * s1_0^2 + mean(resid(fit_21)^2)))
+r_mle <- unname(coef(fit_21)[2] * s1_0 / s2_mle)
+
+bind_rows(
+  tibble(method = "Step 0: zero-fill init", mu1 = m1_0, mu2 = mean(if_else(obs, x2, 0)), sd1 = s1_0, sd2 = pop_sd(if_else(obs, x2, 0)), rho = 0.1621, loglik = -86.94),
+  run_iter(FALSE) |> mutate(method = "Step 25: naive regression plug-in", .before = 1),
+  run_iter(TRUE) |> mutate(method = "Step 25: EM with cond. variance", .before = 1),
+  tibble(method = "Exact observed-data MLE", mu1 = m1_0, mu2 = m2_mle, sd1 = s1_0, sd2 = s2_mle, rho = r_mle, loglik = obs_ll(m1_0, m2_mle, s1_0, s2_mle, r_mle))
+) |>
+  mutate(across(c(mu1, mu2, sd1, sd2, rho), ~ round(.x, 3)), loglik = round(loglik, 2))
+```
+
+###
+
+Plugging conditional means $\hat{x}_{2i}$ directly into the variance formula without $\hat{\sigma}_{2|1}^2$—the shortcut shown in Table 9.8 of the book—places all `20` imputed points cleanly on the regression line with zero residual scatter. That omission leaves $\hat{\mu}_2 = 1.064$ intact, but shrinks $\hat{\sigma}_2$ from `0.885` down to `0.769`, inflates $\hat{\rho}$ from `0.716` to `0.823`, and sacrifices `3.07` log-likelihood units (`-81.54` versus `-78.47`).
+
+### Exercise 9
+
+Record a spoken explanation describing what that four-row comparison table shows for `mu2`, `sd2`, `rho`, and `loglik` across `Step 0`, naive regression plug-in, the full EM algorithm, and the exact MLE.
+
+```{r}
+#| label: cox-proportional-hazards-and-the-em-algorithm-9
+#| echo: false
+learnr2::question(
+  "Record a spoken explanation describing what that four-row comparison table shows for mu2, sd2, rho, and loglik across Step 0, naive regression plug-in, the full EM algorithm, and the exact MLE.",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+Starting from `Step 0` (`mu2 = 0.463`, `sd2 = 0.738`, `rho = 0.162`, `loglik = -86.94`), both `25`-step algorithms recover the mean (`mu2 = 1.064` versus `1.065` for the exact MLE). However, naive regression plug-in underestimates `sd2` (`0.769` versus `0.885`), inflates `rho` (`0.823` versus `0.716`), and reaches `loglik = -81.54`, whereas full EM with conditional variance matches the exact MLE (`sd2 = 0.885`, `rho = 0.716`, `loglik = -78.47`).
+
+###
+
+Self-consistency unifies the entire chapter: Efron (1967) proved that redistributing each right-censored patient's probability mass equally across later survivors reproduces the exact Kaplan-Meier curve, making Kaplan-Meier a nonparametric EM fixed point.
+
+### Exercise 10
+
+Make a rough scatterplot of `bivnorm` showing the `20` complete `(X1, X2)` pairs, the `20` `Step 0` zero-filled placeholders (`X2 = 0`, open circles), the `20` converged `Step 25` EM conditional expectations $\hat{x}_{2i}$, and the conditional regression lines at `Step 0` (dashed) and `Step 25` (solid). Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: cox-proportional-hazards-and-the-em-algorithm-10
+#| echo: false
+learnr2::question(
+  "Make a rough scatterplot of bivnorm showing the 20 complete (X1, X2) pairs, the 20 Step 0 zero-filled placeholders (X2 = 0, open circles), the 20 converged Step 25 EM conditional expectations x2_hat, and the conditional regression lines at Step 0 (dashed) and Step 25 (solid). Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: cox-proportional-hazards-and-the-em-algorithm-10-answer
+#| echo: true
+#| fig-alt: "Rough scatterplot of X2 (-0.6 to 2.9) against X1 (0.1 to 4.9) for the 40 bivariate normal observations in bivnorm. Twenty observed points show a strong upward trend, 20 open circles along X2 = 0 pull the dashed Step 0 regression line nearly flat, and 20 solid blue Step 25 EM imputed expectations lie along the steeper converged regression line."
+data(bivnorm, package = "CASIdata")
+x1 <- bivnorm$X1; x2 <- bivnorm$X2; obs <- !is.na(x2)
+pop_sd <- function(z) sqrt(mean((z - mean(z))^2))
+x2_0 <- if_else(obs, x2, 0)
+m1 <- mean(x1); s1 <- pop_sd(x1)
+m2_0 <- mean(x2_0); s2_0 <- pop_sd(x2_0)
+b_0 <- (mean((x1 - m1) * (x2_0 - m2_0)) / s1^2)
+a_0 <- m2_0 - b_0 * m1
+
+fit_21 <- lm(x2[obs] ~ x1[obs])
+a_em <- unname(coef(fit_21)[1]); b_em <- unname(coef(fit_21)[2])
+
+miss_df <- tibble(x1 = x1[!obs], y0 = 0, y_em = a_em + b_em * x1[!obs])
+
+ggplot() +
+  geom_point(data = tibble(x1 = x1[obs], x2 = x2[obs]), aes(x1, x2), size = 2.2) +
+  geom_point(data = miss_df, aes(x1, y0), shape = 1, size = 2.4, color = "gray45") +
+  geom_point(data = miss_df, aes(x1, y_em), color = "steelblue", size = 2.2) +
+  geom_abline(intercept = a_0, slope = b_0, linetype = "dashed", color = "gray45") +
+  geom_abline(intercept = a_em, slope = b_em, color = "steelblue", linewidth = 0.9)
+```
+
+###
+
+Look at the extreme right (`X1 = 4.92`, row `29`): setting its missing `X2` to `0` at `Step 0` creates a massive artificial outlier that drags the initial slope down to `0.111`, whereas converged EM lifts its conditional expectation to `X2 = 2.86` along the `0.588` slope.
+
+### Exercise 11
+
+Polish that `bivnorm` EM analysis into a finished `theme_minimal()` graphic. Plot the `20` observed `(X1, X2)` points, the `20` `Step 0` zero placeholders (open circles), and the `20` converged `Step 25` EM expectations equipped with vertical `±1` conditional-SD bars ($\pm\hat{\sigma}_{2|1} = \pm 0.618$) illustrating the missing-data variance term that naive regression plug-in omits, alongside both the `Step 0` (`rho = 0.16`) and `Step 25` EM (`rho = 0.72`) regression lines. Put the legend on top, and include a clear title, a takeaway subtitle citing the log-likelihood gain (`-86.94` to `-78.47`) and why the `±0.62` conditional-SD bars preserve `sd2 = 0.885`, human-readable labels, and a source caption. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: cox-proportional-hazards-and-the-em-algorithm-11
+#| echo: false
+learnr2::question(
+  "Polish that bivnorm EM analysis into a finished theme_minimal() graphic. Plot the 20 observed (X1, X2) points, the 20 Step 0 zero placeholders (open circles), and the 20 converged Step 25 EM expectations equipped with vertical +/-1 conditional-SD bars (+/-sigma_2|1 = +/-0.618) illustrating the missing-data variance term that naive regression plug-in omits, alongside both the Step 0 (rho = 0.16) and Step 25 EM (rho = 0.72) regression lines. Put the legend on top, and include a clear title, a takeaway subtitle citing the log-likelihood gain (-86.94 to -78.47) and why the +/-0.62 conditional-SD bars preserve sd2 = 0.885, human-readable labels, and a source caption. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: cox-proportional-hazards-and-the-em-algorithm-11-answer
+#| echo: true
+#| fig-alt: "Polished scatterplot of X2 (-0.6 to 3.5) against X1 (0.1 to 4.9) for the 40 observations in bivnorm, comparing 20 complete pairs against 20 missing-X2 observations at Step 0 (open gray circles at X2 = 0) and Step 25 EM (orange triangles along the conditional regression line with +/-0.62 vertical conditional-SD bars). EM lifts observed log-likelihood from -86.94 (flat dashed Step 0 line, rho = 0.16) to -78.47 (steep solid EM line, rho = 0.72), while the +/-0.62 bars represent the residual uncertainty needed to recover sd2 = 0.885."
+data(bivnorm, package = "CASIdata")
+x1 <- bivnorm$X1; x2 <- bivnorm$X2; obs <- !is.na(x2)
+pop_sd <- function(z) sqrt(mean((z - mean(z))^2))
+x2_0 <- if_else(obs, x2, 0)
+m1 <- mean(x1); s1 <- pop_sd(x1)
+m2_0 <- mean(x2_0)
+b_0 <- mean((x1 - m1) * (x2_0 - m2_0)) / s1^2
+a_0 <- m2_0 - b_0 * m1
+
+fit_21 <- lm(x2[obs] ~ x1[obs])
+a_em <- unname(coef(fit_21)[1])
+b_em <- unname(coef(fit_21)[2])
+cond_sd <- sqrt(mean(resid(fit_21)^2))
+
+pts_df <- bind_rows(
+  tibble(x1 = x1[obs], x2 = x2[obs], group = "Observed Pair (n = 20)"),
+  tibble(x1 = x1[!obs], x2 = 0, group = "Step 0 Zero Placeholder (n = 20)"),
+  tibble(x1 = x1[!obs], x2 = a_em + b_em * x1[!obs], group = "Step 25 EM Expectation +/- 1 Cond. SD")
+)
+bars_df <- tibble(
+  x1 = x1[!obs],
+  y_em = a_em + b_em * x1[!obs],
+  ymin = y_em - cond_sd,
+  ymax = y_em + cond_sd
+)
+lines_df <- tibble(
+  intercept = c(a_0, a_em),
+  slope = c(b_0, b_em),
+  line_label = c("Step 0 Line (rho = 0.16)", "Step 25 EM Line (rho = 0.72)")
+)
+
+ggplot() +
+  geom_errorbar(
+    data = bars_df,
+    aes(x = x1, ymin = ymin, ymax = ymax),
+    width = 0.07,
+    color = "#dd6b20",
+    alpha = 0.55,
+    linewidth = 0.55
+  ) +
+  geom_abline(
+    data = lines_df,
+    aes(intercept = intercept, slope = slope, linetype = line_label),
+    color = "#2b6cb0",
+    linewidth = 0.85
+  ) +
+  geom_point(
+    data = pts_df,
+    aes(x = x1, y = x2, color = group, shape = group),
+    size = 2.5,
+    stroke = 0.9
+  ) +
+  scale_color_manual(values = c(
+    "Observed Pair (n = 20)" = "#1a202c",
+    "Step 0 Zero Placeholder (n = 20)" = "gray55",
+    "Step 25 EM Expectation +/- 1 Cond. SD" = "#dd6b20"
+  )) +
+  scale_shape_manual(values = c(
+    "Observed Pair (n = 20)" = 16,
+    "Step 0 Zero Placeholder (n = 20)" = 1,
+    "Step 25 EM Expectation +/- 1 Cond. SD" = 17
+  )) +
+  scale_linetype_manual(values = c(
+    "Step 0 Line (rho = 0.16)" = "dashed",
+    "Step 25 EM Line (rho = 0.72)" = "solid"
+  )) +
+  theme_minimal() +
+  theme(legend.position = "top", legend.box = "vertical") +
+  labs(
+    title = "Bivariate Normal EM Imputation and Conditional Uncertainty",
+    subtitle = "EM lifts observed log-likelihood from -86.94 to -78.47 (rho = 0.72), while +/-0.62\nconditional-SD bars preserve full marginal spread (sd2 = 0.885 vs naive 0.769)",
+    x = "Fully Observed First Coordinate (X1)",
+    y = "Partially Missing Second Coordinate (X2)",
+    color = NULL,
+    shape = NULL,
+    linetype = NULL,
+    caption = "Source: Simulated bivariate normal sample with 20 missing X2 values (CASIdata::bivnorm, n = 40)"
+  )
+```
+
+###
+
+Those vertical `±0.62` bars make the statistical geometry unmistakable: every imputed point $\hat{x}_{2i}$ sits directly on the solid conditional expectation line, so recovering the true marginal spread $\hat{\sigma}_2 = 0.885$ requires adding the unobserved vertical variance $\hat{\sigma}_{2|1}^2 = 0.618^2$ around that line.
+
+### Exercise 12
+
+Describe out loud what your finished `bivnorm` EM imputation graphic shows.
+
+```{r}
+#| label: cox-proportional-hazards-and-the-em-algorithm-12
+#| echo: false
+learnr2::question(
+  "Describe out loud what your finished bivnorm EM imputation graphic shows.",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+The scatterplot shows `X2` against `X1` across all `40` observations in `bivnorm`, contrasting the `20` observed pairs with the `20` missing-`X2` observations at `Step 0` (`X2 = 0` open circles) and at `Step 25` of the EM algorithm (orange points along the conditional regression line with `±0.62` conditional-SD bars). Iterating EM rotates the conditional regression line from the flat dashed `Step 0` fit (`rho = 0.16`, `loglik = -86.94`) up to the solid MLE line (`rho = 0.72`, `loglik = -78.47`), while the vertical bars capture the residual scatter needed to recover `sd2 = 0.885` instead of naive plug-in's `0.769`.
+
+###
+
+That single-imputation variance lesson later motivated Donald Rubin's *multiple imputation*, which draws several random realizations $u^{*k} \sim f_{\hat{\theta}}(u \mid o)$ around the conditional expectation line so downstream standard errors reflect missing-data uncertainty automatically.
+
+## Summary
+
+This tutorial covered Chapter 9: Survival Analysis and the EM Algorithm from [*Computer Age Statistical Inference: Algorithms, Evidence, and Data Science*](https://hastie.su.domains/CASI/) by Bradley Efron and Trevor Hastie. You have learned how actuarial hazard rates extend to right-censored oncology trials through Kaplan-Meier product-limit curves, the conditional hypergeometric log-rank test, and Cox's partial-likelihood proportional hazards regression, and how Fisher's fake-data principle powers the Expectation-Maximization (EM) algorithm when observations are partially missing.
+
+For the foundational papers behind these methods, read Edward L. Kaplan and Paul Meier's [*Nonparametric Estimation from Incomplete Observations*](https://doi.org/10.1080/01621459.1958.10501452) in the *Journal of the American Statistical Association*, David R. Cox's [*Regression Models and Life-Tables*](https://doi.org/10.1111/j.2517-6161.1972.tb00899.x) in the *Journal of the Royal Statistical Society: Series B*, and Arthur P. Dempster, Nan M. Laird, and Donald B. Rubin's [*Maximum Likelihood from Incomplete Data via the EM Algorithm*](https://doi.org/10.1111/j.2517-6161.1977.tb01600.x) in the *Journal of the Royal Statistical Society: Series B*.
+
+### Exercise 1
+
+Render one last time. Commit and push.
+
+Open your repo on GitHub, click `analysis.qmd`, and paste the URL of that page below.
+
+```{r}
+#| label: summary-1
+#| echo: false
+learnr2::question(
+  "Render one last time. Commit and push. Open your repo on GitHub, click analysis.qmd, and paste the URL of that page below.",
+  type = "reflection_editable",
+  show_text = FALSE
+)
+```
+
+###
+
+Your answer should look like `https://github.com/your-github-username/survival-analysis-and-em/blob/main/analysis.qmd`.
+
+###
+
+Your finished report traces a complete postwar arc: conditioning on surviving risk sets turns right-censored cancer follow-up into exact hypergeometric tests and semiparametric hazard ratios, while conditioning sufficient statistics on observed data turns missing values into convergent maximum likelihood estimates.
+
+### Exercise 2
+
+Publish your analysis to GitHub Pages. In a bash Terminal, run:
+
+```bash
+quarto publish gh-pages analysis.qmd
+```
+
+Paste the URL of your published page.
+
+```{r}
+#| label: summary-2
+#| echo: false
+learnr2::question(
+  "Publish your analysis to GitHub Pages. In a bash Terminal, run: quarto publish gh-pages analysis.qmd Paste the URL of your published page.",
+  type = "reflection_editable",
+  show_text = FALSE
+)
+```
+
+###
+
+Your answer should look like `https://your-github-username.github.io/survival-analysis-and-em/`.
+
+###
+
+In Chapter 10, nonparametric plug-in logic takes its next major leap as the jackknife and bootstrap replace algebraic delta-method formulas like Greenwood's with direct computer resampling.
+
+## Your Answers
+
+```{r}
+#| label: your-answers-1
+#| echo: false
+learnr2::question(
+  "How many minutes, approximately, did it take you to complete this
+  tutorial? For example, an hour and a half would be 90 minutes.",
+  type = "reflection_editable",
+  validate = "integer"
+)
+```
+
+```{r}
+#| label: your-answers-2
+#| echo: false
+learnr2::download_answers_button(filename_prefix = "survival-analysis-and-em")
+```

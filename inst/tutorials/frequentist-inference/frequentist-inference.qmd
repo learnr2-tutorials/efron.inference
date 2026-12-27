@@ -1,0 +1,1292 @@
+---
+title: "Frequentist Inference"
+subtitle: "Measuring repeated-sampling accuracy and testing optimality with plug-in standard errors, bootstrap kidney-filtration resamples, and Neyman-Pearson likelihood ratios."
+format: live-html
+engine: knitr
+toc: true
+toc-depth: 2
+learnr2:
+  ordering: 2
+---
+
+{{< include _extensions/r-wasm/live/_knitr.qmd >}}
+
+```{r}
+#| label: setup
+#| include: false
+knitr::opts_chunk$set(out.width = "90%")
+library(tidyverse)
+library(broom)
+library(scales)
+```
+
+## Student Information
+
+```{r}
+#| label: student-information-1
+#| echo: false
+learnr2::student_info()
+```
+
+## Introduction
+
+This tutorial covers Chapter 2: Frequentist Inference from [*Computer Age Statistical Inference: Algorithms, Evidence, and Data Science*](https://hastie.su.domains/CASI/) by Bradley Efron and Trevor Hastie. You will learn how frequentist inference attributes repeated-sampling accuracy to a single dataset by comparing plug-in and bootstrap location estimates on nephrology patients and benchmarking pivotal confidence intervals and Neyman-Pearson likelihood-ratio tests.
+
+Open this tutorial in Chrome or Edge so voice recording works.
+
+### Exercise 1
+
+You should be doing this tutorial in a repo named `frequentist-inference`. If you are not, create one and then connect to it.
+
+Create a new file, `analysis.qmd`, with the title `"Frequentist Inference"` and your name as the author. In a bash Terminal, render it:
+
+```bash
+quarto render analysis.qmd
+```
+
+Open `analysis.html` with Live Server (right-click it in the Explorer → **Open with Live Server**) and keep the tab open. It refreshes on every render. Going forward, we will just tell you to "Render" when we want you to take these steps.
+
+Create a `.gitignore` with `analysis_files` followed by a blank line. Commit and push. Use AI however you like.
+
+If `show_file()` fails, it is probably because you have not yet loaded `library(learnr2)` in the R Terminal.
+
+In the R Terminal, run `show_file(".gitignore")`. CP/CR.
+
+```{r}
+#| label: introduction-1
+#| echo: false
+learnr2::question(
+  "You should be doing this tutorial in a repo named frequentist-inference. If you are not, create one and then connect to it. Create a new file, analysis.qmd, with the title \"Frequentist Inference\" and your name as the author. In a bash Terminal, render it: quarto render analysis.qmd Open analysis.html with Live Server (right-click it in the Explorer -> Open with Live Server) and keep the tab open. It refreshes on every render. Going forward, we will just tell you to \"Render\" when we want you to take these steps. Create a .gitignore with analysis_files followed by a blank line. Commit and push. Use AI however you like. If show_file() fails, it is probably because you have not yet loaded library(learnr2) in the R Terminal. In the R Terminal, run show_file(\".gitignore\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+analysis_files
+```
+
+###
+
+Statistical inference begins by modeling an observed dataset $\mathbf{x} = (x_1, \dots, x_n)$ as one realization of random draws $\mathbf{X} = (X_1, \dots, X_n)$ from an unknown probability distribution $F$, written $F \to \mathbf{X}$. Frequentist inference defines the accuracy of a single observed estimate $\hat{\theta} = t(\mathbf{x})$ as the probabilistic behavior of the random estimator $\hat{\Theta} = t(\mathbf{X})$ under $F$.
+
+### Exercise 2
+
+Add a chunk to `analysis.qmd` that loads **[tidyverse](https://www.tidyverse.org/)**, **[broom](https://broom.tidymodels.org/)**, and **[scales](https://scales.r-lib.org/)**, with `#| message: false` so startup messages stay out of the rendered page. Add `execute: echo: false` to the YAML header. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: introduction-2
+#| echo: false
+learnr2::question(
+  "Add a chunk to analysis.qmd that loads tidyverse, broom, and scales, with #| message: false so startup messages stay out of the rendered page. Add execute: echo: false to the YAML header. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+#| message: false
+library(tidyverse)
+library(broom)
+library(scales)
+```
+
+###
+
+Loading **tidyverse** attaches **[readr](https://readr.tidyverse.org/)**, **[dplyr](https://dplyr.tidyverse.org/)**, **[purrr](https://purrr.tidyverse.org/)**, and **[ggplot2](https://ggplot2.tidyverse.org/)**, while **broom** tidies test summaries and **scales** formats plot ticks cleanly. Early twentieth-century theory developed by Karl Pearson, Ronald Fisher, Jerzy Neyman, and Harold Hotelling extracted maximum precision from small scientific datasets on mechanical desk calculators, establishing the classical frequentist toolkit that **[CASIdata](https://friendly.github.io/CASIdata/)** and modern R extend with simulation.
+
+### Exercise 3
+
+Create a `data` directory at the top level of the `frequentist-inference` repo.
+
+In the bash Terminal, run `ls`. CP/CR.
+
+```{r}
+#| label: introduction-3
+#| echo: false
+learnr2::question(
+  "Create a data directory at the top level of the frequentist-inference repo. In the bash Terminal, run ls. CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+frequentist-inference $ ls
+analysis.html  analysis.qmd  data
+```
+
+###
+
+If an estimator $\hat{\Theta} = t(\mathbf{X})$ has expectation $\mu = \text{E}_F\{\hat{\Theta}\}$ when estimating a target parameter $\theta$, frequentist inference attributes to $\hat{\theta}$ the bias $\mu - \theta$ and variance $\text{E}_F\{(\hat{\Theta} - \mu)^2\}$. Equivalently, frequentists ask how $\hat{\Theta}^{(1)}, \hat{\Theta}^{(2)}, \dots$ would vary across an infinite sequence of hypothetical datasets $\mathbf{X}^{(1)}, \mathbf{X}^{(2)}, \dots$ generated by the same mechanism as $\mathbf{x}$.
+
+### Exercise 4
+
+In the R Terminal, run `?mean`. CP/CR.
+
+```{r}
+#| label: introduction-4
+#| echo: false
+learnr2::question(
+  "In the R Terminal, run ?mean. CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+Description:
+
+     Generic function for the (trimmed) arithmetic mean.
+
+Usage:
+
+     mean(x, ...)
+
+     ## Default S3 method:
+     mean(x, trim = 0, na.rm = FALSE, ...)
+
+Arguments:
+
+    trim: the fraction (0 to 0.5) of observations to be trimmed from
+          each end of 'x' before the mean is computed.  Values of trim
+          outside that range are taken as the nearest endpoint.
+```
+
+###
+
+Base R's `mean()` computes the ordinary sample average $\bar{x}$ when `trim = 0`, drops a symmetric fraction from both tails when `0 < trim < 0.5`, and converges to `median()` in **[stats](https://stat.ethz.ch/R-manual/R-devel/library/stats/html/00Index.html)** at `trim = 0.5`. Trimmed and Winsorized location estimators resist extreme tail observations, and nonparametric bootstrap resampling supplies their standard errors without requiring new closed-form variance derivations.
+
+## Plug-in location estimates and standard errors
+
+Nephrologists measure glomerular filtration rate (`gfr`, in $\text{mL/min/1.73 m}^2$) to monitor how effectively kidneys filter waste from blood, with low readings indicating renal impairment. This section analyzes `211` kidney patients in `data/gfr.csv` to compare classical plug-in and delta-method formulas against bootstrap standard errors across four location estimators.
+
+### Exercise 1
+
+Download `gfr.csv` from `https://github.com/learnr2-tutorials/efron.inference/raw/refs/heads/main/inst/tutorials/frequentist-inference/data/gfr.csv` into your `data/` directory.
+
+In the bash Terminal, run `ls data`. CP/CR.
+
+```{r}
+#| label: plug-in-location-estimates-and-standard-errors-1
+#| echo: false
+learnr2::question(
+  "Download gfr.csv from https://github.com/learnr2-tutorials/efron.inference/raw/refs/heads/main/inst/tutorials/frequentist-inference/data/gfr.csv into your data/ directory. In the bash Terminal, run ls data. CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+frequentist-inference $ ls data
+gfr.csv
+```
+
+###
+
+Originating in Dr. Brian Myers's Stanford nephrology laboratory, `gfr.csv` records `patient_id` and whole-number glomerular filtration rates (`gfr`) for `211` clinical kidney patients. Glomerular filtration rate is one of the primary physiological measurements combined into the standardized `tot` donor score studied in Chapter 1.
+
+### Exercise 2
+
+Add a new chunk to `analysis.qmd` that reads `data/gfr.csv` without column-type messages and prints the tibble. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: plug-in-location-estimates-and-standard-errors-2
+#| echo: false
+learnr2::question(
+  "Add a new chunk to analysis.qmd that reads data/gfr.csv without column-type messages and prints the tibble. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: plug-in-location-estimates-and-standard-errors-2-answer
+#| echo: true
+read_csv("data/gfr.csv", show_col_types = FALSE)
+```
+
+###
+
+Patient `1` opens at `108` $\text{mL/min/1.73 m}^2$ and patient `2` at `91`, whereas later rows drop near `30`, spanning a nearly fourfold spread of filtration capacity across the `211` patients.
+
+### Exercise 3
+
+Replace the code in that chunk to summarize `data/gfr.csv` in a clean table with `n_patients`, `min_gfr`, `q25_gfr` (`25th` percentile), `median_gfr`, `mean_gfr`, `q75_gfr` (`75th` percentile), `max_gfr`, `sd_gfr`, and standardized sample `skewness`, rounding non-integer values to `2` decimal places. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: plug-in-location-estimates-and-standard-errors-3
+#| echo: false
+learnr2::question(
+  "Replace the code in that chunk to summarize data/gfr.csv in a clean table with n_patients, min_gfr, q25_gfr (25th percentile), median_gfr, mean_gfr, q75_gfr (75th percentile), max_gfr, sd_gfr, and standardized sample skewness, rounding non-integer values to 2 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: plug-in-location-estimates-and-standard-errors-3-answer
+#| echo: true
+read_csv("data/gfr.csv", show_col_types = FALSE) |>
+  summarize(
+    n_patients = n(),
+    min_gfr = min(gfr),
+    q25_gfr = quantile(gfr, 0.25),
+    median_gfr = median(gfr),
+    mean_gfr = round(mean(gfr), 2),
+    q75_gfr = quantile(gfr, 0.75),
+    max_gfr = max(gfr),
+    sd_gfr = round(sd(gfr), 2),
+    skewness = round(mean(((gfr - mean(gfr)) / sd(gfr))^3), 2)
+  ) |>
+  knitr::kable()
+```
+
+###
+
+Half of all `211` patients sit inside a `14`-unit interquartile band from `46` to `60` around a median of `52`. While the lower tail stops at `28` (`24` units below the median), the upper tail stretches `56` units above the median to `108`, generating strong positive skewness (`1.19`) and pulling the arithmetic mean up to `54.27` (`SD = 13.72`).
+
+### Exercise 4
+
+Frequentist practice relies on clever devices when the true distribution $F$ is unknown, starting with the plug-in standard error $\widehat{\text{se}}(\bar{x}) = s / \sqrt{n}$ and first-order Taylor-series delta-method approximations $\widehat{\text{se}}\{g(\bar{x})\} = |g'(\bar{x})|\,\widehat{\text{se}}(\bar{x})$. Replace the code in that chunk to compare `estimate`, closed-form `formula_se`, and `500`-resample nonparametric `boot_se` (`set.seed(1)`) for three quantities on `data/gfr.csv`: the sample mean $\bar{x}$, the squared mean $\bar{x}^2$, and the square-root mean $\sqrt{\bar{x}}$, rounded to `2` decimal places. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: plug-in-location-estimates-and-standard-errors-4
+#| echo: false
+learnr2::question(
+  "Frequentist practice relies on clever devices when the true distribution F is unknown, starting with the plug-in standard error se_hat(xbar) = s / sqrt(n) and first-order Taylor-series delta-method approximations se_hat(g(xbar)) = |g'(xbar)| * se_hat(xbar). Replace the code in that chunk to compare estimate, closed-form formula_se, and 500-resample nonparametric boot_se (set.seed(1)) for three quantities on data/gfr.csv: the sample mean xbar, the squared mean xbar^2, and the square-root mean sqrt(xbar), rounded to 2 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: plug-in-location-estimates-and-standard-errors-4-answer
+#| echo: true
+gfr_df <- read_csv("data/gfr.csv", show_col_types = FALSE)
+xbar <- mean(gfr_df$gfr)
+se_hat <- sd(gfr_df$gfr) / sqrt(nrow(gfr_df))
+set.seed(1)
+boot_means <- replicate(500, mean(sample(gfr_df$gfr, replace = TRUE)))
+
+tibble(
+  quantity = c("Sample mean (xbar)", "Squared mean (xbar^2)", "Square-root mean (sqrt(xbar))"),
+  estimate = round(c(xbar, xbar^2, sqrt(xbar)), 2),
+  formula_se = round(c(se_hat, 2 * abs(xbar) * se_hat, se_hat / (2 * sqrt(xbar))), 2),
+  boot_se = round(c(sd(boot_means), sd(boot_means^2), sd(sqrt(boot_means))), 2)
+) |>
+  knitr::kable()
+```
+
+###
+
+Plugging the unbiased sample variance into $\sqrt{\text{var}_F(X)/n}$ gives `54.27 ± 0.94`, showing that the decimal `.27` is mostly sampling noise and even the units digit `4` carries doubt. Linearizing smooth functions of $\bar{x}$ via the delta method (`2 * 54.27 * 0.9446 = 102.52` for $\bar{x}^2$ and `0.06` for $\sqrt{\bar{x}}$) closely tracks the `500`-resample bootstrap standard errors (`0.97`, `105.40`, and `0.07`).
+
+### Exercise 5
+
+Now compare four location estimators on `data/gfr.csv`: the sample mean, the `20%` trimmed mean (`mean(gfr, trim = 0.20)`), the `25%` Winsorized mean (capping observations below the `25th` percentile up to that quartile and observations above the `75th` percentile down to that quartile before averaging), and the sample median. Replace the code in your working chunk to display `estimator`, `estimate` (`2` decimals), `formula_se` (`0.94` for the mean and `NA` otherwise), `500`-resample nonparametric `boot_se` (`set.seed(1)`, `2` decimals), and `boot_bias` (`mean(boot) - estimate`, `3` decimals). Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: plug-in-location-estimates-and-standard-errors-5
+#| echo: false
+learnr2::question(
+  "Now compare four location estimators on data/gfr.csv: the sample mean, the 20% trimmed mean (mean(gfr, trim = 0.20)), the 25% Winsorized mean (capping observations below the 25th percentile up to that quartile and observations above the 75th percentile down to that quartile before averaging), and the sample median. Replace the code in your working chunk to display estimator, estimate (2 decimals), formula_se (0.94 for the mean and NA otherwise), 500-resample nonparametric boot_se (set.seed(1), 2 decimals), and boot_bias (mean(boot) - estimate, 3 decimals). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: plug-in-location-estimates-and-standard-errors-5-answer
+#| echo: true
+gfr_df <- read_csv("data/gfr.csv", show_col_types = FALSE)
+winsor_25 <- function(x) {
+  qs <- quantile(x, probs = c(0.25, 0.75), names = FALSE)
+  mean(pmin(pmax(x, qs[1]), qs[2]))
+}
+loc_fn <- function(x) {
+  c(mean(x), mean(x, trim = 0.20), winsor_25(x), median(x))
+}
+obs_loc <- loc_fn(gfr_df$gfr)
+set.seed(1)
+boot_loc <- replicate(500, loc_fn(sample(gfr_df$gfr, replace = TRUE)))
+
+tibble(
+  estimator = c("Sample mean", "20% trimmed mean", "25% Winsorized mean", "Sample median"),
+  estimate = round(obs_loc, 2),
+  formula_se = round(c(sd(gfr_df$gfr) / sqrt(nrow(gfr_df)), NA, NA, NA), 2),
+  boot_se = round(apply(boot_loc, 1, sd), 2),
+  boot_bias = round(rowMeans(boot_loc) - obs_loc, 3)
+) |>
+  knitr::kable()
+```
+
+###
+
+All three robust estimators sit `1.5` to `2.3` units below the `54.27` sample mean (`52.76` for the `20%` trimmed mean, `52.81` for the `25%` Winsorized mean, and `52.00` for the median) and achieve smaller bootstrap standard errors (`0.83`, `0.92`, and `0.90` versus `0.97`). Because the published CASI archive rounds `gfr` to whole numbers, ties at the quartiles (`46` and `60`) and median (`52`) nudge those estimates and discrete bootstrap biases (`0.097` and `0.248`) slightly relative to unrounded laboratory readings.
+
+### Exercise 6
+
+Record a spoken explanation describing what that four-estimator comparison table shows for the location estimates, standard errors, and bootstrap biases.
+
+```{r}
+#| label: plug-in-location-estimates-and-standard-errors-6
+#| echo: false
+learnr2::question(
+  "Record a spoken explanation describing what that four-estimator comparison table shows for the location estimates, standard errors, and bootstrap biases.",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+The sample mean is highest at `54.27` with a formula standard error of `0.94` and bootstrap standard error of `0.97`, whereas the `20%` trimmed mean (`52.76`), `25%` Winsorized mean (`52.81`), and median (`52.00`) all sit lower and have smaller bootstrap standard errors between `0.83` and `0.92`. Bootstrap bias is essentially zero for the mean (`0.004`) and `20%` trimmed mean (`-0.004`), rising slightly to `0.097` for the Winsorized mean and `0.248` for the integer-tied median.
+
+###
+
+Classical plug-in and delta-method formulas apply cleanly to smooth functions of sample averages, whereas order-statistic rules like trimmed means, Winsorized means, and medians become effortless once simulation replaces hand algebra.
+
+### Exercise 7
+
+In your own words, restate the frequentist hypothetical-repetition and plug-in principles from the recent knowledge drops, contrasting classical formula plug-in with bootstrap resampling.
+
+```{r}
+#| label: plug-in-location-estimates-and-standard-errors-7
+#| echo: false
+learnr2::question(
+  "In your own words, restate the frequentist hypothetical-repetition and plug-in principles from the recent knowledge drops, contrasting classical formula plug-in with bootstrap resampling.",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+Frequentist inference defines the accuracy of a single observed estimate $\hat{\theta} = t(\mathbf{x})$ as how much the estimator $\hat{\Theta} = t(\mathbf{X})$ would vary across repeated samples drawn from the true distribution $F$. Because $F$ is unknown, classical plug-in methods derive a theoretical variance formula first and substitute sample estimates at the end, whereas the bootstrap plugs in the empirical distribution $\hat{F}$ first and simulates `500` resampled datasets on the computer.
+
+###
+
+Reversing the order—substituting $\hat{F}$ for $F$ before computing $t(\cdot)$ rather than after—is what liberated twentieth-century frequentism from simple algebraic statistics.
+
+### Exercise 8
+
+Evaluate how location and precision evolve across the full trimming spectrum `c(0, 0.05, 0.10, 0.20, 0.35, 0.50)` on `data/gfr.csv` using `500` bootstrap resamples (`set.seed(1)`). Replace the code in your working chunk to display `trim_fraction`, `estimate`, and `boot_se` rounded to `2` decimal places. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: plug-in-location-estimates-and-standard-errors-8
+#| echo: false
+learnr2::question(
+  "Evaluate how location and precision evolve across the full trimming spectrum c(0, 0.05, 0.10, 0.20, 0.35, 0.50) on data/gfr.csv using 500 bootstrap resamples (set.seed(1)). Replace the code in your working chunk to display trim_fraction, estimate, and boot_se rounded to 2 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: plug-in-location-estimates-and-standard-errors-8-answer
+#| echo: true
+gfr_df <- read_csv("data/gfr.csv", show_col_types = FALSE)
+trims <- c(0, 0.05, 0.10, 0.20, 0.35, 0.50)
+set.seed(1)
+boot_trim <- replicate(500, {
+  xb <- sample(gfr_df$gfr, replace = TRUE)
+  map_dbl(trims, ~ mean(xb, trim = .x))
+})
+
+tibble(
+  trim_fraction = trims,
+  estimate = round(map_dbl(trims, ~ mean(gfr_df$gfr, trim = .x)), 2),
+  boot_se = round(apply(boot_trim, 1, sd), 2)
+) |>
+  knitr::kable()
+```
+
+###
+
+Dropping just `5%` from each tail lowers the estimate by nearly a full unit (`54.27` down to `53.36`), and bootstrap uncertainty bottoms out near `0.79` at `35%` trimming before climbing back to `0.90` at the `50%` median, which discards all observations except the middle rank.
+
+### Exercise 9
+
+Inspect which patient groups drive that right-tail pull before plotting. Replace the code in your working chunk to partition `data/gfr.csv` into four ordered clinical ranges—`Bottom quartile (< 46)`, `Middle half (46 to 60)`, `Upper-moderate (61 to 80)`, and `High tail (> 80)`—displaying `band`, `patients`, `mean_gfr` (`2` decimals), and `pct_patients` (`1` decimal). Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: plug-in-location-estimates-and-standard-errors-9
+#| echo: false
+learnr2::question(
+  "Inspect which patient groups drive that right-tail pull before plotting. Replace the code in your working chunk to partition data/gfr.csv into four ordered clinical ranges—Bottom quartile (< 46), Middle half (46 to 60), Upper-moderate (61 to 80), and High tail (> 80)—displaying band, patients, mean_gfr (2 decimals), and pct_patients (1 decimal). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: plug-in-location-estimates-and-standard-errors-9-answer
+#| echo: true
+read_csv("data/gfr.csv", show_col_types = FALSE) |>
+  mutate(
+    band = factor(
+      case_when(
+        gfr < 46 ~ "Bottom quartile (< 46)",
+        gfr <= 60 ~ "Middle half (46 to 60)",
+        gfr <= 80 ~ "Upper-moderate (61 to 80)",
+        TRUE ~ "High tail (> 80)"
+      ),
+      levels = c(
+        "Bottom quartile (< 46)",
+        "Middle half (46 to 60)",
+        "Upper-moderate (61 to 80)",
+        "High tail (> 80)"
+      )
+    )
+  ) |>
+  summarize(
+    patients = n(),
+    mean_gfr = round(mean(gfr), 2),
+    .by = band
+  ) |>
+  mutate(pct_patients = round(100 * patients / sum(patients), 1)) |>
+  arrange(band) |>
+  knitr::kable()
+```
+
+###
+
+Only `12` of the `211` patients (`5.7%`) exceed `80` $\text{mL/min/1.73 m}^2$, yet their `91.58` average sits nearly `39` units above the `107`-patient middle half (`52.63`), explaining why unclipped sample averages drift rightward and vary more across resamples.
+
+### Exercise 10
+
+Build a rough histogram (`binwidth = 5`, `boundary = 25`) of `gfr` from `data/gfr.csv` with vertical reference lines marking the sample mean (`54.27`) and sample median (`52.00`). Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: plug-in-location-estimates-and-standard-errors-10
+#| echo: false
+learnr2::question(
+  "Build a rough histogram (binwidth = 5, boundary = 25) of gfr from data/gfr.csv with vertical reference lines marking the sample mean (54.27) and sample median (52.00). Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: plug-in-location-estimates-and-standard-errors-10-answer
+#| echo: true
+#| fig-alt: "Histogram of glomerular filtration rates (28 to 108 mL/min/1.73 m^2, binwidth 5) for 211 kidney patients, showing a tall central peak of 31 to 38 patients per bin between 45 and 60, a steep drop below 30, a long right tail past 100, a dashed blue median line at 52.00, and a solid red mean line at 54.27."
+gfr_df <- read_csv("data/gfr.csv", show_col_types = FALSE)
+ggplot(gfr_df, aes(x = gfr)) +
+  geom_histogram(binwidth = 5, boundary = 25, fill = "gray75", color = "white") +
+  geom_vline(xintercept = mean(gfr_df$gfr), color = "firebrick", linewidth = 0.9) +
+  geom_vline(xintercept = median(gfr_df$gfr), color = "steelblue", linetype = "dashed", linewidth = 0.9)
+```
+
+###
+
+Notice the sharp asymmetry around the modal peak at `45` to `60`: kidney disease truncates viable filtration near `28` on the left while preserved-function patients trail past `100` on the right.
+
+### Exercise 11
+
+Polish that `gfr` histogram into a finished graphic (`binwidth = 5`, `boundary = 25`) showing a shaded `±2` SE band around the sample mean (`54.27 ± 0.94`) alongside styled vertical lines and a top legend for the `Sample Mean (54.27)`, `25% Winsorized Mean (52.81)`, and `Sample Median (52.00)`. Apply `theme_minimal()` and include a clear title, a takeaway subtitle citing the `54.27 ± 0.94` mean versus robust centers at `52.81` and `52.00`, human-readable axis labels with units, and a source caption (`n = 211`). Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: plug-in-location-estimates-and-standard-errors-11
+#| echo: false
+learnr2::question(
+  "Polish that gfr histogram into a finished graphic (binwidth = 5, boundary = 25) showing a shaded +/-2 SE band around the sample mean (54.27 +/- 0.94) alongside styled vertical lines and a top legend for the Sample Mean (54.27), 25% Winsorized Mean (52.81), and Sample Median (52.00). Apply theme_minimal() and include a clear title, a takeaway subtitle citing the 54.27 +/- 0.94 mean versus robust centers at 52.81 and 52.00, human-readable axis labels with units, and a source caption (n = 211). Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: plug-in-location-estimates-and-standard-errors-11-answer
+#| echo: true
+#| fig-alt: "Polished histogram of glomerular filtration rates (28 to 108 mL/min/1.73 m^2, binwidth 5) across 211 nephrology patients with a pale pink +/-2 SE band (52.38 to 56.15) around the solid red Sample Mean line at 54.27, compared with a dashed blue 25% Winsorized Mean line at 52.81 and a dotted green Sample Median line at 52.00. Twelve high-tail patients above 80 pull the sample mean roughly two units above the modal center."
+gfr_df <- read_csv("data/gfr.csv", show_col_types = FALSE)
+winsor_25 <- function(x) {
+  qs <- quantile(x, probs = c(0.25, 0.75), names = FALSE)
+  mean(pmin(pmax(x, qs[1]), qs[2]))
+}
+mean_val <- mean(gfr_df$gfr)
+se_val <- sd(gfr_df$gfr) / sqrt(nrow(gfr_df))
+est_lines <- tibble(
+  estimator = factor(
+    c("Sample Mean (54.27)", "25% Winsorized Mean (52.81)", "Sample Median (52.00)"),
+    levels = c("Sample Mean (54.27)", "25% Winsorized Mean (52.81)", "Sample Median (52.00)")
+  ),
+  value = c(mean_val, winsor_25(gfr_df$gfr), median(gfr_df$gfr))
+)
+
+ggplot(gfr_df, aes(x = gfr)) +
+  annotate(
+    "rect",
+    xmin = mean_val - 2 * se_val,
+    xmax = mean_val + 2 * se_val,
+    ymin = -Inf,
+    ymax = Inf,
+    fill = "#fed7d7",
+    alpha = 0.55
+  ) +
+  geom_histogram(binwidth = 5, boundary = 25, fill = "#cbd5e0", color = "white") +
+  geom_vline(
+    data = est_lines,
+    aes(xintercept = value, color = estimator, linetype = estimator),
+    linewidth = 0.95
+  ) +
+  scale_color_manual(values = c("#c53030", "#2b6cb0", "#2f855a")) +
+  scale_linetype_manual(values = c("solid", "dashed", "dotted")) +
+  theme_minimal() +
+  theme(legend.position = "top") +
+  labs(
+    title = "Glomerular Filtration Rates Across Nephrology Patients",
+    subtitle = "Right-tail patients up to 108 pull the sample mean (54.27 +/- 0.94, pink +/-2 SE band)\nabove the 25% Winsorized mean (52.81) and median (52.00)",
+    x = "Glomerular Filtration Rate (mL/min/1.73 m^2)",
+    y = "Number of Patients per 5-Unit Bin",
+    color = NULL,
+    linetype = NULL,
+    caption = "Source: Myers Stanford nephrology laboratory GFR study (n = 211; Efron and Hastie, 2016)"
+  )
+```
+
+###
+
+Notice that the median (`52.00`) falls below the entire `±2` SE interval (`[52.38, 56.15]`) around the sample mean: on a skewed distribution, the mean and median target genuinely different population quantities rather than estimating the same point with noise.
+
+### Exercise 12
+
+Describe out loud what your finished kidney filtration graphic shows.
+
+```{r}
+#| label: plug-in-location-estimates-and-standard-errors-12
+#| echo: false
+learnr2::question(
+  "Describe out loud what your finished kidney filtration graphic shows.",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+The histogram displays glomerular filtration rates from `28` to `108` $\text{mL/min/1.73 m}^2$ across `211` nephrology patients, peaking sharply between `45` and `60` with a long right tail above `80`. Because of that right skewness, the sample mean (`54.27 ± 0.94`, with its pink `±2` SE band) sits roughly `1.5` to `2.3` units to the right of the `25%` Winsorized mean (`52.81`) and sample median (`52.00`).
+
+###
+
+Frequentist accuracy answers how stable each chosen algorithm is, which immediately raises the deeper question of §2.1 and §2.2: when are frequentist intervals exact, and how do we prove one testing algorithm is optimal?
+
+### Exercise 13
+
+Commit `analysis.qmd` with the message below, and push.
+
+```default
+Compare plug-in and bootstrap location estimates on gfr
+```
+
+In the bash Terminal, run `git log --oneline -3`. CP/CR.
+
+```{r}
+#| label: plug-in-location-estimates-and-standard-errors-13
+#| echo: false
+learnr2::question(
+  "Commit analysis.qmd with the message below, and push. Compare plug-in and bootstrap location estimates on gfr In the bash Terminal, run git log --oneline -3. CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+8c3e41b (HEAD -> main, origin/main) Compare plug-in and bootstrap location estimates on gfr
+4a19d02 Initial commit
+```
+
+###
+
+Beyond plug-in and resampling approximations, twentieth-century frequentism achieved two landmark exact results: Student's pivotal *t*-distribution for Gaussian samples and the Neyman-Pearson lemma for optimal hypothesis testing.
+
+## Pivotal intervals and Neyman-Pearson optimality
+
+A statistic is *pivotal* when its sampling distribution is completely free of unknown nuisance parameters, yielding exact finite-sample intervals without plug-in approximations, while the *Neyman-Pearson lemma* identifies which decision rule minimizes both error probabilities when testing two hypotheses. This section starts a new chunk in `analysis.qmd` to audit pivotal and transformed `95%` intervals on `data/gfr.csv`, calibrate small-sample coverage under skewness, and map the Neyman-Pearson $(\alpha, \beta)$ optimality frontier.
+
+### Exercise 1
+
+Start a new chunk in `analysis.qmd` that compares four `95%` frequentist intervals on `data/gfr.csv`: the classical pivotal Student-*t* interval (`t.test(gfr)`), a `500`-resample bootstrap percentile interval for the arithmetic mean (`set.seed(1)`), a `500`-resample log-normal moment bootstrap interval (`exp(mean(log_x) + var(log_x) / 2)`, `set.seed(1)`), and a back-mapped log-scale Student-*t* interval (`exp()` applied to `t.test(log(gfr))`, targeting the geometric mean). Display `method`, `target`, `estimate`, `conf_low`, `conf_high`, and `width` rounded to `2` decimal places. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: pivotal-intervals-and-neyman-pearson-optimality-1
+#| echo: false
+learnr2::question(
+  "Start a new chunk in analysis.qmd that compares four 95% frequentist intervals on data/gfr.csv: the classical pivotal Student-t interval (t.test(gfr)), a 500-resample bootstrap percentile interval for the arithmetic mean (set.seed(1)), a 500-resample log-normal moment bootstrap interval (exp(mean(log_x) + var(log_x) / 2), set.seed(1)), and a back-mapped log-scale Student-t interval (exp() applied to t.test(log(gfr)), targeting the geometric mean). Display method, target, estimate, conf_low, conf_high, and width rounded to 2 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: pivotal-intervals-and-neyman-pearson-optimality-1-answer
+#| echo: true
+gfr_df <- read_csv("data/gfr.csv", show_col_types = FALSE)
+t_raw <- tidy(t.test(gfr_df$gfr))
+t_log <- tidy(t.test(log(gfr_df$gfr)))
+set.seed(1)
+b_means <- replicate(500, mean(sample(gfr_df$gfr, replace = TRUE)))
+b_ci <- quantile(b_means, probs = c(0.025, 0.975), names = FALSE)
+b_lognorm <- replicate(500, {
+  ly <- log(sample(gfr_df$gfr, replace = TRUE))
+  exp(mean(ly) + var(ly) / 2)
+})
+ln_est <- exp(mean(log(gfr_df$gfr)) + var(log(gfr_df$gfr)) / 2)
+ln_ci <- quantile(b_lognorm, probs = c(0.025, 0.975), names = FALSE)
+
+tibble(
+  method = c(
+    "Student-t pivotal (raw GFR)",
+    "Bootstrap percentile (mean GFR)",
+    "Log-normal moment bootstrap",
+    "Back-mapped log-t (exp scale)"
+  ),
+  target = c("Arithmetic mean", "Arithmetic mean", "Arithmetic mean", "Geometric mean"),
+  estimate = round(c(t_raw$estimate, mean(gfr_df$gfr), ln_est, exp(t_log$estimate)), 2),
+  conf_low = round(c(t_raw$conf.low, b_ci[1], ln_ci[1], exp(t_log$conf.low)), 2),
+  conf_high = round(c(t_raw$conf.high, b_ci[2], ln_ci[2], exp(t_log$conf.high)), 2),
+  width = round(conf_high - conf_low, 2)
+) |>
+  knitr::kable()
+```
+
+###
+
+Under Gaussian sampling, Student's ratio $t = (\bar{X} - \mu) / (S / \sqrt{n})$ is pivotal—its $t_{210}$ distribution does not depend on $\sigma$—producing `[52.40, 56.13]` (width `3.73`), which closely matches the bootstrap percentile (`[52.44, 56.23]`) and log-normal moment (`[52.37, 56.19]`) intervals at `n = 211`. Exponentiating `t.test(log(gfr))` yields a narrower `[51.01, 54.44]` interval (width `3.43`) centered at `52.70` because $\exp(\text{E}[\log X])$ targets the geometric mean rather than $\text{E}[X]$.
+
+### Exercise 2
+
+Test when Student's pivotal guarantee breaks down under skewness by running `1,000` simulated replications (`set.seed(1)`) at sample sizes `n = c(10, 25, 50, 211)` comparing Gaussian draws (`mean = 54.27, sd = 13.72`) against right-skewed Gamma draws (`shape = 1.5, rate = 1.5 / 54.27`, matching the `54.27` mean). Replace the code in your working chunk to display `n`, `normal_cov`, `skewed_gamma_cov`, `miss_high_too_low` (share of Gamma intervals with `conf_high < 54.27`), and `miss_low_too_high` (`conf_low > 54.27`), rounded to `3` decimal places. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: pivotal-intervals-and-neyman-pearson-optimality-2
+#| echo: false
+learnr2::question(
+  "Test when Student's pivotal guarantee breaks down under skewness by running 1,000 simulated replications (set.seed(1)) at sample sizes n = c(10, 25, 50, 211) comparing Gaussian draws (mean = 54.27, sd = 13.72) against right-skewed Gamma draws (shape = 1.5, rate = 1.5 / 54.27, matching the 54.27 mean). Replace the code in your working chunk to display n, normal_cov, skewed_gamma_cov, miss_high_too_low (share of Gamma intervals with conf_high < 54.27), and miss_low_too_high (conf_low > 54.27), rounded to 3 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: pivotal-intervals-and-neyman-pearson-optimality-2-answer
+#| echo: true
+true_mu <- 54.27
+sh <- 1.5
+set.seed(1)
+map_dfr(c(10, 25, 50, 211), function(n) {
+  B <- 1000
+  g_mat <- matrix(rnorm(B * n, mean = true_mu, sd = 13.72), nrow = B)
+  gm <- rowMeans(g_mat)
+  gs <- sqrt(rowSums((g_mat - gm)^2) / (n - 1))
+  tc <- qt(0.975, df = n - 1)
+  g_cov <- mean(abs(gm - true_mu) <= tc * gs / sqrt(n))
+
+  s_mat <- matrix(rgamma(B * n, shape = sh, rate = sh / true_mu), nrow = B)
+  sm <- rowMeans(s_mat)
+  ss <- sqrt(rowSums((s_mat - sm)^2) / (n - 1))
+  s_low <- sm - tc * ss / sqrt(n)
+  s_high <- sm + tc * ss / sqrt(n)
+  tibble(
+    n = n,
+    normal_cov = round(g_cov, 3),
+    skewed_gamma_cov = round(mean(s_low <= true_mu & true_mu <= s_high), 3),
+    miss_high_too_low = round(mean(s_high < true_mu), 3),
+    miss_low_too_high = round(mean(s_low > true_mu), 3)
+  )
+}) |>
+  knitr::kable()
+```
+
+###
+
+Under Gaussian draws, coverage stays right at `0.953` even at `n = 10`, whereas right-skewed Gamma draws drop to `0.915` at `n = 10` before central-limit averaging restores nominal calibration by `n = 211` (`0.960`). Look at the one-sided misses at `n = 10`: `7.6%` of intervals fall completely below `54.27` versus `0.9%` above, because small samples that miss the right tail underestimate $\bar{x}$ and $s$ at the same time.
+
+### Exercise 3
+
+Verify how a monotone transformation can restore exact finite-sample pivotality when data are log-normal ($Y \sim \mathcal{N}(3.96, 0.60^2)$, $X = \exp(Y)$). Replace the code in your working chunk to simulate `1,000` replications (`set.seed(1)`) across `n = c(10, 25, 50, 211)` comparing `raw_t_arith_cov` (raw Student-*t* coverage of $\text{E}[X] = \exp(3.96 + 0.60^2 / 2)$) against `backmapped_log_t_geom_cov` (back-mapped log-scale Student-*t* coverage of $\exp(3.96)$), rounded to `3` decimal places. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: pivotal-intervals-and-neyman-pearson-optimality-3
+#| echo: false
+learnr2::question(
+  "Verify how a monotone transformation can restore exact finite-sample pivotality when data are log-normal (Y ~ N(3.96, 0.60^2), X = exp(Y)). Replace the code in your working chunk to simulate 1,000 replications (set.seed(1)) across n = c(10, 25, 50, 211) comparing raw_t_arith_cov (raw Student-t coverage of E[X] = exp(3.96 + 0.60^2 / 2)) against backmapped_log_t_geom_cov (back-mapped log-scale Student-t coverage of exp(3.96)), rounded to 3 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: pivotal-intervals-and-neyman-pearson-optimality-3-answer
+#| echo: true
+set.seed(1)
+map_dfr(c(10, 25, 50, 211), function(n) {
+  B <- 1000
+  y_mat <- matrix(rnorm(B * n, mean = 3.96, sd = 0.60), nrow = B)
+  x_mat <- exp(y_mat)
+  true_arith <- exp(3.96 + 0.60^2 / 2)
+  true_geom <- exp(3.96)
+  tc <- qt(0.975, df = n - 1)
+
+  xm <- rowMeans(x_mat)
+  xs <- sqrt(rowSums((x_mat - xm)^2) / (n - 1))
+  raw_cov <- mean(abs(xm - true_arith) <= tc * xs / sqrt(n))
+
+  ym <- rowMeans(y_mat)
+  ys <- sqrt(rowSums((y_mat - ym)^2) / (n - 1))
+  log_cov <- mean(exp(ym - tc * ys / sqrt(n)) <= true_geom & true_geom <= exp(ym + tc * ys / sqrt(n)))
+  tibble(
+    n = n,
+    raw_t_arith_cov = round(raw_cov, 3),
+    backmapped_log_t_geom_cov = round(log_cov, 3)
+  )
+}) |>
+  knitr::kable()
+```
+
+###
+
+Because $\log X = Y$ is exactly Gaussian, Student's *t*-interval on the log scale is an exact `95%` pivot (`0.953` coverage already at `n = 10`) that maps via $\exp(\cdot)$ onto the geometric mean and median $\exp(\mu_Y)$, whereas raw-scale Student-*t* intervals undercover $\text{E}[X]$ at `n = 10` (`0.903`) until `n = 211` (`0.949`). Exact pivotality is rare outside normal families, motivating approximate and resampling devices in general practice.
+
+### Exercise 4
+
+Turn now to §2.2's Neyman-Pearson lemma for deciding between a null density $f_0(\mathbf{x})$ and an alternative density $f_1(\mathbf{x})$ using the log-likelihood ratio $\log L(\mathbf{x}) = \log\{f_1(\mathbf{x}) / f_0(\mathbf{x})\} \ge c$. For `n = 10` independent draws testing $f_0 = \mathcal{N}(0, 1)$ against $f_1 = \mathcal{N}(0.5, 1)$, $\log L(\mathbf{x}) = n\mu\bar{x} - \frac{1}{2}n\mu^2 = 5\bar{x} - 1.25$, so $\log L(\mathbf{x}) \ge c$ rejects when $\bar{x} \ge (c + 1.25)/5$. Replace the code in your working chunk to compute `c_cutoff`, `xbar_cutoff` (`2` decimals), Type I error `alpha` ($\Pr_{f_0}\{\text{reject}\}$, `3` decimals), Type II error `beta` ($\Pr_{f_1}\{\text{accept}\}$, `3` decimals), and `power` (`1 - beta`, `3` decimals) at `c(-2.75, -1.75, -0.75, 0.25, 0.75, 1.25, 2.25, 3.25)`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: pivotal-intervals-and-neyman-pearson-optimality-4
+#| echo: false
+learnr2::question(
+  "Turn now to Section 2.2's Neyman-Pearson lemma for deciding between a null density f0(x) and an alternative density f1(x) using the log-likelihood ratio log L(x) = log(f1(x) / f0(x)) >= c. For n = 10 independent draws testing f0 = N(0, 1) against f1 = N(0.5, 1), log L(x) = n * mu * xbar - 0.5 * n * mu^2 = 5 * xbar - 1.25, so log L(x) >= c rejects when xbar >= (c + 1.25) / 5. Replace the code in your working chunk to compute c_cutoff, xbar_cutoff (2 decimals), Type I error alpha (Pr_f0(reject), 3 decimals), Type II error beta (Pr_f1(accept), 3 decimals), and power (1 - beta, 3 decimals) at c(-2.75, -1.75, -0.75, 0.25, 0.75, 1.25, 2.25, 3.25). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: pivotal-intervals-and-neyman-pearson-optimality-4-answer
+#| echo: true
+mu <- 0.5
+n <- 10
+tibble(c_cutoff = c(-2.75, -1.75, -0.75, 0.25, 0.75, 1.25, 2.25, 3.25)) |>
+  mutate(
+    xbar_cutoff = round((c_cutoff + 0.5 * n * mu^2) / (n * mu), 2),
+    alpha = round(1 - pnorm(xbar_cutoff * sqrt(n)), 3),
+    beta = round(pnorm((xbar_cutoff - mu) * sqrt(n)), 3),
+    power = round(1 - beta, 3)
+  ) |>
+  knitr::kable()
+```
+
+###
+
+Raising the log-likelihood threshold `c_cutoff` trades false positives directly against missed detections: at `c = 0.75` (`xbar_cutoff = 0.40`), Type I error sits at `0.103` (`10.3%`) and Type II error sits at `0.376` (`37.6%`, `power = 0.624`), while tightening to `c = 2.25` cuts `alpha` to `0.013` at the cost of inflating `beta` to `0.736`.
+
+### Exercise 5
+
+Test the Neyman-Pearson optimality claim directly at that `c = 0.75` false-positive benchmark (`alpha0 = 1 - pnorm(0.40 * sqrt(10)) = 0.103`) by tuning three alternative rules on `n = 10` ($f_0 = \mathcal{N}(0, 1)$ vs $f_1 = \mathcal{N}(0.5, 1)$) to the exact same Type I error `0.103`: a two-sided absolute-mean rule (`abs(xbar) >= k_abs`), a sample-maximum rule (`max(x) >= k_max`), and a non-monotone window rule (`0.25 <= xbar <= b_win`). Replace the code in your working chunk to display `rule`, `threshold`, `alpha`, `beta`, and `power` rounded to `3` decimal places. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: pivotal-intervals-and-neyman-pearson-optimality-5
+#| echo: false
+learnr2::question(
+  "Test the Neyman-Pearson optimality claim directly at that c = 0.75 false-positive benchmark (alpha0 = 1 - pnorm(0.40 * sqrt(10)) = 0.103) by tuning three alternative rules on n = 10 (f0 = N(0, 1) vs f1 = N(0.5, 1)) to the exact same Type I error 0.103: a two-sided absolute-mean rule (abs(xbar) >= k_abs), a sample-maximum rule (max(x) >= k_max), and a non-monotone window rule (0.25 <= xbar <= b_win). Replace the code in your working chunk to display rule, threshold, alpha, beta, and power rounded to 3 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: pivotal-intervals-and-neyman-pearson-optimality-5-answer
+#| echo: true
+mu <- 0.5
+n <- 10
+k_np <- 0.40
+alpha0 <- 1 - pnorm(k_np * sqrt(n))
+k_abs <- qnorm(1 - alpha0 / 2) / sqrt(n)
+k_max <- qnorm((1 - alpha0)^(1 / n))
+a_win <- 0.25
+b_win <- qnorm(pnorm(a_win * sqrt(n)) + alpha0) / sqrt(n)
+
+tibble(
+  rule = c(
+    "Neyman-Pearson LRT (xbar >= 0.400)",
+    "Two-sided mean (abs(xbar) >= 0.516)",
+    "Sample maximum (max(x) >= 2.297)",
+    "Non-monotone window (0.250 <= xbar <= 0.385)"
+  ),
+  threshold = round(c(k_np, k_abs, k_max, b_win), 3),
+  alpha = round(c(
+    1 - pnorm(k_np * sqrt(n)),
+    2 * (1 - pnorm(k_abs * sqrt(n))),
+    1 - pnorm(k_max)^n,
+    pnorm(b_win * sqrt(n)) - pnorm(a_win * sqrt(n))
+  ), 3),
+  beta = round(c(
+    pnorm((k_np - mu) * sqrt(n)),
+    pnorm((k_abs - mu) * sqrt(n)) - pnorm((-k_abs - mu) * sqrt(n)),
+    pnorm(k_max - mu)^n,
+    1 - (pnorm((b_win - mu) * sqrt(n)) - pnorm((a_win - mu) * sqrt(n)))
+  ), 3),
+  power = round(1 - beta, 3)
+) |>
+  knitr::kable()
+```
+
+###
+
+At identical Type I error `alpha = 0.103`, the Neyman-Pearson likelihood-ratio test achieves the lowest Type II error (`beta = 0.376`, `power = 0.624`), beating the two-sided mean rule (`beta = 0.519`), the sample-maximum rule (`beta = 0.692`), and the non-monotone window rule (`beta = 0.856`). Every non-likelihood-ratio rule wastes rejection probability on regions of sample space where $f_1(\mathbf{x}) / f_0(\mathbf{x})$ is smaller than at $\bar{x} = 0.400$.
+
+### Exercise 6
+
+Describe out loud what that four-rule comparison table at `alpha = 0.103` shows for Type II error `beta` and statistical power.
+
+```{r}
+#| label: pivotal-intervals-and-neyman-pearson-optimality-6
+#| echo: false
+learnr2::question(
+  "Describe out loud what that four-rule comparison table at alpha = 0.103 shows for Type II error beta and statistical power.",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+When all four decision rules are calibrated to the same `0.103` false-positive rate, the Neyman-Pearson likelihood-ratio rule (`xbar >= 0.400`) achieves the lowest Type II error at `0.376` and highest power at `0.624`. By contrast, the two-sided mean rule (`beta = 0.519`), sample-maximum rule (`beta = 0.692`), and non-monotone window rule (`beta = 0.856`) all miss far more true alternatives, cutting power down to `0.481`, `0.308`, and `0.144`.
+
+###
+
+Notice why each competitor falls behind: the two-sided rule spends half its false-positive budget below `-0.516` where $f_1$ is *less* plausible than $f_0$, `max(x)` ignores nine of the ten observations, and the window rule perversely fails to reject when $\bar{x} > 0.385$.
+
+### Exercise 7
+
+Confirm those exact analytical error probabilities via repeated sampling (`set.seed(1)`) by simulating `2,000` samples of size `n = 10` under $f_0 = \mathcal{N}(0, 1)$ and `2,000` under $f_1 = \mathcal{N}(0.5, 1)$, comparing `exact_alpha`, `sim_alpha`, `exact_beta`, and `sim_beta` (`3` decimals) for the Neyman-Pearson rule (`xbar >= 0.400`) and the two-sided rule (`abs(xbar) >= 0.516`). Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: pivotal-intervals-and-neyman-pearson-optimality-7
+#| echo: false
+learnr2::question(
+  "Confirm those exact analytical error probabilities via repeated sampling (set.seed(1)) by simulating 2,000 samples of size n = 10 under f0 = N(0, 1) and 2,000 under f1 = N(0.5, 1), comparing exact_alpha, sim_alpha, exact_beta, and sim_beta (3 decimals) for the Neyman-Pearson rule (xbar >= 0.400) and the two-sided rule (abs(xbar) >= 0.516). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: pivotal-intervals-and-neyman-pearson-optimality-7-answer
+#| echo: true
+mu <- 0.5
+n <- 10
+k_np <- 0.40
+alpha0 <- 1 - pnorm(k_np * sqrt(n))
+k_abs <- qnorm(1 - alpha0 / 2) / sqrt(n)
+
+set.seed(1)
+B_mc <- 2000
+m0 <- rowMeans(matrix(rnorm(B_mc * n, mean = 0, sd = 1), nrow = B_mc))
+m1 <- rowMeans(matrix(rnorm(B_mc * n, mean = mu, sd = 1), nrow = B_mc))
+
+tibble(
+  rule = c("Neyman-Pearson (xbar >= 0.400)", "Two-sided (abs(xbar) >= 0.516)"),
+  exact_alpha = round(c(alpha0, alpha0), 3),
+  sim_alpha = round(c(mean(m0 >= k_np), mean(abs(m0) >= k_abs)), 3),
+  exact_beta = round(c(
+    pnorm((k_np - mu) * sqrt(n)),
+    pnorm((k_abs - mu) * sqrt(n)) - pnorm((-k_abs - mu) * sqrt(n))
+  ), 3),
+  sim_beta = round(c(mean(m1 < k_np), mean(abs(m1) < k_abs)), 3)
+) |>
+  knitr::kable()
+```
+
+###
+
+Across `2,000` simulated null trials and `2,000` alternative trials, empirical rejection frequencies (`sim_alpha = 0.096` and `0.106`, `sim_beta = 0.376` and `0.524`) reproduce the exact normal probabilities (`0.103`, `0.376`, and `0.519`) within `±0.007` Monte Carlo noise.
+
+### Exercise 8
+
+Check how increasing the sample size `n = c(5, 10, 25, 50)` pulls the optimal Neyman-Pearson frontier toward zero error when testing $f_0 = \mathcal{N}(0, 1)$ against $f_1 = \mathcal{N}(0.5, 1)$. Replace the code in your working chunk to display `n`, `beta_at_alpha_10`, `beta_at_alpha_05`, and `power_at_alpha_05` rounded to `3` decimal places. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: pivotal-intervals-and-neyman-pearson-optimality-8
+#| echo: false
+learnr2::question(
+  "Check how increasing the sample size n = c(5, 10, 25, 50) pulls the optimal Neyman-Pearson frontier toward zero error when testing f0 = N(0, 1) against f1 = N(0.5, 1). Replace the code in your working chunk to display n, beta_at_alpha_10, beta_at_alpha_05, and power_at_alpha_05 rounded to 3 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: pivotal-intervals-and-neyman-pearson-optimality-8-answer
+#| echo: true
+mu <- 0.5
+tibble(n = c(5, 10, 25, 50)) |>
+  mutate(
+    beta_at_alpha_10 = round(pnorm(qnorm(0.90) - mu * sqrt(n)), 3),
+    beta_at_alpha_05 = round(pnorm(qnorm(0.95) - mu * sqrt(n)), 3),
+    power_at_alpha_05 = round(1 - pnorm(qnorm(0.95) - mu * sqrt(n)), 3)
+  ) |>
+  knitr::kable()
+```
+
+###
+
+At fixed `alpha = 0.05`, missed-detection risk `beta` plunges from `0.701` at `n = 5` and `0.525` at `n = 10` down to `0.196` at `n = 25` and `0.029` (`97.1%` power) at `n = 50`, because signal-to-noise separation $\mu\sqrt{n}$ grows with the square root of sample size.
+
+### Exercise 9
+
+Build a rough plot of Type II error `beta` against Type I error `alpha` from `0.001` to `0.999` for `n = 10` ($f_0 = \mathcal{N}(0, 1)$ vs $f_1 = \mathcal{N}(0.5, 1)$), comparing the Neyman-Pearson curve ($\bar{x} \ge k$) against the two-sided mean curve ($|\bar{x}| \ge k$) and a dotted diagonal line $\beta = 1 - \alpha$ representing random coin-flipping. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: pivotal-intervals-and-neyman-pearson-optimality-9
+#| echo: false
+learnr2::question(
+  "Build a rough plot of Type II error beta against Type I error alpha from 0.001 to 0.999 for n = 10 (f0 = N(0, 1) vs f1 = N(0.5, 1)), comparing the Neyman-Pearson curve (xbar >= k) against the two-sided mean curve (|xbar| >= k) and a dotted diagonal line beta = 1 - alpha representing random coin-flipping. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: pivotal-intervals-and-neyman-pearson-optimality-9-answer
+#| echo: true
+#| fig-alt: "Line plot of Type II error beta (0 to 1) against Type I error alpha (0 to 1) for n = 10 comparing N(0, 1) against N(0.5, 1), showing a dotted random-guessing diagonal from (0, 1) to (1, 0), a blue two-sided |xbar| >= k curve bowing moderately below the diagonal, and a red Neyman-Pearson xbar >= k curve bowing deepest toward the lower-left origin across every alpha."
+mu <- 0.5
+n <- 10
+alpha_grid <- seq(0.001, 0.999, length.out = 400)
+bind_rows(
+  tibble(
+    alpha = alpha_grid,
+    beta = pnorm(qnorm(1 - alpha_grid) - mu * sqrt(n)),
+    rule = "Neyman-Pearson LRT (xbar >= k)"
+  ),
+  tibble(
+    alpha = alpha_grid,
+    beta = pnorm(qnorm(1 - alpha_grid / 2) - mu * sqrt(n)) -
+      pnorm(-qnorm(1 - alpha_grid / 2) - mu * sqrt(n)),
+    rule = "Two-Sided Mean (|xbar| >= k)"
+  )
+) |>
+  ggplot(aes(x = alpha, y = beta, color = rule)) +
+  geom_abline(intercept = 1, slope = -1, linetype = "dotted", color = "gray55") +
+  geom_line(linewidth = 0.95)
+```
+
+###
+
+Every decision rule lives somewhere in the unit square `[0, 1] × [0, 1]`, and the Neyman-Pearson curve forms an impenetrable lower-left floor: no valid testing procedure for these two densities can place its $(\alpha, \beta)$ point below that red boundary.
+
+### Exercise 10
+
+Polish that Neyman-Pearson optimality plot into a finished graphic for `n = 10` ($f_0 = \mathcal{N}(0, 1)$ vs $f_1 = \mathcal{N}(0.5, 1)$) comparing three full curves—`Neyman-Pearson LRT (xbar >= k)`, `Two-Sided Mean (|xbar| >= k)`, and `Sample Maximum (max x >= k)`—alongside red dots at `c = seq(-2.75, 3.25, by = 1.0)`, an annotated callout at `c = 0.75 (alpha = 10.3%, beta = 37.6%)`, and an annotated triangle for the non-monotone `Window rule (beta = 85.6%)` at `alpha = 10.3%`. Format both axes with `label_percent()`, place the legend on top with `theme_minimal()`, and include a clear title, a takeaway subtitle citing the `37.6%` vs `51.9%` and `69.2%` missed-detection rates at `alpha = 10.3%`, readable axis labels, and a source caption. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: pivotal-intervals-and-neyman-pearson-optimality-10
+#| echo: false
+learnr2::question(
+  "Polish that Neyman-Pearson optimality plot into a finished graphic for n = 10 (f0 = N(0, 1) vs f1 = N(0.5, 1)) comparing three full curves—Neyman-Pearson LRT (xbar >= k), Two-Sided Mean (|xbar| >= k), and Sample Maximum (max x >= k)—alongside red dots at c = seq(-2.75, 3.25, by = 1.0), an annotated callout at c = 0.75 (alpha = 10.3%, beta = 37.6%), and an annotated triangle for the non-monotone Window rule (beta = 85.6%) at alpha = 10.3%. Format both axes with label_percent(), place the legend on top with theme_minimal(), and include a clear title, a takeaway subtitle citing the 37.6% vs 51.9% and 69.2% missed-detection rates at alpha = 10.3%, readable axis labels, and a source caption. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: pivotal-intervals-and-neyman-pearson-optimality-10-answer
+#| echo: true
+#| fig-alt: "Polished plot of Type II Missed-Detection Rate beta (0% to 100%) versus Type I False-Positive Rate alpha (0% to 100%) for n = 10 testing N(0, 1) against N(0.5, 1). The red Neyman-Pearson LRT curve (with seven cutoff dots from c = -2.75 to 3.25 and a highlighted point at c = 0.75, alpha = 10.3%, beta = 37.6%) lies strictly below the blue Two-Sided Mean curve (51.9% at alpha = 10.3%), the gold Sample Maximum curve (69.2% at alpha = 10.3%), the dotted coin-flip diagonal, and a purple triangle for the non-monotone window rule at beta = 85.6%."
+mu <- 0.5
+n <- 10
+alpha0 <- 1 - pnorm(0.40 * sqrt(n))
+alpha_grid <- seq(0.001, 0.999, length.out = 400)
+
+curves_np <- bind_rows(
+  tibble(
+    alpha = alpha_grid,
+    beta = pnorm(qnorm(1 - alpha_grid) - mu * sqrt(n)),
+    rule = "Neyman-Pearson LRT (xbar >= k)"
+  ),
+  tibble(
+    alpha = alpha_grid,
+    beta = pnorm(qnorm(1 - alpha_grid / 2) - mu * sqrt(n)) -
+      pnorm(-qnorm(1 - alpha_grid / 2) - mu * sqrt(n)),
+    rule = "Two-Sided Mean (|xbar| >= k)"
+  ),
+  tibble(
+    alpha = alpha_grid,
+    beta = pnorm(qnorm((1 - alpha_grid)^(1 / n)) - mu)^n,
+    rule = "Sample Maximum (max x >= k)"
+  )
+) |>
+  mutate(
+    rule = factor(
+      rule,
+      levels = c(
+        "Neyman-Pearson LRT (xbar >= k)",
+        "Two-Sided Mean (|xbar| >= k)",
+        "Sample Maximum (max x >= k)"
+      )
+    )
+  )
+
+np_dots <- tibble(c_cutoff = seq(-2.75, 3.25, by = 1.0)) |>
+  mutate(
+    xbar_cut = (c_cutoff + 0.5 * n * mu^2) / (n * mu),
+    alpha = 1 - pnorm(xbar_cut * sqrt(n)),
+    beta = pnorm((xbar_cut - mu) * sqrt(n))
+  )
+
+ggplot(curves_np, aes(x = alpha, y = beta, color = rule)) +
+  geom_abline(intercept = 1, slope = -1, linetype = "dotted", color = "gray60") +
+  geom_line(linewidth = 1) +
+  geom_point(
+    data = np_dots,
+    aes(x = alpha, y = beta),
+    inherit.aes = FALSE,
+    color = "#c53030",
+    size = 2
+  ) +
+  annotate("point", x = alpha0, y = pnorm((0.40 - mu) * sqrt(n)), color = "#742a2a", size = 3) +
+  annotate(
+    "text",
+    x = alpha0 + 0.03,
+    y = pnorm((0.40 - mu) * sqrt(n)) - 0.05,
+    label = "c = 0.75 (alpha = 10.3%, beta = 37.6%)",
+    hjust = 0,
+    size = 3.1,
+    color = "#742a2a"
+  ) +
+  annotate("point", x = alpha0, y = 0.856, color = "#6b46c1", shape = 17, size = 2.8) +
+  annotate(
+    "text",
+    x = alpha0 + 0.03,
+    y = 0.856,
+    label = "Window rule (beta = 85.6%)",
+    hjust = 0,
+    size = 3.1,
+    color = "#6b46c1"
+  ) +
+  scale_x_continuous(labels = label_percent(), limits = c(0, 1)) +
+  scale_y_continuous(labels = label_percent(), limits = c(0, 1)) +
+  scale_color_manual(values = c("#c53030", "#2b6cb0", "#d69e2e")) +
+  theme_minimal() +
+  theme(legend.position = "top") +
+  labs(
+    title = "Neyman-Pearson Error Frontier Versus Alternative Testing Rules",
+    subtitle = "Likelihood-ratio cutoffs minimize Type II error at every false-positive rate\n(37.6% vs 51.9% two-sided and 69.2% max-rule missed detections at alpha = 10.3%)",
+    x = "Type I False-Positive Rate (alpha)",
+    y = "Type II Missed-Detection Rate (beta)",
+    color = NULL,
+    caption = "Source: Normal shift experiment f0 ~ N(0, 1) vs f1 ~ N(0.5, 1), n = 10 (Efron and Hastie, 2016, Section 2.2)"
+  )
+```
+
+###
+
+Notice that the purple non-monotone window rule (`beta = 85.6%` at `alpha = 10.3%`) sits *above* even the `90%` coin-flip diagonal (`89.7%` is right near it), showing that rejecting moderate values while accepting stronger evidence performs almost as poorly as ignoring the data completely.
+
+### Exercise 11
+
+Describe out loud what your finished Neyman-Pearson optimality graphic shows.
+
+```{r}
+#| label: pivotal-intervals-and-neyman-pearson-optimality-11
+#| echo: false
+learnr2::question(
+  "Describe out loud what your finished Neyman-Pearson optimality graphic shows.",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+The chart plots Type II missed-detection rate `beta` against Type I false-positive rate `alpha` from `0%` to `100%` for `n = 10` normal draws comparing $\mathcal{N}(0, 1)$ with $\mathcal{N}(0.5, 1)$. The red Neyman-Pearson likelihood-ratio frontier bows closest to the lower-left origin—reaching `37.6%` Type II error at `c = 0.75` where `alpha = 10.3%`—while the two-sided mean curve (`51.9%`), sample-maximum curve (`69.2%`), and non-monotone window rule (`85.6%`) all lie strictly above it.
+
+###
+
+Fisher's maximum-likelihood efficiency bound and the Neyman-Pearson lemma gave classical frequentism a clean optimality theory for simple parametric models, whereas modern complex problems increasingly blend frequentist calibration with the Bayesian and empirical Bayes frameworks introduced next.
+
+## Summary
+
+This tutorial covered Chapter 2: Frequentist Inference from [*Computer Age Statistical Inference: Algorithms, Evidence, and Data Science*](https://hastie.su.domains/CASI/) by Bradley Efron and Trevor Hastie. You have learned how frequentist inference attributes repeated-sampling accuracy to a single dataset by comparing plug-in and bootstrap location estimates on nephrology patients and benchmarking pivotal confidence intervals and Neyman-Pearson likelihood-ratio tests.
+
+For the foundational papers behind this chapter's two pillars—optimal frequentist testing and resampling standard errors—read Jerzy Neyman and Egon S. Pearson's [*On the Problem of the Most Efficient Tests of Statistical Hypotheses*](https://doi.org/10.1098/rsta.1933.0009) in *Philosophical Transactions of the Royal Society of London, Series A* and Bradley Efron's [*Bootstrap Methods: Another Look at the Jackknife*](https://doi.org/10.1214/aos/1176344552) in the *Annals of Statistics*.
+
+### Exercise 1
+
+Render one last time. Commit and push.
+
+Open your repo on GitHub, click `analysis.qmd`, and paste the URL of that page below.
+
+```{r}
+#| label: summary-1
+#| echo: false
+learnr2::question(
+  "Render one last time. Commit and push. Open your repo on GitHub, click analysis.qmd, and paste the URL of that page below.",
+  type = "reflection_editable",
+  show_text = FALSE
+)
+```
+
+###
+
+Your answer should look like `https://github.com/your-github-username/frequentist-inference/blob/main/analysis.qmd`.
+
+###
+
+Your completed page pairs `211`-patient kidney filtration estimates (`54.27 ± 0.94` vs robust centers at `52.81` and `52.00`) with the exact Neyman-Pearson $(\alpha, \beta)$ frontier showing why log-likelihood ratio cutoffs dominate competing test rules.
+
+### Exercise 2
+
+Publish your analysis to GitHub Pages. In a bash Terminal, run:
+
+```bash
+quarto publish gh-pages analysis.qmd
+```
+
+Paste the URL of your published page.
+
+```{r}
+#| label: summary-2
+#| echo: false
+learnr2::question(
+  "Publish your analysis to GitHub Pages. In a bash Terminal, run: quarto publish gh-pages analysis.qmd Paste the URL of your published page.",
+  type = "reflection_editable",
+  show_text = FALSE
+)
+```
+
+###
+
+Your answer should look like `https://your-github-username.github.io/frequentist-inference/`.
+
+###
+
+Asking "What would happen if we repeated this experiment over and over?" remains science's primary check on algorithmic claims, even when Chapter 3's Bayesian critiques expose surprising cracks in pure frequentism.
+
+## Your Answers
+
+```{r}
+#| label: your-answers-1
+#| echo: false
+learnr2::question(
+  "How many minutes, approximately, did it take you to complete this
+  tutorial? For example, an hour and a half would be 90 minutes.",
+  type = "reflection_editable",
+  validate = "integer"
+)
+```
+
+```{r}
+#| label: your-answers-2
+#| echo: false
+learnr2::download_answers_button(filename_prefix = "frequentist-inference")
+```

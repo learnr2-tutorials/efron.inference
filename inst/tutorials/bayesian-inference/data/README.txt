@@ -1,0 +1,1 @@
+prostz.csv: Two-sample t-test normal z-values across all 6,033 genes comparing 52 prostate cancer patients with 50 healthy controls, converted from https://hastie.su.domains/CASI_files/DATA/prostz.txt (Singh et al. 2002; Efron and Hastie 2016, Section 3.3, Figure 3.4, and Chapter 15; preserves row 1, z = 1.472367, omitted in CASIdata::prostz).

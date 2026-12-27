@@ -1,0 +1,47 @@
+Package: efron.inference
+Title: Tutorials for Computer Age Statistical Inference
+Version: 0.1.0
+Authors@R:
+    c(
+    person(given = "David",
+           family = "Kane",
+           role = c("aut", "cre", "cph"),
+           email = "dave.kane@gmail.com",
+           comment = c(ORCID = "0000-0002-6660-3934")))
+Description: Collection of tutorials, one per chapter, accompanying 'Computer Age Statistical Inference: Algorithms, Evidence, and Data Science' by Bradley Efron and Trevor Hastie. Students work through frequentist, Bayesian, and Fisherian inference, exponential families, empirical Bayes, James-Stein and ridge shrinkage, generalized linear models and regression trees, survival analysis and the EM algorithm, the jackknife and bootstrap, cross-validation and covariance penalties, objective Bayes and MCMC, false-discovery rates, the lasso, random forests and gradient boosting, neural networks and autoencoders, support-vector machines and kernels, post-selection inference, and empirical Bayes deconvolution in R, using AI to build an analysis in their own Quarto document. Built with the 'learnr2' package.
+Depends: R (>= 4.1.0)
+License: MIT + file LICENSE
+Encoding: UTF-8
+Roxygen: list(markdown = TRUE)
+Config/testthat/edition: 3
+BugReports: https://github.com/learnr2-tutorials/efron.inference/issues
+URL: https://learnr2-tutorials.github.io/efron.inference/, https://github.com/learnr2-tutorials/efron.inference
+Imports:
+    learnr2
+Suggests:
+    CASIdata,
+    MASS,
+    bcaboot,
+    boot,
+    broom,
+    deconvolveR,
+    dslabs,
+    e1071,
+    gbm,
+    glmnet,
+    knitr,
+    lars,
+    lme4,
+    locfdr,
+    nnet,
+    quarto,
+    ranger,
+    rpart,
+    scales,
+    splines,
+    survival,
+    testthat,
+    tidyverse
+SystemRequirements: Quarto command line tool
+    (https://github.com/quarto-dev/quarto-cli).
+Config/roxygen2/version: 8.1.2

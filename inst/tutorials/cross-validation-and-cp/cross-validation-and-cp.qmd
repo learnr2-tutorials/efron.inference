@@ -1,0 +1,1355 @@
+---
+title: "Cross-Validation and Cp Estimates of Prediction Error"
+subtitle: "Assessing out-of-sample prediction error through leave-one-out PRESS, Mallows' Cp covariance penalties, spam K-fold cross-validation, and ephemeral-predictor regime shifts."
+format: live-html
+engine: knitr
+toc: true
+toc-depth: 2
+learnr2:
+  ordering: 12
+---
+
+{{< include _extensions/r-wasm/live/_knitr.qmd >}}
+
+```{r}
+#| label: setup
+#| include: false
+knitr::opts_chunk$set(out.width = "90%")
+library(tidyverse)
+library(CASIdata)
+library(broom)
+library(scales)
+dir.create("data", showWarnings = FALSE)
+file.copy(
+  system.file("tutorials", "glms-and-trees", "data", "spam.csv", package = "efron.inference"),
+  "data/spam.csv"
+)
+```
+
+## Student Information
+
+```{r}
+#| label: student-information-1
+#| echo: false
+learnr2::student_info()
+```
+
+## Introduction
+
+This tutorial covers "Chapter 12: Cross-Validation and Cp Estimates of Prediction Error" from [*Computer Age Statistical Inference: Algorithms, Evidence, and Data Science*](https://hastie.su.domains/CASI/) by Bradley Efron and Trevor Hastie. You will learn how to correct optimistic apparent training error using nonparametric cross-validation and model-based covariance penalties (`Cp` and `AIC`) across `39` Type Ia supernovae and `4,601` emails, and why random cross-validation breaks down when ephemeral predictors drift across regimes.
+
+Open this tutorial in Chrome or Edge so voice recording works.
+
+### Exercise 1
+
+You should be doing this tutorial in a repo named `cross-validation-and-cp`. If you are not, create one and then connect to it.
+
+Create a new file, `analysis.qmd`, with the title `"Cross-Validation and Cp Estimates of Prediction Error"` and your name as the author. In a bash Terminal, render it:
+
+```bash
+quarto render analysis.qmd
+```
+
+Open `analysis.html` with Live Server (right-click it in the Explorer → **Open with Live Server**) and keep the tab open. It refreshes on every render. Going forward, we will just tell you to "Render" when we want you to take these steps.
+
+Create a `.gitignore` with `analysis_files` followed by a blank line. Commit and push. Use AI however you like.
+
+If `show_file()` fails, it is probably because you have not yet loaded `library(learnr2)` in the R Terminal.
+
+In the R Terminal, run `show_file(".gitignore")`. CP/CR.
+
+```{r}
+#| label: introduction-1
+#| echo: false
+learnr2::question(
+  "You should be doing this tutorial in a repo named cross-validation-and-cp. If you are not, create one and then connect to it. Create a new file, analysis.qmd, with the title \"Cross-Validation and Cp Estimates of Prediction Error\" and your name as the author. In a bash Terminal, render it: quarto render analysis.qmd Open analysis.html with Live Server (right-click it in the Explorer -> Open with Live Server) and keep the tab open. It refreshes on every render. Going forward, we will just tell you to \"Render\" when we want you to take these steps. Create a .gitignore with analysis_files followed by a blank line. Commit and push. Use AI however you like. If show_file() fails, it is probably because you have not yet loaded library(learnr2) in the R Terminal. In the R Terminal, run show_file(\".gitignore\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+analysis_files
+```
+
+###
+
+Every prediction problem poses two distinct tasks: constructing a prediction rule $\hat{y} = r_d(x)$ from training data $d = \{(x_i, y_i)\}_{i=1}^n$ (an algorithmic task) and estimating its expected discrepancy $\text{Err}_d = \text{E}_F\{D(y_0, r_d(x_0))\}$ on an independent future draw $(x_0, y_0) \sim F$ (an inferential task). Two rival frameworks emerged in the 1970s to solve the inferential half: model-free cross-validation and model-based covariance penalties led by Mallows' $C_p$ and Akaike's `AIC`.
+
+### Exercise 2
+
+Add a chunk to `analysis.qmd` that loads **[tidyverse](https://www.tidyverse.org/)**, **[CASIdata](https://friendly.github.io/CASIdata/)**, **[broom](https://broom.tidymodels.org/)**, and **[scales](https://scales.r-lib.org/)**, with `#| message: false` so startup messages stay out of the rendered page. Add `execute: echo: false` to the YAML header. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: introduction-2
+#| echo: false
+learnr2::question(
+  "Add a chunk to analysis.qmd that loads tidyverse, CASIdata, broom, and scales, with #| message: false so startup messages stay out of the rendered page. Add execute: echo: false to the YAML header. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+#| message: false
+library(tidyverse)
+library(CASIdata)
+library(broom)
+library(scales)
+```
+
+###
+
+Loading **tidyverse** attaches **[readr](https://readr.tidyverse.org/)**, **[dplyr](https://dplyr.tidyverse.org/)**, **[tidyr](https://tidyr.tidyverse.org/)**, **[purrr](https://purrr.tidyverse.org/)**, and **[ggplot2](https://ggplot2.tidyverse.org/)**. **CASIdata** provides the Type Ia `supernova` benchmark, **broom** extracts model-level diagnostics via `glance()`, and **scales** formats plot tick labels cleanly.
+
+### Exercise 3
+
+Create a `data` directory at the top level of the `cross-validation-and-cp` repo.
+
+In the bash Terminal, run `ls`. CP/CR.
+
+```{r}
+#| label: introduction-3
+#| echo: false
+learnr2::question(
+  "Create a data directory at the top level of the cross-validation-and-cp repo. In the bash Terminal, run ls. CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+cross-validation-and-cp $ ls
+analysis.html  analysis.qmd  data
+```
+
+###
+
+Evaluating a rule on the same $n$ observations that trained it produces the *apparent error* $\text{err} = \frac{1}{n}\sum_{i=1}^n D(y_i, \hat{y}_i)$, where $D(y, \hat{y})$ is squared error $(y - \hat{y})^2$ for continuous responses or `0-1` misclassification $\mathbb{I}(y \neq \hat{y})$ for binary labels. Because $r_d$ was tuned to fit those exact $y_i$ values, $\text{err}$ systematically understates future prediction error $\text{Err}_d$.
+
+## Leave-one-out PRESS and Mallows' Cp on Type Ia supernovae
+
+Cosmologists calibrate the expansion rate of the universe using Type Ia supernovae as "standard candles," yet intrinsic brightness still varies across events. For `39` nearby Type Ia supernovae in **CASIdata**, direct distance measurements supply centered log absolute brightness (`Magnitude`) alongside `10` standardized spectral energy bands (`E1` through `E10`) that remain observable even in distant galaxies.
+
+### Exercise 1
+
+Add a new chunk to `analysis.qmd` that loads `data(supernova, package = "CASIdata")` and converts `supernova` to a tibble with `as_tibble(supernova, rownames = "sn_id")`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: leave-one-out-press-and-mallows-cp-on-type-ia-supernovae-1
+#| echo: false
+learnr2::question(
+  "Add a new chunk to analysis.qmd that loads data(supernova, package = \"CASIdata\") and converts supernova to a tibble with as_tibble(supernova, rownames = \"sn_id\"). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: leave-one-out-press-and-mallows-cp-on-type-ia-supernovae-1-answer
+#| echo: true
+data(supernova, package = "CASIdata")
+as_tibble(supernova, rownames = "sn_id")
+```
+
+###
+
+Each row `SN1` through `SN39` records `10` spectral frequency measurements (`E1` to `E10`) and the target `Magnitude`, scaled so unit error variance $y_i \sim \mathcal{N}(\mu_i, 1)$ is a plausible working model.
+
+### Exercise 2
+
+Replace the code in that chunk to inspect `Magnitude`'s baseline spread (`mean(Magnitude^2)`) and rank all `10` spectral bands `E1:E10` by their absolute correlation with `Magnitude`, printing `band`, `band_mean`, `band_sd`, `cor_mag`, and `null_mse` (`mean(supernova$Magnitude^2)`) rounded to `3` decimal places. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: leave-one-out-press-and-mallows-cp-on-type-ia-supernovae-2
+#| echo: false
+learnr2::question(
+  "Replace the code in that chunk to inspect Magnitude's baseline spread (mean(Magnitude^2)) and rank all 10 spectral bands E1:E10 by their absolute correlation with Magnitude, printing band, band_mean, band_sd, cor_mag, and null_mse (mean(supernova$Magnitude^2)) rounded to 3 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: leave-one-out-press-and-mallows-cp-on-type-ia-supernovae-2-answer
+#| echo: true
+data(supernova, package = "CASIdata")
+as_tibble(supernova) |>
+  pivot_longer(E1:E10, names_to = "band", values_to = "energy") |>
+  summarize(
+    band_mean = round(mean(energy), 3),
+    band_sd = round(sd(energy), 3),
+    cor_mag = round(cor(energy, Magnitude), 3),
+    null_mse = round(mean(Magnitude^2), 3),
+    .by = band
+  ) |>
+  arrange(desc(abs(cor_mag)))
+```
+
+###
+
+Every spectral predictor is standardized (`band_mean = 0`, `band_sd = 1`), and predicting zero for every supernova yields a baseline mean squared error of `null_mse = 3.911`. High-energy bands `E7` (`cor_mag = 0.828`), `E8` (`0.802`), and `E9` (`0.686`) track brightness closely on their own, whereas `E6` (`0.099`) and `E5` (`0.093`) show almost no marginal correlation.
+
+### Exercise 3
+
+Fit the full `10`-predictor ordinary least-squares regression `lm(Magnitude ~ ., data = supernova)` and use `glance()` to display `n` (`nobs`), `p_df` (`df + 1` total fitted parameters including the intercept), `apparent_mse` (`mean(resid(fit)^2)`), `r_squared`, `adj_r_squared`, and `sigma_hat_sq` (`sigma^2`) rounded to `3` decimal places. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: leave-one-out-press-and-mallows-cp-on-type-ia-supernovae-3
+#| echo: false
+learnr2::question(
+  "Fit the full 10-predictor ordinary least-squares regression lm(Magnitude ~ ., data = supernova) and use glance() to display n (nobs), p_df (df + 1 total fitted parameters including the intercept), apparent_mse (mean(resid(fit)^2)), r_squared, adj_r_squared, and sigma_hat_sq (sigma^2) rounded to 3 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: leave-one-out-press-and-mallows-cp-on-type-ia-supernovae-3-answer
+#| echo: true
+data(supernova, package = "CASIdata")
+fit_full <- lm(Magnitude ~ ., data = supernova)
+glance(fit_full) |>
+  transmute(
+    n = nobs,
+    p_df = df + 1,
+    apparent_mse = round(mean(resid(fit_full)^2), 3),
+    r_squared = round(r.squared, 3),
+    adj_r_squared = round(adj.r.squared, 3),
+    sigma_hat_sq = round(sigma^2, 3)
+  )
+```
+
+###
+
+Fitting `11` parameters to `39` supernovae drives `apparent_mse` down from `3.911` to `0.719`, an apparent $R^2 = 1 - 0.719 / 3.911 = 0.816$. Dividing the residual sum of squares by $n - p = 28$ instead of $n = 39$ already lifts the unbiased noise variance estimate to `sigma_hat_sq = 1.001`, a first hint that `0.719` is far too optimistic for a new supernova.
+
+### Exercise 4
+
+Leave-one-out cross-validation (`PRESS`, the predicted residual error sum of squares) omits one observation $(x_i, y_i)$ at a time, refits the model on the remaining $n - 1$ rows to predict $\hat{y}_{(-i)}$, and averages $(y_i - \hat{y}_{(-i)})^2$. For any linear projection $\hat{y} = Hy$ with diagonal leverages $h_{ii} = \text{hatvalues}(fit)$, the Sherman-Morrison-Woodbury identity gives $y_i - \hat{y}_{(-i)} = e_i / (1 - h_{ii})$ from a single fit.
+
+Verify that algebraic shortcut on `fit_full` by comparing `loocv_loop` (refitting `lm()` `39` times) against `loocv_shortcut` (`mean((resid(fit_full) / (1 - hatvalues(fit_full)))^2)`), displaying `apparent_mse`, `loocv_loop`, `loocv_shortcut`, `max_abs_diff`, `apparent_r2`, and `loocv_r2` (`1 - loocv_shortcut / mean(supernova$Magnitude^2)`). Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: leave-one-out-press-and-mallows-cp-on-type-ia-supernovae-4
+#| echo: false
+learnr2::question(
+  "Verify the hat-matrix shortcut on fit_full by comparing loocv_loop (refitting lm() 39 times) against loocv_shortcut (mean((resid(fit_full) / (1 - hatvalues(fit_full)))^2)), displaying apparent_mse, loocv_loop, loocv_shortcut, max_abs_diff, apparent_r2, and loocv_r2 (1 - loocv_shortcut / mean(supernova$Magnitude^2)). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: leave-one-out-press-and-mallows-cp-on-type-ia-supernovae-4-answer
+#| echo: true
+data(supernova, package = "CASIdata")
+fit_full <- lm(Magnitude ~ ., data = supernova)
+loocv_shortcut <- mean((resid(fit_full) / (1 - hatvalues(fit_full)))^2)
+loocv_loop <- mean(
+  map_dbl(seq_len(nrow(supernova)), function(i) {
+    fit_i <- lm(Magnitude ~ ., data = supernova[-i, ])
+    (supernova$Magnitude[i] - predict(fit_i, newdata = supernova[i, ]))^2
+  })
+)
+tibble(
+  apparent_mse = round(mean(resid(fit_full)^2), 2),
+  loocv_loop = round(loocv_loop, 2),
+  loocv_shortcut = round(loocv_shortcut, 2),
+  max_abs_diff = abs(loocv_loop - loocv_shortcut),
+  apparent_r2 = round(summary(fit_full)$r.squared, 3),
+  loocv_r2 = round(1 - loocv_shortcut / mean(supernova$Magnitude^2), 3)
+)
+```
+
+###
+
+The hat-matrix formula reproduces `39` separate OLS refits to floating-point machine precision (`max_abs_diff` around `10^-15`). Leave-one-out cross-validation more than doubles squared prediction error from `0.72` to `1.66`, cutting predictive $R^2$ from `0.816` down to `0.575`.
+
+### Exercise 5
+
+Compare apparent MSE, Mallows' $C_p = \text{err} + 2 p \hat{\sigma}^2 / n$ covariance penalty (`p = k + 1` including the intercept and $\hat{\sigma}^2 = 1.001$ from the full `10`-band fit), leave-one-out CV error, and Gaussian `AIC()` across the `10` nested models `Magnitude ~ E1` through `Magnitude ~ E1 + ... + E10` (`k = 1..10`), rounding MSE columns to `2` decimal places and `aic` to `1`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: leave-one-out-press-and-mallows-cp-on-type-ia-supernovae-5
+#| echo: false
+learnr2::question(
+  "Compare apparent MSE, Mallows' Cp = err + 2 * p * sigma_hat^2 / n covariance penalty (p = k + 1 including the intercept and sigma_hat^2 from the full 10-band fit), leave-one-out CV error, and Gaussian AIC() across the 10 nested models Magnitude ~ E1 through Magnitude ~ E1 + ... + E10 (k = 1..10), rounding MSE columns to 2 decimal places and aic to 1. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: leave-one-out-press-and-mallows-cp-on-type-ia-supernovae-5-answer
+#| echo: true
+data(supernova, package = "CASIdata")
+sigma2_hat <- summary(lm(Magnitude ~ ., data = supernova))$sigma^2
+n_sn <- nrow(supernova)
+
+map_dfr(1:10, function(k) {
+  fit_k <- lm(reformulate(paste0("E", 1:k), "Magnitude"), data = supernova)
+  err_k <- mean(resid(fit_k)^2)
+  p_df <- k + 1
+  tibble(
+    k = k,
+    p_df = p_df,
+    apparent_mse = round(err_k, 2),
+    mallows_cp = round(err_k + 2 * p_df * sigma2_hat / n_sn, 2),
+    loocv_mse = round(mean((resid(fit_k) / (1 - hatvalues(fit_k)))^2), 2),
+    aic = round(AIC(fit_k), 1)
+  )
+})
+```
+
+###
+
+Apparent error `apparent_mse` never stops falling—dropping from `2.93` at `k = 1` to `0.75` at `k = 7` and `0.72` at `k = 10`—because adding regressors can only shrink in-sample residuals. Mallows' `mallows_cp` (`1.16`), `loocv_mse` (`1.34`), and `aic` (`117.6`) all reach their minimum at `k = 7` (`p_df = 8`) before turning upward to `1.28`, `1.66`, and `121.8` at `k = 10` as bands `E8` through `E10` add estimation variance faster than they reduce bias.
+
+### Exercise 6
+
+Record a spoken explanation describing what that `10`-row nested supernova table shows as model size `k` increases from `1` to `10`, contrasting `apparent_mse` against `mallows_cp`, `loocv_mse`, and `aic`.
+
+```{r}
+#| label: leave-one-out-press-and-mallows-cp-on-type-ia-supernovae-6
+#| echo: false
+learnr2::question(
+  "Record a spoken explanation describing what that 10-row nested supernova table shows as model size k increases from 1 to 10, contrasting apparent_mse against mallows_cp, loocv_mse, and aic.",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+As `k` grows from `1` to `10`, `apparent_mse` falls monotonically from `2.93` down to `0.72`, falsely suggesting that the `10`-band model predicts best. By penalizing model complexity or holding observations out, Mallows' `Cp` (`1.16`), leave-one-out cross-validation (`1.34`), and `AIC` (`117.6`) all agree on the `7`-band model and climb substantially by `k = 10` (`Cp = 1.28` and `LOOCV = 1.66`).
+
+###
+
+Notice that `mallows_cp` rises by `+0.12` from `k = 7` to `k = 10` (`1.16` to `1.28`), whereas `loocv_mse` jumps by `+0.32` (`1.34` to `1.66`). Mallows' $C_p$ evaluates fixed-design in-sample error assuming constant variance across fixed $x_i$, whereas cross-validation also absorbs random predictor leverage fluctuations when `n = 39` is small relative to `p_df = 11`.
+
+### Exercise 7
+
+Under fixed predictors $x_i$ and uncorrelated responses $y_i \sim (\mu_i, \sigma^2)$, Efron's covariance-penalty lemma proves that expected in-sample prediction error satisfies
+
+$$
+\text{E}(\text{Err}_i) = \text{E}(\text{err}_i) + 2\,\text{Cov}(\hat{\mu}_i, y_i)
+$$
+
+Summing across all $n$ observations defines effective degrees of freedom $\text{df} = \frac{1}{\sigma^2}\sum_{i=1}^n \text{Cov}(\hat{\mu}_i, y_i)$, which equals $\text{tr}(M) = p$ for any linear projection $\hat{\mu} = My$ and $\sum_{i=1}^n \text{E}(\partial \hat{\mu}_i / \partial y_i)$ under Gaussian noise (Stein's unbiased risk estimate, `SURE`).
+
+In your own words, record a spoken explanation of what $\text{Cov}(\hat{\mu}_i, y_i)$ measures intuitively and how it turns apparent error into Mallows' $C_p$.
+
+```{r}
+#| label: leave-one-out-press-and-mallows-cp-on-type-ia-supernovae-7
+#| echo: false
+learnr2::question(
+  "In your own words, record a spoken explanation of what Cov(mu_hat_i, y_i) measures intuitively and how it turns apparent error into Mallows' Cp.",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+The covariance $\text{Cov}(\hat{\mu}_i, y_i)$ measures self-influence: how strongly observation $y_i$ pulls its own fitted prediction $\hat{\mu}_i$ toward itself. Because a new test response $y_{0i}$ is independent of $\hat{\mu}_i$, apparent squared error underestimates true prediction error by twice that average covariance. For a linear regression with $p$ parameters, those covariances sum to $p\sigma^2$, adding Mallows' penalty $2p\sigma^2 / n$ to apparent MSE.
+
+###
+
+When a parametric noise model holds, covariance penalties strip away the random fold-splitting noise of cross-validation—an instance of Rao-Blackwell variance reduction—and extend to adaptive nonlinear estimators via `SURE` derivatives or parametric bootstrap covariances.
+
+### Exercise 8
+
+Adaptive variable selection introduces a subtle trap: if you use all `39` supernovae to pick the "best" subset of size `k` and then compute `Cp` or hat-matrix `LOOCV` on that chosen model, every supernova has already voted on its own predictors.
+
+Test that selection-optimism gap by running greedy forward stepwise addition (`k = 1..10`) both once on the full dataset (`naive_loocv` and `cp_fixed`) and *from scratch inside each of the `39` leave-one-out training folds* (`honest_loocv`), displaying `k`, `added_band`, `greedy_mse`, `cp_fixed`, `naive_loocv`, and `honest_loocv` rounded to `2` decimal places. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: leave-one-out-press-and-mallows-cp-on-type-ia-supernovae-8
+#| echo: false
+learnr2::question(
+  "Test that selection-optimism gap by running greedy forward stepwise addition (k = 1..10) both once on the full dataset (naive_loocv and cp_fixed) and from scratch inside each of the 39 leave-one-out training folds (honest_loocv), displaying k, added_band, greedy_mse, cp_fixed, naive_loocv, and honest_loocv rounded to 2 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: leave-one-out-press-and-mallows-cp-on-type-ia-supernovae-8-answer
+#| echo: true
+data(supernova, package = "CASIdata")
+X_sn <- as.matrix(supernova[, 1:10])
+y_sn <- supernova$Magnitude
+sigma2_hat <- summary(lm(Magnitude ~ ., data = supernova))$sigma^2
+n_sn <- nrow(supernova)
+
+greedy_path <- function(X, y) {
+  rem <- seq_len(ncol(X))
+  sel <- integer(0)
+  for (step in seq_len(ncol(X))) {
+    rss <- map_dbl(rem, ~ sum(.lm.fit(cbind(1, X[, c(sel, .x), drop = FALSE]), y)$residuals^2))
+    best <- rem[which.min(rss)]
+    sel <- c(sel, best)
+    rem <- setdiff(rem, best)
+  }
+  colnames(X)[sel]
+}
+
+full_path <- greedy_path(X_sn, y_sn)
+fold_paths <- map(seq_len(n_sn), ~ greedy_path(X_sn[-.x, , drop = FALSE], y_sn[-.x]))
+
+map_dfr(1:10, function(k) {
+  fit_fixed <- lm(reformulate(full_path[1:k], "Magnitude"), data = supernova)
+  err_g <- mean(resid(fit_fixed)^2)
+  honest_cv <- mean(map_dbl(seq_len(n_sn), function(i) {
+    vars_i <- fold_paths[[i]][1:k]
+    b_i <- .lm.fit(cbind(1, X_sn[-i, vars_i, drop = FALSE]), y_sn[-i])$coefficients
+    (y_sn[i] - sum(c(1, X_sn[i, vars_i]) * b_i))^2
+  }))
+  tibble(
+    k = k,
+    added_band = full_path[k],
+    greedy_mse = round(err_g, 2),
+    cp_fixed = round(err_g + 2 * (k + 1) * sigma2_hat / n_sn, 2),
+    naive_loocv = round(mean((resid(fit_fixed) / (1 - hatvalues(fit_fixed)))^2), 2),
+    honest_loocv = round(honest_cv, 2)
+  )
+})
+```
+
+###
+
+Look at `k = 3` (`E7`, `E9`, `E10`): holding that full-data winner fixed yields `naive_loocv = 0.99` and `cp_fixed = 1.00`, yet repeating forward selection inside every training fold raises `honest_loocv` by `28%` to `1.27` (`1.25` at `k = 4`). Searching over candidate variables spends extra self-influence beyond nominal parameter count `k + 1`, so cross-validation is honest only when every data-driven selection step is repeated inside each fold.
+
+### Exercise 9
+
+Inspect why full-model `loocv_mse` (`1.66`) exceeds fixed-design `mallows_cp` (`1.28`) at `k = 10` by listing the `5` supernovae with the largest leave-one-out squared errors on `lm(Magnitude ~ ., data = supernova)`, displaying `sn_id`, `leverage_h`, `inflation_factor` (`1 / (1 - leverage_h)^2`), `sq_resid`, and `loocv_sq_err` rounded to `2` decimal places. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: leave-one-out-press-and-mallows-cp-on-type-ia-supernovae-9
+#| echo: false
+learnr2::question(
+  "Inspect why full-model loocv_mse (1.66) exceeds fixed-design mallows_cp (1.28) at k = 10 by listing the 5 supernovae with the largest leave-one-out squared errors on lm(Magnitude ~ ., data = supernova), displaying sn_id, leverage_h, inflation_factor (1 / (1 - leverage_h)^2), sq_resid, and loocv_sq_err rounded to 2 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: leave-one-out-press-and-mallows-cp-on-type-ia-supernovae-9-answer
+#| echo: true
+data(supernova, package = "CASIdata")
+fit_full <- lm(Magnitude ~ ., data = supernova)
+tibble(
+  sn_id = rownames(supernova),
+  leverage_h = hatvalues(fit_full),
+  inflation_factor = 1 / (1 - leverage_h)^2,
+  sq_resid = resid(fit_full)^2,
+  loocv_sq_err = sq_resid * inflation_factor
+) |>
+  slice_max(loocv_sq_err, n = 5) |>
+  mutate(across(where(is.numeric), ~ round(.x, 2)))
+```
+
+###
+
+Supernova `SN2` sits at an extreme spectral leverage of `leverage_h = 0.64` (more than double the `11 / 39 = 0.28` average), multiplying its modest `1.37` in-sample squared residual by `7.89` into a `10.80` leave-one-out error. Mallows' $C_p$ penalizes $h_{ii}$ linearly (`1 + 2 h_ii` in expectation), whereas random-design `PRESS` divides by $(1 - h_{ii})^2$, heavily penalizing high-leverage extrapolation in `10` dimensions.
+
+### Exercise 10
+
+Make a rough line-and-point plot across nested spectral subsets `k = 1..10` comparing `Apparent MSE`, `Mallows' Cp`, and `Leave-One-Out CV` on the vertical axis against `k` on the horizontal axis. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: leave-one-out-press-and-mallows-cp-on-type-ia-supernovae-10
+#| echo: false
+learnr2::question(
+  "Make a rough line-and-point plot across nested spectral subsets k = 1..10 comparing Apparent MSE, Mallows' Cp, and Leave-One-Out CV on the vertical axis against k on the horizontal axis. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: leave-one-out-press-and-mallows-cp-on-type-ia-supernovae-10-answer
+#| echo: true
+#| fig-alt: "Line-and-point chart of squared prediction error (0.7 to 3.3) across nested spectral model sizes k = 1 to 10 on 39 Type Ia supernovae for Apparent MSE, Mallows' Cp, and Leave-One-Out CV. Apparent MSE declines monotonically to 0.72 at k = 10, while both Mallows' Cp (1.16) and Leave-One-Out CV (1.34) bottom out at k = 7 before rising to 1.28 and 1.66."
+data(supernova, package = "CASIdata")
+sigma2_hat <- summary(lm(Magnitude ~ ., data = supernova))$sigma^2
+n_sn <- nrow(supernova)
+
+map_dfr(1:10, function(k) {
+  fit_k <- lm(reformulate(paste0("E", 1:k), "Magnitude"), data = supernova)
+  err_k <- mean(resid(fit_k)^2)
+  tibble(
+    k = k,
+    `Apparent MSE` = err_k,
+    `Mallows' Cp` = err_k + 2 * (k + 1) * sigma2_hat / n_sn,
+    `Leave-One-Out CV` = mean((resid(fit_k) / (1 - hatvalues(fit_k)))^2)
+  )
+}) |>
+  pivot_longer(-k, names_to = "criterion", values_to = "mse") |>
+  ggplot(aes(x = k, y = mse, color = criterion)) +
+  geom_line(linewidth = 0.8) +
+  geom_point(size = 2.2)
+```
+
+###
+
+Adding `E2` at `k = 2` cuts all three curves by more than half, and adding `E6` and `E7` at `k = 6..7` produces a second drop, after which `Apparent MSE` flattens near `0.72` while both penalized and cross-validated curves bend upward.
+
+### Exercise 11
+
+Polish that supernova prediction-error comparison into a finished graphic across `k = 1..10`. Mark the shared `k = 7` minimum (`Cp = 1.16`, `LOOCV = 1.34`) with a vertical dashed reference line, set integer breaks `1:10` on the x-axis, apply `theme_minimal()` with the legend on top, and include a clear title, a takeaway subtitle citing the `k = 7` optimum and the `1.66` vs `0.72` gap at `k = 10`, readable axis labels, and a source caption. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: leave-one-out-press-and-mallows-cp-on-type-ia-supernovae-11
+#| echo: false
+learnr2::question(
+  "Polish that supernova prediction-error comparison into a finished graphic across k = 1..10. Mark the shared k = 7 minimum (Cp = 1.16, LOOCV = 1.34) with a vertical dashed reference line, set integer breaks 1:10 on the x-axis, apply theme_minimal() with the legend on top, and include a clear title, a takeaway subtitle citing the k = 7 optimum and the 1.66 vs 0.72 gap at k = 10, readable axis labels, and a source caption. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: leave-one-out-press-and-mallows-cp-on-type-ia-supernovae-11-answer
+#| echo: true
+#| fig-alt: "Polished line-and-point chart comparing Apparent MSE (err), Mallows' Cp, and Leave-One-Out CV (PRESS) across nested spectral subsets k = 1 to 10 for 39 nearby Type Ia supernovae, with a vertical dashed line at k = 7. Apparent MSE drops steadily from 2.93 to 0.72, whereas Mallows' Cp and Leave-One-Out CV both reach their minimum at k = 7 (1.16 and 1.34) before climbing to 1.28 and 1.66 at k = 10."
+data(supernova, package = "CASIdata")
+sigma2_hat <- summary(lm(Magnitude ~ ., data = supernova))$sigma^2
+n_sn <- nrow(supernova)
+
+map_dfr(1:10, function(k) {
+  fit_k <- lm(reformulate(paste0("E", 1:k), "Magnitude"), data = supernova)
+  err_k <- mean(resid(fit_k)^2)
+  tibble(
+    k = k,
+    `Apparent MSE (err)` = err_k,
+    `Mallows' Cp` = err_k + 2 * (k + 1) * sigma2_hat / n_sn,
+    `Leave-One-Out CV (PRESS)` = mean((resid(fit_k) / (1 - hatvalues(fit_k)))^2)
+  )
+}) |>
+  pivot_longer(-k, names_to = "estimator", values_to = "mse") |>
+  mutate(
+    estimator = factor(
+      estimator,
+      levels = c("Leave-One-Out CV (PRESS)", "Mallows' Cp", "Apparent MSE (err)")
+    )
+  ) |>
+  ggplot(aes(x = k, y = mse, color = estimator)) +
+  geom_vline(xintercept = 7, linetype = "dashed", color = "gray45") +
+  geom_line(linewidth = 0.95) +
+  geom_point(size = 2.5) +
+  annotate(
+    "text",
+    x = 7.18,
+    y = 2.75,
+    label = "Minimum at k = 7\n(Cp = 1.16, LOOCV = 1.34)",
+    hjust = 0,
+    size = 3.2,
+    color = "gray25"
+  ) +
+  scale_x_continuous(breaks = 1:10) +
+  scale_color_manual(
+    values = c(
+      "Leave-One-Out CV (PRESS)" = "#c53030",
+      "Mallows' Cp" = "#2b6cb0",
+      "Apparent MSE (err)" = "#4a5568"
+    )
+  ) +
+  theme_minimal() +
+  theme(legend.position = "top") +
+  labs(
+    title = "Supernova Magnitude Prediction Error Across Nested Spectral Subsets",
+    subtitle = "Mallows' Cp (1.16) and LOOCV (1.34) both bottom out at k = 7 bands,\nwhile 10-band LOOCV (1.66) more than doubles optimistic apparent MSE (0.72)",
+    x = "Number of Nested Spectral Energy Predictors (E1 Through Ek)",
+    y = "Mean Squared Prediction Error (Log Magnitude Units)",
+    color = NULL,
+    caption = "Source: Nearby Type Ia supernova spectral calibration study (n = 39; CASIdata::supernova, Efron and Hastie, 2016)"
+  )
+```
+
+###
+
+Both `Mallows' Cp` and `Leave-One-Out CV (PRESS)` tell the same structural story—stop at `k = 7` spectral bands—while illustrating the bias-variance trade-off between smooth model-based penalties and assumption-free cross-validation.
+
+### Exercise 12
+
+Describe out loud what your finished supernova prediction-error graphic shows.
+
+```{r}
+#| label: leave-one-out-press-and-mallows-cp-on-type-ia-supernovae-12
+#| echo: false
+learnr2::question(
+  "Describe out loud what your finished supernova prediction-error graphic shows.",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+The line chart tracks squared prediction error across nested models using `1` to `10` spectral bands on `39` Type Ia supernovae. Apparent MSE drops continuously from `2.93` down to `0.72`, whereas both Mallows' `Cp` and leave-one-out `PRESS` hit their minimum at `7` bands (`1.16` and `1.34`) and then turn upward, with `10`-band leave-one-out error reaching `1.66`—more than twice the apparent training error.
+
+###
+
+Hat-matrix algebra is unique to linear least squares. For binary logistic classification or tree ensembles, grouped $K$-fold cross-validation and exponential-family deviance penalties take over—provided the validation folds truly represent future deployment conditions.
+
+### Exercise 13
+
+Commit `analysis.qmd` with the message below, and push.
+
+```default
+Compare apparent MSE, Mallows Cp, and LOOCV on supernovae
+```
+
+In the bash Terminal, run `git log --oneline -3`. CP/CR.
+
+```{r}
+#| label: leave-one-out-press-and-mallows-cp-on-type-ia-supernovae-13
+#| echo: false
+learnr2::question(
+  "Commit analysis.qmd with the message below, and push. Compare apparent MSE, Mallows Cp, and LOOCV on supernovae In the bash Terminal, run git log --oneline -3. CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+8c3f12a (HEAD -> main, origin/main) Compare apparent MSE, Mallows Cp, and LOOCV on supernovae
+5e91b04 Initial commit
+```
+
+###
+
+When observations number in the thousands and responses are `0-1` binary labels, leaving out `10%` or `20%` of cases at a time ($J = 10$ or $J = 5$ folds) cuts computation dramatically while testing discontinuous `0-1` classification thresholds.
+
+## Cross-validating spam classification and ephemeral predictors
+
+Hewlett-Packard Labs assembled `4,601` emails (`57` word, punctuation, and capital-run predictors plus an official `testid` vault split) to filter unsolicited spam (`spam == TRUE`) from legitimate ham (`spam == FALSE`). This section compares apparent error, `AIC` deviance covariance penalties, $K$-fold cross-validation, and vault test error across model sizes `p = 1..57`, and then audits what happens when workplace-specific *ephemeral predictors* fade over time.
+
+### Exercise 1
+
+Download `spam.csv` from `https://github.com/learnr2-tutorials/efron.inference/raw/refs/heads/main/inst/tutorials/glms-and-trees/data/spam.csv` into your `data/` directory.
+
+In the bash Terminal, run `ls data`. CP/CR.
+
+```{r}
+#| label: cross-validating-spam-classification-and-ephemeral-predictors-1
+#| echo: false
+learnr2::question(
+  "Download spam.csv from https://github.com/learnr2-tutorials/efron.inference/raw/refs/heads/main/inst/tutorials/glms-and-trees/data/spam.csv into your data/ directory. In the bash Terminal, run ls data. CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+cross-validation-and-cp $ ls data
+spam.csv
+```
+
+###
+
+Compiled by George Forman and colleagues at Hewlett-Packard Labs in 1999, `spam.csv` stores `48` keyword percentages, `6` character percentages (`ch;` through `ch#`), `3` capital-letter run-length metrics (`crl.ave`, `crl.long`, `crl.tot`), the binary `spam` outcome, and the held-out `testid` flag.
+
+### Exercise 2
+
+Start a new chunk in `analysis.qmd` that reads `data/spam.csv` without column-type messages and summarizes `n_emails`, `n_spam`, and `spam_rate` (rounded to `3` decimals) for each `partition` (`"Test (Held-Out)"` when `testid` is `TRUE`, `"Train"` otherwise). Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: cross-validating-spam-classification-and-ephemeral-predictors-2
+#| echo: false
+learnr2::question(
+  "Start a new chunk in analysis.qmd that reads data/spam.csv without column-type messages and summarizes n_emails, n_spam, and spam_rate (rounded to 3 decimals) for each partition (\"Test (Held-Out)\" when testid is TRUE, \"Train\" otherwise). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: cross-validating-spam-classification-and-ephemeral-predictors-2-answer
+#| echo: true
+read_csv("data/spam.csv", show_col_types = FALSE) |>
+  mutate(partition = if_else(testid, "Test (Held-Out)", "Train")) |>
+  summarize(
+    n_emails = n(),
+    n_spam = sum(spam),
+    spam_rate = round(mean(spam), 3),
+    .by = partition
+  )
+```
+
+###
+
+Locking `1,536` emails (`38.7%` spam) inside the `testid` vault while developing models on the `3,065` training emails (`39.7%` spam) provides an unbiased benchmark $\widehat{\text{Err}}_{\text{val}}$ against which cross-validation and `AIC` penalties can be judged directly.
+
+### Exercise 3
+
+First check the chapter's binary-indicator benchmark across all `4,601` emails by dichotomizing every predictor at `x > 0`, fitting logistic regression via `glm.fit(..., family = binomial())` with `suppressWarnings()`, and comparing apparent `0-1` misclassification error against `10`-fold cross-validation (`set.seed(1)`), printing `n_emails`, `apparent_wrong`, `apparent_err`, `cv10_wrong`, `cv10_err`, and `rel_increase_pct`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: cross-validating-spam-classification-and-ephemeral-predictors-3
+#| echo: false
+learnr2::question(
+  "First check the chapter's binary-indicator benchmark across all 4,601 emails by dichotomizing every predictor at x > 0, fitting logistic regression via glm.fit(..., family = binomial()) with suppressWarnings(), and comparing apparent 0-1 misclassification error against 10-fold cross-validation (set.seed(1)), printing n_emails, apparent_wrong, apparent_err, cv10_wrong, cv10_err, and rel_increase_pct. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: cross-validating-spam-classification-and-ephemeral-predictors-3-answer
+#| echo: true
+spam <- read_csv("data/spam.csv", show_col_types = FALSE)
+pred_cols <- setdiff(names(spam), c("spam", "testid"))
+X_bin <- (as.matrix(spam[, pred_cols]) > 0) * 1
+y_all <- as.integer(spam$spam)
+
+b_all <- replace_na(
+  suppressWarnings(glm.fit(cbind(1, X_bin), y_all, family = binomial()))$coefficients,
+  0
+)
+app_pred <- as.integer((cbind(1, X_bin) %*% b_all) >= 0)
+
+set.seed(1)
+fold10 <- sample(rep(1:10, length.out = nrow(spam)))
+cv10_pred <- integer(nrow(spam))
+for (f in 1:10) {
+  in_tr <- fold10 != f
+  b_f <- replace_na(
+    suppressWarnings(glm.fit(cbind(1, X_bin[in_tr, ]), y_all[in_tr], family = binomial()))$coefficients,
+    0
+  )
+  cv10_pred[!in_tr] <- as.integer((cbind(1, X_bin[!in_tr, ]) %*% b_f) >= 0)
+}
+
+tibble(
+  n_emails = nrow(spam),
+  apparent_wrong = sum(app_pred != y_all),
+  apparent_err = round(mean(app_pred != y_all), 4),
+  cv10_wrong = sum(cv10_pred != y_all),
+  cv10_err = round(mean(cv10_pred != y_all), 4),
+  rel_increase_pct = round(100 * (mean(cv10_pred != y_all) / mean(app_pred != y_all) - 1), 1)
+)
+```
+
+###
+
+Because capital-run lengths are always positive (`crl.ave > 0`, `crl.long > 0`, `crl.tot > 0`), `replace_na(..., 0)` cleanly drops those three collinear constant indicators. Apparent error counts `296` mistakes (`0.0643`), while `10`-fold cross-validation counts `321` mistakes (`0.0698`)—an `8.4%` relative increase matching Efron and Hastie's `0.064` versus `0.069` benchmark.
+
+### Exercise 4
+
+In exponential-family generalized linear models, replacing squared error with binomial deviance $D(y, \hat{\pi}) = -2\{y\log\hat{\pi} + (1 - y)\log(1 - \hat{\pi})\}$ yields the covariance penalty $2(p + 1) / n_{\text{train}}$ per observation—making `AIC`-penalized deviance Mallows' $C_p$ cousin for logistic regression.
+
+Using `log1p()`-transformed continuous predictors to preserve word-count intensity while taming skew, rank the `57` predictors on the `3,065` training emails (`!testid`) by `abs(cor(x, y))` and display `p`, `apparent_dev`, `aic_penalty`, `aic_penalized_dev`, and held-out `test_dev` (on the `1,536` `testid` emails, clipping probabilities to `[1e-15, 1 - 1e-15]`) across `p = c(1, 2, 5, 10, 20, 40, 57)` rounded to `3` decimal places. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: cross-validating-spam-classification-and-ephemeral-predictors-4
+#| echo: false
+learnr2::question(
+  "Using log1p()-transformed continuous predictors, rank the 57 predictors on the 3,065 training emails (!testid) by abs(cor(x, y)) and display p, apparent_dev, aic_penalty, aic_penalized_dev, and held-out test_dev (on the 1,536 testid emails, clipping probabilities to [1e-15, 1 - 1e-15]) across p = c(1, 2, 5, 10, 20, 40, 57) rounded to 3 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: cross-validating-spam-classification-and-ephemeral-predictors-4-answer
+#| echo: true
+spam <- read_csv("data/spam.csv", show_col_types = FALSE)
+pred_cols <- setdiff(names(spam), c("spam", "testid"))
+X_log <- log1p(as.matrix(spam[, pred_cols]))
+y_all <- as.integer(spam$spam)
+X_tr <- X_log[!spam$testid, ]
+y_tr <- y_all[!spam$testid]
+X_te <- X_log[spam$testid, ]
+y_te <- y_all[spam$testid]
+
+ord_tr <- order(abs(as.vector(cor(X_tr, y_tr))), decreasing = TRUE)
+
+map_dfr(c(1, 2, 5, 10, 20, 40, 57), function(p) {
+  cols <- ord_tr[1:p]
+  fit <- suppressWarnings(glm.fit(cbind(1, X_tr[, cols, drop = FALSE]), y_tr, family = binomial()))
+  b <- replace_na(fit$coefficients, 0)
+  app_dev <- fit$deviance / length(y_tr)
+  pen <- 2 * (p + 1) / length(y_tr)
+  p_te <- pmin(pmax(plogis(as.vector(cbind(1, X_te[, cols, drop = FALSE]) %*% b)), 1e-15), 1 - 1e-15)
+  test_dev <- -2 * mean(y_te * log(p_te) + (1 - y_te) * log(1 - p_te))
+  tibble(
+    p = p,
+    apparent_dev = round(app_dev, 3),
+    aic_penalty = round(pen, 3),
+    aic_penalized_dev = round(app_dev + pen, 3),
+    test_dev = round(test_dev, 3)
+  )
+})
+```
+
+###
+
+At `p = 57`, `aic_penalty` adds `2 * 58 / 3065 = 0.038` to `apparent_dev` (`0.304` up to `0.342`), closing nearly `60%` of the optimism gap toward `test_dev = 0.369` without any resampling. The remaining gap comes from rare quasi-separated workplace tokens (`george`, `cs`, `telnet`) whose extreme log-odds slopes violate quadratic asymptotic approximations on held-out spam messages.
+
+### Exercise 5
+
+Now evaluate `0-1` misclassification rates across `p = c(1, 2, 5, 10, 20, 40, 57)` on `log1p()` predictors by computing `apparent_err` on the `3,065` training emails, `cv5_err` from `5`-fold cross-validation (`set.seed(1)`, re-ranking predictors by `abs(cor)` *inside* each training fold), and `test_err` on the `1,536` held-out `testid` emails, rounded to `3` decimal places. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: cross-validating-spam-classification-and-ephemeral-predictors-5
+#| echo: false
+learnr2::question(
+  "Now evaluate 0-1 misclassification rates across p = c(1, 2, 5, 10, 20, 40, 57) on log1p() predictors by computing apparent_err on the 3,065 training emails, cv5_err from 5-fold cross-validation (set.seed(1), re-ranking predictors by abs(cor) inside each training fold), and test_err on the 1,536 held-out testid emails, rounded to 3 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: cross-validating-spam-classification-and-ephemeral-predictors-5-answer
+#| echo: true
+spam <- read_csv("data/spam.csv", show_col_types = FALSE)
+pred_cols <- setdiff(names(spam), c("spam", "testid"))
+X_log <- log1p(as.matrix(spam[, pred_cols]))
+y_all <- as.integer(spam$spam)
+X_tr <- X_log[!spam$testid, ]
+y_tr <- y_all[!spam$testid]
+X_te <- X_log[spam$testid, ]
+y_te <- y_all[spam$testid]
+
+rank_cor <- function(X, y) order(abs(as.vector(cor(X, y))), decreasing = TRUE)
+ord_tr <- rank_cor(X_tr, y_tr)
+set.seed(1)
+fold5 <- sample(rep(1:5, length.out = length(y_tr)))
+fold_orders <- map(1:5, ~ rank_cor(X_tr[fold5 != .x, , drop = FALSE], y_tr[fold5 != .x]))
+
+map_dfr(c(1, 2, 5, 10, 20, 40, 57), function(p) {
+  cols <- ord_tr[1:p]
+  fit <- suppressWarnings(glm.fit(cbind(1, X_tr[, cols, drop = FALSE]), y_tr, family = binomial()))
+  b <- replace_na(fit$coefficients, 0)
+  cv_pred <- integer(length(y_tr))
+  for (f in 1:5) {
+    in_tr <- fold5 != f
+    cols_f <- fold_orders[[f]][1:p]
+    b_f <- replace_na(
+      suppressWarnings(glm.fit(cbind(1, X_tr[in_tr, cols_f, drop = FALSE]), y_tr[in_tr], family = binomial()))$coefficients,
+      0
+    )
+    cv_pred[!in_tr] <- as.integer((cbind(1, X_tr[!in_tr, cols_f, drop = FALSE]) %*% b_f) >= 0)
+  }
+  tibble(
+    p = p,
+    apparent_err = round(mean((fit$fitted.values >= 0.5) != y_tr), 3),
+    cv5_err = round(mean(cv_pred != y_tr), 3),
+    test_err = round(mean(((cbind(1, X_te[, cols, drop = FALSE]) %*% b) >= 0) != y_te), 3)
+  )
+})
+```
+
+###
+
+Like **[glmnet](https://glmnet.stanford.edu/)** along a lasso sequence, `apparent_err` drops smoothly from `0.267` (`p = 1`) to `0.054` (`p = 57`). Honest `5`-fold cross-validation (`0.062` at `p = 40`, `0.064` at `p = 57`) closely tracks the vault `test_err` (`0.064` at `p = 40`, `0.062` at `p = 57`), sitting roughly `1` percentage point (`15%` to `19%` relatively) above `apparent_err` across large models.
+
+### Exercise 6
+
+Even a locked validation vault can mislead when training and test sets are randomly sampled from the same short time window. In `spam.csv`, `12` predictors—`hp`, `hpl`, `george`, `650`, `lab`, `labs`, `telnet`, `857`, `415`, `85`, `cs`, and `1999`—are *ephemeral* markers tied to George Forman's 1999 Hewlett-Packard office rather than timeless features of spam.
+
+Summarize `n_emails`, `n_spam`, and `spam_rate` (rounded to `3` decimals) comparing emails in `data/spam.csv` where any of those `12` tokens is positive against external emails where all `12` equal zero. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: cross-validating-spam-classification-and-ephemeral-predictors-6
+#| echo: false
+learnr2::question(
+  "Summarize n_emails, n_spam, and spam_rate (rounded to 3 decimals) comparing emails in data/spam.csv where any of those 12 workplace/year tokens (hp, hpl, george, 650, lab, labs, telnet, 857, 415, 85, cs, 1999) is positive against external emails where all 12 equal zero. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: cross-validating-spam-classification-and-ephemeral-predictors-6-answer
+#| echo: true
+ephem_tokens <- c("hp", "hpl", "george", "650", "lab", "labs", "telnet", "857", "415", "85", "cs", "1999")
+
+read_csv("data/spam.csv", show_col_types = FALSE) |>
+  mutate(
+    regime = if_else(
+      if_any(all_of(ephem_tokens), ~ .x > 0),
+      "HP / 1999 Workplace Markers Present",
+      "External Mail (No HP / 1999 Markers)"
+    )
+  ) |>
+  summarize(
+    n_emails = n(),
+    n_spam = sum(spam),
+    spam_rate = round(mean(spam), 3),
+    .by = regime
+  )
+```
+
+###
+
+Among the `2,059` emails carrying at least one HP or `1999` marker, only `12.0%` (`247` emails) are spam, whereas among the `2,542` external emails lacking those markers, `61.6%` (`1,566` emails) are spam. Any classifier trained on a random split leans heavily on those `12` negative ham shortcuts, raising the intercept for every email that arrives without them.
+
+### Exercise 7
+
+Test how severely random `5`-fold cross-validation (`set.seed(1)`) underestimates error under covariate drift by comparing four `log1p()` logistic evaluations:
+
+1. `57 Predictors: Stationary Split (testid)` (`3,065` train vs `1,536` `testid` test),
+2. `57 Predictors: Workplace -> External Shift` (train and cross-validate on the `2,059` HP/1999-marked emails, deploy on the `2,542` external emails),
+3. `57 Predictors: HP/1999 Tokens Fade to Zero` (train on `!testid`, deploy on `testid` after setting those `12` workplace/year tokens to `0`), and
+4. `45 Durable Predictors: HP/1999 Tokens Fade` (drop those `12` tokens before training on `!testid`, deploy on the same faded `testid` set).
+
+Display `scenario`, `n_train`, `n_deploy`, `apparent_err`, `cv5_err`, and `deployed_err` rounded to `3` decimal places. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: cross-validating-spam-classification-and-ephemeral-predictors-7
+#| echo: false
+learnr2::question(
+  "Compare those four log1p() logistic evaluations—Stationary Split (testid), Workplace -> External Shift, 57 Predictors when HP/1999 Tokens Fade to Zero, and 45 Durable Predictors when HP/1999 Tokens Fade—displaying scenario, n_train, n_deploy, apparent_err, cv5_err, and deployed_err rounded to 3 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: cross-validating-spam-classification-and-ephemeral-predictors-7-answer
+#| echo: true
+spam <- read_csv("data/spam.csv", show_col_types = FALSE)
+pred_cols <- setdiff(names(spam), c("spam", "testid"))
+ephem_tokens <- c("hp", "hpl", "george", "650", "lab", "labs", "telnet", "857", "415", "85", "cs", "1999")
+durable_cols <- setdiff(pred_cols, ephem_tokens)
+has_ephem <- rowSums(spam[, ephem_tokens] > 0) > 0
+
+X_log <- log1p(as.matrix(spam[, pred_cols]))
+y_all <- as.integer(spam$spam)
+X_tr <- X_log[!spam$testid, ]
+y_tr <- y_all[!spam$testid]
+X_te <- X_log[spam$testid, ]
+y_te <- y_all[spam$testid]
+X_te_faded <- X_te
+X_te_faded[, ephem_tokens] <- 0
+
+eval_regime <- function(X_train, y_train, X_deploy, y_deploy, label) {
+  b <- replace_na(
+    suppressWarnings(glm.fit(cbind(1, X_train), y_train, family = binomial()))$coefficients,
+    0
+  )
+  set.seed(1)
+  ff <- sample(rep(1:5, length.out = length(y_train)))
+  cv_pred <- integer(length(y_train))
+  for (f in 1:5) {
+    in_tr <- ff != f
+    b_f <- replace_na(
+      suppressWarnings(glm.fit(cbind(1, X_train[in_tr, , drop = FALSE]), y_train[in_tr], family = binomial()))$coefficients,
+      0
+    )
+    cv_pred[!in_tr] <- as.integer((cbind(1, X_train[!in_tr, , drop = FALSE]) %*% b_f) >= 0)
+  }
+  tibble(
+    scenario = label,
+    n_train = length(y_train),
+    n_deploy = length(y_deploy),
+    apparent_err = round(mean(((cbind(1, X_train) %*% b) >= 0) != y_train), 3),
+    cv5_err = round(mean(cv_pred != y_train), 3),
+    deployed_err = round(mean(((cbind(1, X_deploy) %*% b) >= 0) != y_deploy), 3)
+  )
+}
+
+bind_rows(
+  eval_regime(X_tr, y_tr, X_te, y_te, "57 Predictors: Stationary Split (testid)"),
+  eval_regime(X_log[has_ephem, ], y_all[has_ephem], X_log[!has_ephem, ], y_all[!has_ephem], "57 Predictors: Workplace -> External Shift"),
+  eval_regime(X_tr, y_tr, X_te_faded, y_te, "57 Predictors: HP/1999 Tokens Fade to Zero"),
+  eval_regime(X_tr[, durable_cols], y_tr, X_te_faded[, durable_cols], y_te, "45 Durable Predictors: HP/1999 Tokens Fade")
+)
+```
+
+###
+
+Under the stationary `testid` split, `cv5_err` (`0.064`) nails `deployed_err` (`0.062`). Under the workplace-to-external shift, random `5`-fold CV inside the workplace regime promises `0.044` error, yet actual `deployed_err` nearly triples to `0.126`. Likewise, when the `12` HP/1999 tokens fade to zero in future mail, the `57`-predictor filter's error nearly doubles from `0.062` to `0.116`, whereas the `45`-predictor durable filter—which looked worse under stationary CV (`0.078` vs `0.064`)—holds steady at `0.076`.
+
+### Exercise 8
+
+Record a spoken explanation describing what that `4`-scenario regime-shift table reveals about random `5`-fold cross-validation, ephemeral predictors, and why the `45`-predictor durable filter outperforms the `57`-predictor filter after workplace tokens fade.
+
+```{r}
+#| label: cross-validating-spam-classification-and-ephemeral-predictors-8
+#| echo: false
+learnr2::question(
+  "Record a spoken explanation describing what that 4-scenario regime-shift table reveals about random 5-fold cross-validation, ephemeral predictors, and why the 45-predictor durable filter outperforms the 57-predictor filter after workplace tokens fade.",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+Random `5`-fold cross-validation accurately predicts the `6.2%` test error when training and test emails come from the same stationary inbox (`6.4%` CV), because random folds share the same transient correlations. When trained on workplace emails and deployed on external mail, `5`-fold CV promises `4.4%` error while actual error jumps to `12.6%`. Removing the `12` ephemeral HP and `1999` tokens raises stationary CV error slightly to `7.8%`, yet cuts post-fadeout deployment error from `11.6%` down to `7.6%`.
+
+###
+
+Google Flu Trends suffered this exact failure mode at global scale: search-query predictors calibrated on `2003–2008` seasonal correlations drifted over the next four years and badly overestimated a `2012–2013` flu peak, showing that validation sets must be separated in time or context rather than drawn by random i.i.d. sampling.
+
+### Exercise 9
+
+Make a rough line-and-point plot across model sizes `p = c(1, 2, 5, 10, 20, 40, 57)` comparing `Apparent Training Error`, `5-Fold CV Error`, and `Held-Out Test Error` on `log1p()`-transformed `data/spam.csv`. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: cross-validating-spam-classification-and-ephemeral-predictors-9
+#| echo: false
+learnr2::question(
+  "Make a rough line-and-point plot across model sizes p = c(1, 2, 5, 10, 20, 40, 57) comparing Apparent Training Error, 5-Fold CV Error, and Held-Out Test Error on log1p()-transformed data/spam.csv. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: cross-validating-spam-classification-and-ephemeral-predictors-9-answer
+#| echo: true
+#| fig-alt: "Line-and-point chart of spam misclassification error (0.05 to 0.27) across logistic regression model sizes p = 1, 2, 5, 10, 20, 40, and 57 on 4,601 emails. Apparent Training Error falls steadily from 0.267 to 0.054, while 5-Fold CV Error (0.062 at p = 40, 0.064 at p = 57) and Held-Out Test Error (0.064 at p = 40, 0.062 at p = 57) level off together roughly one percentage point higher."
+spam <- read_csv("data/spam.csv", show_col_types = FALSE)
+pred_cols <- setdiff(names(spam), c("spam", "testid"))
+X_log <- log1p(as.matrix(spam[, pred_cols]))
+y_all <- as.integer(spam$spam)
+X_tr <- X_log[!spam$testid, ]
+y_tr <- y_all[!spam$testid]
+X_te <- X_log[spam$testid, ]
+y_te <- y_all[spam$testid]
+
+rank_cor <- function(X, y) order(abs(as.vector(cor(X, y))), decreasing = TRUE)
+ord_tr <- rank_cor(X_tr, y_tr)
+set.seed(1)
+fold5 <- sample(rep(1:5, length.out = length(y_tr)))
+fold_orders <- map(1:5, ~ rank_cor(X_tr[fold5 != .x, , drop = FALSE], y_tr[fold5 != .x]))
+
+map_dfr(c(1, 2, 5, 10, 20, 40, 57), function(p) {
+  cols <- ord_tr[1:p]
+  fit <- suppressWarnings(glm.fit(cbind(1, X_tr[, cols, drop = FALSE]), y_tr, family = binomial()))
+  b <- replace_na(fit$coefficients, 0)
+  cv_pred <- integer(length(y_tr))
+  for (f in 1:5) {
+    in_tr <- fold5 != f
+    cols_f <- fold_orders[[f]][1:p]
+    b_f <- replace_na(
+      suppressWarnings(glm.fit(cbind(1, X_tr[in_tr, cols_f, drop = FALSE]), y_tr[in_tr], family = binomial()))$coefficients,
+      0
+    )
+    cv_pred[!in_tr] <- as.integer((cbind(1, X_tr[!in_tr, cols_f, drop = FALSE]) %*% b_f) >= 0)
+  }
+  tibble(
+    p = p,
+    `Apparent Training Error` = mean((fit$fitted.values >= 0.5) != y_tr),
+    `5-Fold CV Error` = mean(cv_pred != y_tr),
+    `Held-Out Test Error` = mean(((cbind(1, X_te[, cols, drop = FALSE]) %*% b) >= 0) != y_te)
+  )
+}) |>
+  pivot_longer(-p, names_to = "series", values_to = "err") |>
+  ggplot(aes(x = p, y = err, color = series)) +
+  geom_line(linewidth = 0.8) +
+  geom_point(size = 2.2)
+```
+
+###
+
+Most of the predictive gain arrives in the first `20` ranked predictors (`26.7%` down to `6.9%` test error), after which adding `37` more predictors trims held-out error by only `0.7` percentage points (`6.9%` to `6.2%`).
+
+### Exercise 10
+
+Polish that spam misclassification plot into a finished graphic across `p = 1..57`. Add a fourth curve (`"Shifted Test Error (HP/1999 Faded)"`) showing how each `p`-predictor model performs on `testid` once the `12` workplace/year tokens fade to zero, format the vertical axis with `label_percent()`, apply `theme_minimal()` with the legend on top, and include a clear title, a takeaway subtitle citing `6.4%` CV and `6.2%` stationary test error versus `11.6%` after ephemeral fadeout at `p = 57`, readable axis labels, and a source caption. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: cross-validating-spam-classification-and-ephemeral-predictors-10
+#| echo: false
+learnr2::question(
+  "Polish that spam misclassification plot into a finished graphic across p = 1..57. Add a fourth curve (\"Shifted Test Error (HP/1999 Faded)\") showing how each p-predictor model performs on testid once the 12 workplace/year tokens fade to zero, format the vertical axis with label_percent(), apply theme_minimal() with the legend on top, and include a clear title, a takeaway subtitle citing 6.4% CV and 6.2% stationary test error versus 11.6% after ephemeral fadeout at p = 57, readable axis labels, and a source caption. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: cross-validating-spam-classification-and-ephemeral-predictors-10-answer
+#| echo: true
+#| fig-alt: "Polished line-and-point chart of email misclassification rates (formatted as percentages from 5% to 27%) across logistic regression model sizes p = 1, 2, 5, 10, 20, 40, and 57 on 4,601 Hewlett-Packard Labs emails. Apparent Training Error declines to 5.4% at p = 57, while 5-Fold CV Error (6.4%) and Stationary Held-Out Test Error (6.2%) track together closely. By contrast, Shifted Test Error when the 12 HP/1999 tokens fade matches stationary error down to 10.3% at p = 10 before climbing to 12.2% at p = 40 and 11.6% at p = 57 as ephemeral workplace predictors enter."
+spam <- read_csv("data/spam.csv", show_col_types = FALSE)
+pred_cols <- setdiff(names(spam), c("spam", "testid"))
+ephem_tokens <- c("hp", "hpl", "george", "650", "lab", "labs", "telnet", "857", "415", "85", "cs", "1999")
+X_log <- log1p(as.matrix(spam[, pred_cols]))
+y_all <- as.integer(spam$spam)
+X_tr <- X_log[!spam$testid, ]
+y_tr <- y_all[!spam$testid]
+X_te <- X_log[spam$testid, ]
+y_te <- y_all[spam$testid]
+X_te_faded <- X_te
+X_te_faded[, ephem_tokens] <- 0
+
+rank_cor <- function(X, y) order(abs(as.vector(cor(X, y))), decreasing = TRUE)
+ord_tr <- rank_cor(X_tr, y_tr)
+set.seed(1)
+fold5 <- sample(rep(1:5, length.out = length(y_tr)))
+fold_orders <- map(1:5, ~ rank_cor(X_tr[fold5 != .x, , drop = FALSE], y_tr[fold5 != .x]))
+
+map_dfr(c(1, 2, 5, 10, 20, 40, 57), function(p) {
+  cols <- ord_tr[1:p]
+  fit <- suppressWarnings(glm.fit(cbind(1, X_tr[, cols, drop = FALSE]), y_tr, family = binomial()))
+  b <- replace_na(fit$coefficients, 0)
+  cv_pred <- integer(length(y_tr))
+  for (f in 1:5) {
+    in_tr <- fold5 != f
+    cols_f <- fold_orders[[f]][1:p]
+    b_f <- replace_na(
+      suppressWarnings(glm.fit(cbind(1, X_tr[in_tr, cols_f, drop = FALSE]), y_tr[in_tr], family = binomial()))$coefficients,
+      0
+    )
+    cv_pred[!in_tr] <- as.integer((cbind(1, X_tr[!in_tr, cols_f, drop = FALSE]) %*% b_f) >= 0)
+  }
+  tibble(
+    p = p,
+    `Apparent Training` = mean((fit$fitted.values >= 0.5) != y_tr),
+    `5-Fold CV` = mean(cv_pred != y_tr),
+    `Stationary Test (testid)` = mean(((cbind(1, X_te[, cols, drop = FALSE]) %*% b) >= 0) != y_te),
+    `Shifted Test (HP/1999 Faded)` = mean(((cbind(1, X_te_faded[, cols, drop = FALSE]) %*% b) >= 0) != y_te)
+  )
+}) |>
+  pivot_longer(-p, names_to = "evaluation", values_to = "err") |>
+  mutate(
+    evaluation = factor(
+      evaluation,
+      levels = c(
+        "Shifted Test (HP/1999 Faded)",
+        "5-Fold CV",
+        "Stationary Test (testid)",
+        "Apparent Training"
+      )
+    )
+  ) |>
+  ggplot(aes(x = p, y = err, color = evaluation)) +
+  geom_line(linewidth = 0.95) +
+  geom_point(size = 2.4) +
+  scale_x_continuous(breaks = c(1, 5, 10, 20, 40, 57)) +
+  scale_y_continuous(labels = label_percent(accuracy = 1)) +
+  scale_color_manual(
+    values = c(
+      "Shifted Test (HP/1999 Faded)" = "#b7791f",
+      "5-Fold CV" = "#c53030",
+      "Stationary Test (testid)" = "#2b6cb0",
+      "Apparent Training" = "#4a5568"
+    )
+  ) +
+  theme_minimal() +
+  theme(legend.position = "top") +
+  labs(
+    title = "Spam Logistic Misclassification Rates Across Model Sizes and Regimes",
+    subtitle = "5-fold CV (6.4%) tracks stationary test error (6.2%) over apparent fit (5.4%) at p = 57,\nbut error rebounds to 11.6% when ephemeral HP/1999 workplace tokens fade",
+    x = "Number of Ranked Predictors Included in Logistic Model (p)",
+    y = "Email Misclassification Rate",
+    color = NULL,
+    caption = "Source: Hopkins et al. (1999) Hewlett-Packard Labs spam corpus (3,065 train, 1,536 held-out test; Efron and Hastie, 2016)"
+  )
+```
+
+###
+
+Look at the golden `Shifted Test (HP/1999 Faded)` curve: from `p = 1` through `p = 10`—where universal spam signals (`crl.long`, `your`, `ch!`, `crl.ave`, `ch$`, `crl.tot`, `free`, `remove`, `000`, `you`) make up all `10` predictors—stationary and faded test errors coincide identically down to `10.3%`. Once workplace markers `hp`, `hpl`, `george`, and `1999` enter between `p = 12` and `p = 57`, stationary error keeps falling to `6.2%` while shifted error rebounds to `12.2%` at `p = 40` and `11.6%` at `p = 57`.
+
+### Exercise 11
+
+Describe out loud what your finished spam classification error graphic shows across `p = 1` to `57`.
+
+```{r}
+#| label: cross-validating-spam-classification-and-ephemeral-predictors-11
+#| echo: false
+learnr2::question(
+  "Describe out loud what your finished spam classification error graphic shows across p = 1 to 57.",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+The chart plots email misclassification percentage across logistic models from `1` to `57` predictors on `3,065` training and `1,536` held-out test emails. Apparent training error drops to `5.4%` at `57` predictors, while `5`-fold cross-validation (`6.4%`) closely tracks stationary test error (`6.2%`). Once the `12` ephemeral HP and `1999` tokens fade to zero, however, adding predictors past `p = 20` backfires and drives shifted test error up to `11.6%` at `p = 57`.
+
+###
+
+Cross-validation and covariance penalties solve the optimism of in-sample fitting under stationary sampling, while domain separation across time and context guards against the deeper hazard of transient correlations.
+
+## Summary
+
+This tutorial covered "Chapter 12: Cross-Validation and Cp Estimates of Prediction Error" from [*Computer Age Statistical Inference: Algorithms, Evidence, and Data Science*](https://hastie.su.domains/CASI/) by Bradley Efron and Trevor Hastie. You have learned how to correct optimistic apparent training error using nonparametric cross-validation and model-based covariance penalties (`Cp` and `AIC`) across `39` Type Ia supernovae and `4,601` emails, and why random cross-validation breaks down when ephemeral predictors drift across regimes.
+
+For the foundational papers behind these two error-estimation frameworks, read Colin L. Mallows's [*Some Comments on $C_p$*](https://doi.org/10.1080/00401706.1973.10489103) in *Technometrics* and Bradley Efron's [*The Estimation of Prediction Error: Covariance Penalties and Cross-Validation*](https://doi.org/10.1198/016214504000000692) in the *Journal of the American Statistical Association*.
+
+### Exercise 1
+
+Render one last time. Commit and push.
+
+Open your repo on GitHub, click `analysis.qmd`, and paste the URL of that page below.
+
+```{r}
+#| label: summary-1
+#| echo: false
+learnr2::question(
+  "Render one last time. Commit and push. Open your repo on GitHub, click analysis.qmd, and paste the URL of that page below.",
+  type = "reflection_editable",
+  show_text = FALSE
+)
+```
+
+###
+
+Your answer should look like `https://github.com/your-github-username/cross-validation-and-cp/blob/main/analysis.qmd`.
+
+###
+
+Across both linear regression and logistic classification, honest prediction assessment requires penalizing or holding out every degree of self-influence—including variable screening—and validating across genuine shifts in time or environment.
+
+### Exercise 2
+
+Publish your analysis to GitHub Pages. In a bash Terminal, run:
+
+```bash
+quarto publish gh-pages analysis.qmd
+```
+
+Paste the URL of your published page.
+
+```{r}
+#| label: summary-2
+#| echo: false
+learnr2::question(
+  "Publish your analysis to GitHub Pages. In a bash Terminal, run: quarto publish gh-pages analysis.qmd Paste the URL of your published page.",
+  type = "reflection_editable",
+  show_text = FALSE
+)
+```
+
+###
+
+Your answer should look like `https://your-github-username.github.io/cross-validation-and-cp/`.
+
+###
+
+Chapters 16 through 19 build modern machine-learning predictors—lasso paths, random forests, gradient boosting, neural networks, and support-vector machines—all of which rely on cross-validation and out-of-bag error estimates to tune regularization without overfitting.
+
+## Your Answers
+
+```{r}
+#| label: your-answers-1
+#| echo: false
+learnr2::question(
+  "How many minutes, approximately, did it take you to complete this
+  tutorial? For example, an hour and a half would be 90 minutes.",
+  type = "reflection_editable",
+  validate = "integer"
+)
+```
+
+```{r}
+#| label: your-answers-2
+#| echo: false
+learnr2::download_answers_button(filename_prefix = "cross-validation-and-cp")
+```

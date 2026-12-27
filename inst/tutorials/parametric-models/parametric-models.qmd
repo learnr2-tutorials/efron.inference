@@ -1,0 +1,1245 @@
+---
+title: "Parametric Models and Exponential Families"
+subtitle: "Connecting multivariate normal conditioning and Fisher information bounds on five-exam student scores to Poisson polynomial density estimation on nephrology filtration rates."
+format: live-html
+engine: knitr
+toc: true
+toc-depth: 2
+learnr2:
+  ordering: 5
+---
+
+{{< include _extensions/r-wasm/live/_knitr.qmd >}}
+
+```{r}
+#| label: setup
+#| include: false
+knitr::opts_chunk$set(out.width = "90%")
+library(tidyverse)
+library(CASIdata)
+library(broom)
+library(scales)
+dir.create("data", showWarnings = FALSE)
+file.copy(
+  system.file("tutorials", "frequentist-inference", "data", "gfr.csv", package = "efron.inference"),
+  "data/gfr.csv"
+)
+```
+
+## Student Information
+
+```{r}
+#| label: student-information-1
+#| echo: false
+learnr2::student_info()
+```
+
+## Introduction
+
+This tutorial covers Chapter 5: Parametric Models and Exponential Families from [*Computer Age Statistical Inference: Algorithms, Evidence, and Data Science*](https://hastie.su.domains/CASI/) by Bradley Efron and Trevor Hastie. You will learn how multivariate normal conditioning and precision matrices govern linear regression and nuisance-parameter uncertainty across five student mathematics exams, and how canonical exponential families fit flexible polynomial densities to nephrology filtration rates through Poisson regression.
+
+Open this tutorial in Chrome or Edge so voice recording works.
+
+### Exercise 1
+
+You should be doing this tutorial in a repo named `parametric-models`. If you are not, create one and then connect to it.
+
+Create a new file, `analysis.qmd`, with the title `"Parametric Models and Exponential Families"` and your name as the author. In a bash Terminal, render it:
+
+```bash
+quarto render analysis.qmd
+```
+
+Open `analysis.html` with Live Server (right-click it in the Explorer → **Open with Live Server**) and keep the tab open. It refreshes on every render. Going forward, we will just tell you to "Render" when we want you to take these steps.
+
+Create a `.gitignore` with `analysis_files` followed by a blank line. Commit and push. Use AI however you like.
+
+If `show_file()` fails, it is probably because you have not yet loaded `library(learnr2)` in the R Terminal.
+
+In the R Terminal, run `show_file(".gitignore")`. CP/CR.
+
+```{r}
+#| label: introduction-1
+#| echo: false
+learnr2::question(
+  "You should be doing this tutorial in a repo named parametric-models. If you are not, create one and then connect to it. Create a new file, analysis.qmd, with the title \"Parametric Models and Exponential Families\" and your name as the author. In a bash Terminal, render it: quarto render analysis.qmd Open analysis.html with Live Server (right-click it in the Explorer -> Open with Live Server) and keep the tab open. It refreshes on every render. Going forward, we will just tell you to \"Render\" when we want you to take these steps. Create a .gitignore with analysis_files followed by a blank line. Commit and push. Use AI however you like. If show_file() fails, it is probably because you have not yet loaded library(learnr2) in the R Terminal. In the R Terminal, run show_file(\".gitignore\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+analysis_files
+```
+
+###
+
+Classical frequentist, Bayesian, and Fisherian methodology favored compact parametric models—probability densities governed by only a few scalar parameters—because closed-form formulas were essential before electronic computers. Even today, those classic parametric distributions remain indispensable building blocks inside generalized linear models and hierarchical analyses.
+
+### Exercise 2
+
+Add a chunk to `analysis.qmd` that loads **[tidyverse](https://www.tidyverse.org/)**, **[CASIdata](https://friendly.github.io/CASIdata/)**, **[broom](https://broom.tidymodels.org/)**, and **[scales](https://scales.r-lib.org/)**, with `#| message: false` so startup messages stay out of the rendered page. Add `execute: echo: false` to the YAML header. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: introduction-2
+#| echo: false
+learnr2::question(
+  "Add a chunk to analysis.qmd that loads tidyverse, CASIdata, broom, and scales, with #| message: false so startup messages stay out of the rendered page. Add execute: echo: false to the YAML header. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+#| message: false
+library(tidyverse)
+library(CASIdata)
+library(broom)
+library(scales)
+```
+
+###
+
+Loading **tidyverse** attaches **[readr](https://readr.tidyverse.org/)**, **[dplyr](https://dplyr.tidyverse.org/)**, **[tidyr](https://tidyr.tidyverse.org/)**, **[purrr](https://purrr.tidyverse.org/)**, and **[ggplot2](https://ggplot2.tidyverse.org/)**, while **CASIdata** provides companion datasets from the book, **broom** converts fitted models into tibbles, and **scales** formats plot axes. Five univariate families in base **[stats](https://stat.ethz.ch/R-manual/R-devel/library/stats/html/00Index.html)**—normal on $\mathbb{R}$, Poisson on $\{0, 1, \dots\}$, binomial on $\{0, \dots, n\}$, gamma on $[0, \infty)$, and beta on $[0, 1]$—anchor univariate modeling and connect directly to one another, such as $\text{Binomial}(n, \pi)$ approaching $\text{Poisson}(n\pi)$ for rare events.
+
+### Exercise 3
+
+Create a `data` directory at the top level of the `parametric-models` repo.
+
+In the bash Terminal, run `ls`. CP/CR.
+
+```{r}
+#| label: introduction-3
+#| echo: false
+learnr2::question(
+  "Create a data directory at the top level of the parametric-models repo. In the bash Terminal, run ls. CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+parametric-models $ ls
+analysis.html  analysis.qmd  data
+```
+
+###
+
+Moving from one measurement to $p$-dimensional observations narrowed the classical catalog sharply: multivariate continuous theory focused almost exclusively on the multivariate normal distribution, while discrete category counts relied on the multinomial distribution.
+
+## Multivariate normal geometry and conditional precision
+
+A $p$-dimensional multivariate normal vector $x \sim N_p(\mu, \Sigma)$ arises from shifting and linearly transforming $p$ independent standard normal variables, concentrating all distributional geometry inside its mean vector $\mu$ and covariance matrix $\Sigma$. This section analyzes `22` university students tested across five mathematics subjects in **CASIdata**'s `student_score` dataset to verify block-matrix conditioning, interpret precision matrices and nuisance-parameter Fisher bounds, audit Mahalanobis distances, and visualize bivariate normal contours.
+
+### Exercise 1
+
+Add a new chunk to `analysis.qmd` that loads `student_score` from **CASIdata** with `data(student_score, package = "CASIdata")`, converts it to a tibble, and prints it. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: multivariate-normal-geometry-and-conditional-precision-1
+#| echo: false
+learnr2::question(
+  "Add a new chunk to analysis.qmd that loads student_score from CASIdata with data(student_score, package = \"CASIdata\"), converts it to a tibble, and prints it. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: multivariate-normal-geometry-and-conditional-precision-1-answer
+#| echo: true
+data(student_score, package = "CASIdata")
+as_tibble(student_score)
+```
+
+###
+
+Drawn from Mardia, Kent, and Bibby's (1979) university mathematics cohort, `student_score` records scores for `22` students across five subjects: mechanics (`mech`) and vectors (`vecs`), administered as closed-book exams, followed by algebra (`alg`), analysis (`analy`), and statistics (`stat`), administered as open-book exams.
+
+### Exercise 2
+
+Replace the code in that chunk to reshape `student_score` into long form and summarize each `exam` with `n_students`, `mean_score`, `sd_score`, `min_score`, and `max_score`, rounding `mean_score` and `sd_score` to `2` decimal places. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: multivariate-normal-geometry-and-conditional-precision-2
+#| echo: false
+learnr2::question(
+  "Replace the code in that chunk to reshape student_score into long form and summarize each exam with n_students, mean_score, sd_score, min_score, and max_score, rounding mean_score and sd_score to 2 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: multivariate-normal-geometry-and-conditional-precision-2-answer
+#| echo: true
+data(student_score, package = "CASIdata")
+as_tibble(student_score) |>
+  pivot_longer(everything(), names_to = "exam", values_to = "score") |>
+  summarize(
+    n_students = n(),
+    mean_score = round(mean(score), 2),
+    sd_score = round(sd(score), 2),
+    min_score = min(score),
+    max_score = max(score),
+    .by = exam
+  )
+```
+
+###
+
+Average scores range from `36.8` on closed-book `mech` (including a `0` from student `7`) up to `52.8` on `vecs`, while `alg` concentrates most tightly around its `50.4` mean (`sd_score = 9.92`, versus `17.0` on `mech` and `16.7` on `stat`).
+
+### Exercise 3
+
+Replace the code in that chunk to display the `5 x 5` sample correlation matrix of `student_score` rounded to `3` decimal places as a tibble with an `exam` column naming the rows. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: multivariate-normal-geometry-and-conditional-precision-3
+#| echo: false
+learnr2::question(
+  "Replace the code in that chunk to display the 5 x 5 sample correlation matrix of student_score rounded to 3 decimal places as a tibble with an exam column naming the rows. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: multivariate-normal-geometry-and-conditional-precision-3-answer
+#| echo: true
+data(student_score, package = "CASIdata")
+cor(student_score) |>
+  round(3) |>
+  as_tibble(rownames = "exam")
+```
+
+###
+
+Every pair of mathematics exams correlates positively (`0.379` to `0.763`), with `alg` posting the strongest associations across both closed-book (`0.756` with `mech`, `0.592` with `vecs`) and open-book (`0.763` with `analy`, `0.670` with `stat`) tests. Viewed two variables at a time, `mech` and `stat` appear substantially correlated at $r = 0.536$.
+
+### Exercise 4
+
+When $x = (x_{(1)}, x_{(2)})'$ is multivariate normal, the conditional distribution $x_{(2)} \mid x_{(1)}$ is normal with mean $\mu_{(2)} + \Sigma_{21}\Sigma_{11}^{-1}(x_{(1)} - \mu_{(1)})$ and covariance $\Sigma_{22} - \Sigma_{21}\Sigma_{11}^{-1}\Sigma_{12}$. Verify those block-matrix formulas for `alg` conditioned on `mech` and `vecs` using the maximum likelihood covariance matrix `(21 / 22) * cov(student_score)`, comparing `matrix_formula` against `ols_lm` from `lm(alg ~ mech + vecs)` (using `mean(resid(fit)^2)` for the MLE residual variance) across `(Intercept)`, `mech`, `vecs`, and `mle_resid_var` rounded to `4` decimal places. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: multivariate-normal-geometry-and-conditional-precision-4
+#| echo: false
+learnr2::question(
+  "When x = (x_(1), x_(2))' is multivariate normal, the conditional distribution x_(2) | x_(1) is normal with mean mu_(2) + Sigma_21 Sigma_11^-1 (x_(1) - mu_(1)) and covariance Sigma_22 - Sigma_21 Sigma_11^-1 Sigma_12. Verify those block-matrix formulas for alg conditioned on mech and vecs using the maximum likelihood covariance matrix (21 / 22) * cov(student_score), comparing matrix_formula against ols_lm from lm(alg ~ mech + vecs) (using mean(resid(fit)^2) for the MLE residual variance) across (Intercept), mech, vecs, and mle_resid_var rounded to 4 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: multivariate-normal-geometry-and-conditional-precision-4-answer
+#| echo: true
+data(student_score, package = "CASIdata")
+n <- nrow(student_score)
+mu <- colMeans(student_score)
+Sigma <- cov(student_score) * (n - 1) / n
+x1 <- c("mech", "vecs")
+slopes <- as.numeric(Sigma["alg", x1, drop = FALSE] %*% solve(Sigma[x1, x1]))
+intercept <- mu[["alg"]] - sum(slopes * mu[x1])
+cond_var <- as.numeric(
+  Sigma["alg", "alg"] - Sigma["alg", x1, drop = FALSE] %*% solve(Sigma[x1, x1]) %*% Sigma[x1, "alg", drop = FALSE]
+)
+fit_alg <- lm(alg ~ mech + vecs, data = student_score)
+tibble(
+  term = c("(Intercept)", "mech", "vecs", "mle_resid_var"),
+  matrix_formula = round(c(intercept, slopes, cond_var), 4),
+  ols_lm = round(c(coef(fit_alg), mean(resid(fit_alg)^2)), 4)
+)
+```
+
+###
+
+Gaussian block-matrix conditioning matches ordinary least squares identically (`24.4`, `0.358`, `0.243`, and MLE residual variance `34.4`). Conditioning on the two closed-book exams explains `63.4%` of the variance in `alg`, shrinking its MLE variance from `93.97` down to `34.4`.
+
+### Exercise 5
+
+Repeat that exact block-matrix versus `lm()` comparison for `stat` conditioned on all four other exams (`mech`, `vecs`, `alg`, and `analy`), displaying `term`, `matrix_formula`, and `ols_lm` rounded to `4` decimal places. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: multivariate-normal-geometry-and-conditional-precision-5
+#| echo: false
+learnr2::question(
+  "Repeat that exact block-matrix versus lm() comparison for stat conditioned on all four other exams (mech, vecs, alg, and analy), displaying term, matrix_formula, and ols_lm rounded to 4 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: multivariate-normal-geometry-and-conditional-precision-5-answer
+#| echo: true
+data(student_score, package = "CASIdata")
+n <- nrow(student_score)
+mu <- colMeans(student_score)
+Sigma <- cov(student_score) * (n - 1) / n
+others <- c("mech", "vecs", "alg", "analy")
+slopes <- as.numeric(Sigma["stat", others, drop = FALSE] %*% solve(Sigma[others, others]))
+intercept <- mu[["stat"]] - sum(slopes * mu[others])
+cond_var <- as.numeric(
+  Sigma["stat", "stat"] - Sigma["stat", others, drop = FALSE] %*% solve(Sigma[others, others]) %*% Sigma[others, "stat", drop = FALSE]
+)
+fit_stat <- lm(stat ~ mech + vecs + alg + analy, data = student_score)
+tibble(
+  term = c("(Intercept)", others, "mle_resid_var"),
+  matrix_formula = round(c(intercept, slopes, cond_var), 4),
+  ols_lm = round(c(coef(fit_stat), mean(resid(fit_stat)^2)), 4)
+)
+```
+
+###
+
+Look at how conditioning reverses the pairwise correlation impression: once open-book `alg` (`0.514`) and `analy` (`0.623`) are accounted for, the regression slopes on `mech` (`-0.0221`) and `vecs` (`-0.105`) collapse near zero, while residual MLE variance drops to `112.5` ($R^2 = 0.575$).
+
+### Exercise 6
+
+Invert the sample covariance matrix with `solve(cov(student_score))` to obtain the precision matrix $\Lambda = S^{-1}$, and convert it into the `5 x 5` partial correlation matrix (`-Lambda[i, j] / sqrt(Lambda[i, i] * Lambda[j, j])` with `1` along the diagonal), displayed as a tibble with `exam` and five exam columns rounded to `3` decimal places. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: multivariate-normal-geometry-and-conditional-precision-6
+#| echo: false
+learnr2::question(
+  "Invert the sample covariance matrix with solve(cov(student_score)) to obtain the precision matrix Lambda = S^-1, and convert it into the 5 x 5 partial correlation matrix (-Lambda[i, j] / sqrt(Lambda[i, i] * Lambda[j, j]) with 1 along the diagonal), displayed as a tibble with exam and five exam columns rounded to 3 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: multivariate-normal-geometry-and-conditional-precision-6-answer
+#| echo: true
+data(student_score, package = "CASIdata")
+Lambda <- solve(cov(student_score))
+pcor <- -Lambda / sqrt(outer(diag(Lambda), diag(Lambda)))
+diag(pcor) <- 1
+as_tibble(round(pcor, 3), rownames = "exam")
+```
+
+###
+
+Scaled off-diagonal entries of $-\Sigma^{-1}$ give partial correlations holding all remaining exams fixed, so zeros in $\Sigma^{-1}$ mark conditional independence under multivariate normality. Near-zero partial correlations between `stat` and `mech` (`-0.022`), `stat` and `vecs` (`-0.090`), and `mech` and `vecs` (`0.075`) reveal that `alg` (`0.472` with `mech`, `0.297` with `vecs`, `0.306` with `analy`, `0.241` with `stat`) bridges the closed-book and open-book blocks.
+
+### Exercise 7
+
+Under $x_1, \dots, x_{22} \stackrel{\text{iid}}{\sim} N_5(\mu, S)$, the multiparameter Fisher information matrix for the five-exam mean vector $\mu$ is $I_\mu = n S^{-1}$. Build a tibble comparing each `exam`'s `marg_var` (`diag(S)`), `cond_var` (`1 / diag(solve(S))`), Cramér–Rao standard error `se_known` (`sqrt(cond_var / 22)` when the other four exam means are known), multiparameter standard error `se_unknown` (`sqrt(marg_var / 22)` when the other four means are unknown nuisance parameters), and `var_ratio` (`marg_var / cond_var`), rounding variances to `1` decimal place and the remaining columns to `2` decimal places. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: multivariate-normal-geometry-and-conditional-precision-7
+#| echo: false
+learnr2::question(
+  "Under x_1, ..., x_22 iid N_5(mu, S), the multiparameter Fisher information matrix for the five-exam mean vector mu is I_mu = n S^-1. Build a tibble comparing each exam's marg_var (diag(S)), cond_var (1 / diag(solve(S))), Cramer-Rao standard error se_known (sqrt(cond_var / 22) when the other four exam means are known), multiparameter standard error se_unknown (sqrt(marg_var / 22) when the other four means are unknown nuisance parameters), and var_ratio (marg_var / cond_var), rounding variances to 1 decimal place and the remaining columns to 2 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: multivariate-normal-geometry-and-conditional-precision-7-answer
+#| echo: true
+data(student_score, package = "CASIdata")
+S <- cov(student_score)
+Lambda <- solve(S)
+n <- nrow(student_score)
+tibble(
+  exam = colnames(S),
+  marg_var = round(diag(S), 1),
+  cond_var = round(1 / diag(Lambda), 1),
+  se_known = round(sqrt((1 / diag(Lambda)) / n), 2),
+  se_unknown = round(sqrt(diag(S) / n), 2),
+  var_ratio = round(diag(S) * diag(Lambda), 2)
+)
+```
+
+###
+
+Every row illustrates Fisher's multiparameter inequality $(I_\mu^{-1})_{jj} \ge 1 / I_{jj}$: when the other four means are unknown nuisance parameters, estimation variance rises by `var_ratio` $= 1 / (1 - R_j^2)$, ranging from `1.58` on `vecs` (`se_known = 1.99` to `se_unknown = 2.50`) up to `3.82` on `alg` (`se_known = 1.08` nearly doubling to `se_unknown = 2.11`, since `cond_var = 25.7` versus `marg_var = 98.4`).
+
+### Exercise 8
+
+Record a spoken explanation describing what that five-exam table shows for conditional versus marginal variance and for the standard error of each exam's mean when the other four means are known versus unknown.
+
+```{r}
+#| label: multivariate-normal-geometry-and-conditional-precision-8
+#| echo: false
+learnr2::question(
+  "Record a spoken explanation describing what that five-exam table shows for conditional versus marginal variance and for the standard error of each exam's mean when the other four means are known versus unknown.",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+Across all five exams, marginal variance far exceeds conditional variance, and the standard error of each exam's mean is noticeably larger when the other four exam means are unknown (`2.11` to `3.62`) than when they are known (`1.08` to `2.33`). Algebra shows the largest variance inflation ratio at `3.82` (`98.4` versus `25.7`), nearly doubling its mean standard error from `1.08` to `2.11` points, while vectors shows the smallest ratio at `1.58`.
+
+###
+
+Partitioning Fisher's information matrix $I_\mu$ shows that $(I_\mu^{-1})_{11} = (I_{11} - I_{1(2)} I_{(22)}^{-1} I_{(2)1})^{-1}$ subtracts a nonnegative quadratic form whenever $I_{1(2)} \ne 0$. Maximum likelihood and unbiased estimators therefore pay an unavoidable nuisance tax for unknown extra parameters, a penalty that later empirical Bayes and $\ell_1$-regularized shrinkage methods reverse by trading a small bias for much lower variance.
+
+### Exercise 9
+
+In your own words, restate from the recent knowledge drops what happens to Fisher's information bound when unknown nuisance parameters are estimated alongside a target parameter.
+
+```{r}
+#| label: multivariate-normal-geometry-and-conditional-precision-9
+#| echo: false
+learnr2::question(
+  "In your own words, restate from the recent knowledge drops what happens to Fisher's information bound when unknown nuisance parameters are estimated alongside a target parameter.",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+Whenever a target parameter is correlated with unknown nuisance parameters in the Fisher information matrix, subtracting the nuisance block reduces effective Fisher information from $I_{11}$ to $I_{11} - I_{1(2)} I_{(22)}^{-1} I_{(2)1}$ and inflates the asymptotic variance bound $(I_\mu^{-1})_{11}$ above $1 / I_{11}$. Every maximum likelihood or unbiased estimator pays that nuisance tax as extra unknown parameters accumulate.
+
+###
+
+Quadratic forms governed by $\Sigma^{-1}$ also define the geometry of individual observations in $p$-dimensional space: surfaces of constant multivariate normal density satisfy $(x - \mu)' \Sigma^{-1} (x - \mu) = \text{constant}$.
+
+### Exercise 10
+
+Compute squared Mahalanobis distances across all `22` students with `mahalanobis(student_score, colMeans(student_score), cov(student_score))`, attach `student` (`1` to `22`), `d2` (rounded to `2` decimal places), and upper-tail $\chi^2_5$ reference probabilities `p_chisq5` (`pchisq(d2, df = 5, lower.tail = FALSE)`, rounded to `3` decimal places), and display the `6` students with the largest `d2`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: multivariate-normal-geometry-and-conditional-precision-10
+#| echo: false
+learnr2::question(
+  "Compute squared Mahalanobis distances across all 22 students with mahalanobis(student_score, colMeans(student_score), cov(student_score)), attach student (1 to 22), d2 (rounded to 2 decimal places), and upper-tail chi-squared (df = 5) reference probabilities p_chisq5 (pchisq(d2, df = 5, lower.tail = FALSE), rounded to 3 decimal places), and display the 6 students with the largest d2. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: multivariate-normal-geometry-and-conditional-precision-10-answer
+#| echo: true
+data(student_score, package = "CASIdata")
+d2_vals <- mahalanobis(
+  student_score,
+  center = colMeans(student_score),
+  cov = cov(student_score)
+)
+as_tibble(student_score) |>
+  mutate(
+    student = row_number(),
+    d2 = round(d2_vals, 2),
+    p_chisq5 = round(pchisq(d2_vals, df = 5, lower.tail = FALSE), 3),
+    .before = 1
+  ) |>
+  slice_max(d2, n = 6)
+```
+
+###
+
+Under $N_5(\mu, \Sigma)$, squared Mahalanobis distance follows $\chi^2_5$ (`95%` cutoff `11.07`), and no student breaches that `5%` threshold: student `7` (`0` in `mech`, `9` in `analy`, `d2 = 10.89`, `p_chisq5 = 0.054`) and student `14` (`5` in `mech`, `30` in `vecs`, `d2 = 9.86`, `p_chisq5 = 0.079`) sit just inside the outer `95%` ellipsoid, while student `3` (`d2 = 8.44`) stands out for scoring `61` in `alg` and `64` in `stat` despite `41` in `vecs`.
+
+### Exercise 11
+
+Make a rough scatterplot of `stat` against `alg` from `student_score` showing all `22` students, overlaid with concentric `50%` and `95%` bivariate normal constant-density ellipses computed from the `2 x 2` sample mean and covariance matrix and the linear conditional expectation line `E[stat | alg]`. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: multivariate-normal-geometry-and-conditional-precision-11
+#| echo: false
+learnr2::question(
+  "Make a rough scatterplot of stat against alg from student_score showing all 22 students, overlaid with concentric 50% and 95% bivariate normal constant-density ellipses computed from the 2 x 2 sample mean and covariance matrix and the linear conditional expectation line E[stat | alg]. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: multivariate-normal-geometry-and-conditional-precision-11-answer
+#| echo: true
+#| fig-alt: "Scatterplot of statistics score (14 to 68) against algebra score (21 to 68) for 22 students, overlaid with concentric 50% and 95% bivariate normal ellipses tilted upward from bottom-left to top-right and a straight conditional expectation line rising from near 10 at algebra 23 to 61 at algebra 68. One low-scoring point at algebra 21 and statistics 14 sits just outside the left edge of the 95% ellipse."
+data(student_score, package = "CASIdata")
+ss_bi <- as_tibble(student_score)
+mu_bi <- colMeans(ss_bi[, c("alg", "stat")])
+S_bi <- cov(ss_bi[, c("alg", "stat")])
+angles <- seq(0, 2 * pi, length.out = 200)
+circle <- cbind(cos(angles), sin(angles))
+ell_df <- map_dfr(c(0.50, 0.95), function(lvl) {
+  pts <- sweep(circle %*% chol(S_bi) * sqrt(qchisq(lvl, df = 2)), 2, mu_bi, "+")
+  tibble(alg = pts[, 1], stat = pts[, 2], level = factor(lvl))
+})
+
+ggplot(ss_bi, aes(x = alg, y = stat)) +
+  geom_path(data = ell_df, aes(linetype = level), color = "steelblue") +
+  geom_smooth(method = "lm", formula = y ~ x, se = FALSE, color = "firebrick") +
+  geom_point()
+```
+
+###
+
+Notice a classic geometric property of bivariate normal contours: the regression line $\mu_2 + (\sigma_{12} / \sigma_{11})(x_1 - \mu_1)$ passes straight through the center $(\bar{x}_{\text{alg}}, \bar{x}_{\text{stat}}) = (50.4, 40.8)$ and intersects both ellipses at the exact points where their tangents are vertical, rather than running along the major axis of the ellipses.
+
+### Exercise 12
+
+Polish that bivariate normal graphic of `stat` against `alg` into a finished chart. Show all `22` students (labeling outlier `Student 7`), plot the `50%` and `95%` bivariate normal contours with distinct linetypes, add the conditional expectation line $\widehat{\text{Stat}} = -15.95 + 1.13 \cdot \text{Alg}$ together with a translucent `±1` conditional-SD band (`±12.37` points from $\sqrt{S_{22}(1 - r^2)}$), apply `theme_minimal()` with the legend on top, and include a clear title, a takeaway subtitle citing $r = 0.67$, the `1.13` conditional slope, and the `44.9%` variance reduction, human-readable axis labels, and a source caption. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: multivariate-normal-geometry-and-conditional-precision-12
+#| echo: false
+learnr2::question(
+  "Polish that bivariate normal graphic of stat against alg into a finished chart. Show all 22 students (labeling outlier Student 7), plot the 50% and 95% bivariate normal contours with distinct linetypes, add the conditional expectation line Stat_hat = -15.95 + 1.13 * Alg together with a translucent +/-1 conditional-SD band (+/-12.37 points from sqrt(S_22 * (1 - r^2))), apply theme_minimal() with the legend on top, and include a clear title, a takeaway subtitle citing r = 0.67, the 1.13 conditional slope, and the 44.9% variance reduction, human-readable axis labels, and a source caption. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: multivariate-normal-geometry-and-conditional-precision-12-answer
+#| echo: true
+#| fig-alt: "Scatterplot of open-book statistics exam score against algebra exam score for 22 university students, displaying concentric 50% and 95% bivariate normal density ellipses, the linear conditional expectation line (slope 1.13 points per algebra point) with a shaded +/-12.37-point conditional SD band, and labeled outlier Student 7 at (21, 14). Conditioning on algebra (r = 0.67) explains 44.9% of statistics score variance, shrinking spread from SD 16.7 to 12.4 points."
+data(student_score, package = "CASIdata")
+ss_bi <- as_tibble(student_score) |> mutate(student = row_number())
+mu_bi <- colMeans(ss_bi[, c("alg", "stat")])
+S_bi <- cov(ss_bi[, c("alg", "stat")])
+slope_bi <- S_bi["stat", "alg"] / S_bi["alg", "alg"]
+int_bi <- mu_bi[["stat"]] - slope_bi * mu_bi[["alg"]]
+cond_sd <- sqrt(S_bi["stat", "stat"] - S_bi["stat", "alg"]^2 / S_bi["alg", "alg"])
+
+angles <- seq(0, 2 * pi, length.out = 200)
+circle <- cbind(cos(angles), sin(angles))
+ell_df <- map_dfr(c(0.50, 0.95), function(lvl) {
+  pts <- sweep(circle %*% chol(S_bi) * sqrt(qchisq(lvl, df = 2)), 2, mu_bi, "+")
+  tibble(
+    alg = pts[, 1],
+    stat = pts[, 2],
+    contour = paste0(lvl * 100, "% Normal Contour")
+  )
+})
+line_df <- tibble(alg = seq(20, 72, length.out = 100)) |>
+  mutate(
+    fit = int_bi + slope_bi * alg,
+    ymin = fit - cond_sd,
+    ymax = fit + cond_sd
+  )
+
+ggplot(ss_bi, aes(x = alg, y = stat)) +
+  geom_ribbon(
+    data = line_df,
+    aes(x = alg, y = fit, ymin = ymin, ymax = ymax),
+    fill = "#c53030",
+    alpha = 0.12
+  ) +
+  geom_path(
+    data = ell_df,
+    aes(linetype = contour),
+    color = "#2b6cb0",
+    linewidth = 0.8
+  ) +
+  geom_line(data = line_df, aes(y = fit), color = "#c53030", linewidth = 1) +
+  geom_point(size = 2.2, color = "gray25", alpha = 0.85) +
+  annotate(
+    "text",
+    x = 22.5,
+    y = 10.5,
+    label = "Student 7 (21, 14)",
+    hjust = 0,
+    size = 3.2,
+    color = "gray20"
+  ) +
+  scale_linetype_manual(values = c("50% Normal Contour" = "dashed", "95% Normal Contour" = "solid")) +
+  theme_minimal() +
+  theme(legend.position = "top") +
+  labs(
+    title = "Statistics Score by Algebra Score Under Bivariate Normal Conditioning",
+    subtitle = "Each algebra point predicts +1.13 statistics points (r = 0.67),\ncutting variance by 44.9% (SD drops from 16.7 to 12.4 points)",
+    x = "Open-Book Algebra Exam Score (points)",
+    y = "Open-Book Statistics Exam Score (points)",
+    linetype = NULL,
+    caption = "Source: Mardia, Kent, and Bibby (1979) mathematics exam cohort (n = 22; CASIdata::student_score)"
+  )
+```
+
+###
+
+Eleven of the `22` students fall inside the inner `50%` contour, and `21` of `22` (`95.5%`) sit inside or along the `95%` bivariate contour, with only `Student 7` (`alg = 21`, `stat = 14`) nudging past the lower-left boundary.
+
+### Exercise 13
+
+Describe out loud what your finished bivariate normal graphic of statistics versus algebra scores shows.
+
+```{r}
+#| label: multivariate-normal-geometry-and-conditional-precision-13
+#| echo: false
+learnr2::question(
+  "Describe out loud what your finished bivariate normal graphic of statistics versus algebra scores shows.",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+The scatterplot plots open-book statistics exam scores against algebra exam scores for `22` university students, overlaid with `50%` and `95%` bivariate normal density ellipses and the conditional expectation line with a `±12.4`-point conditional standard deviation band. Statistics and algebra correlate at $r = 0.67$ with a `1.13`-point slope per algebra point, cutting statistics variance by `44.9%` (standard deviation falling from `16.7` to `12.4` points), while `Student 7` at `(21, 14)` sits just outside the `95%` ellipse.
+
+###
+
+Bivariate normal conditioning also underlies conjugate normal Bayes shrinkage: when a normal mean $\mu \sim N(M, A)$ is observed through $x \mid \mu \sim N(\mu, \Sigma)$, the posterior $\mu \mid x$ applies the same matrix conditioning algebra to pull $x$ back toward the prior mean $M$.
+
+### Exercise 14
+
+Commit `analysis.qmd` with the message below, and push.
+
+```default
+Verify multivariate normal conditioning and precision on exam scores
+```
+
+In the bash Terminal, run `git log --oneline -3`. CP/CR.
+
+```{r}
+#| label: multivariate-normal-geometry-and-conditional-precision-14
+#| echo: false
+learnr2::question(
+  "Commit analysis.qmd with the message below, and push. Verify multivariate normal conditioning and precision on exam scores In the bash Terminal, run git log --oneline -3. CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+c84e21a (HEAD -> main, origin/main) Verify multivariate normal conditioning and precision on exam scores
+5b19d04 Initial commit
+```
+
+###
+
+Classical distributions—univariate normal, Poisson, binomial, gamma, beta, multivariate normal, and multinomial—turn out to be instances of a single unifying structure: exponential families, which modern computing extends to custom high-parameter density estimation.
+
+## Exponential families and Poisson polynomial density estimation
+
+A $p$-parameter canonical exponential family writes densities as $f_\alpha(x) = \exp(\alpha' y(x) - \psi(\alpha)) f_0(x)$, tilting a baseline carrier $f_0(x)$ by sufficient statistics $y(x)$ and normalizing with the convex cumulant function $\psi(\alpha)$. This section analyzes glomerular filtration rates (`gfr.csv`) for `211` nephrology patients by binning the data into `33` intervals and fitting flexible polynomial exponential families via Poisson generalized linear models.
+
+### Exercise 1
+
+Download `gfr.csv` from `https://github.com/learnr2-tutorials/efron.inference/raw/refs/heads/main/inst/tutorials/frequentist-inference/data/gfr.csv` into your `data/` directory.
+
+In the bash Terminal, run `ls data`. CP/CR.
+
+```{r}
+#| label: exponential-families-and-poisson-polynomial-density-estimation-1
+#| echo: false
+learnr2::question(
+  "Download gfr.csv from https://github.com/learnr2-tutorials/efron.inference/raw/refs/heads/main/inst/tutorials/frequentist-inference/data/gfr.csv into your data/ directory. In the bash Terminal, run ls data. CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+parametric-models $ ls data
+gfr.csv
+```
+
+###
+
+Measured in milliliters per minute per `1.73` square meters of body surface area (`mL/min/1.73 m^2`), glomerular filtration rate (`gfr`) tracks how rapidly kidney nephrons filter blood plasma.
+
+### Exercise 2
+
+Start a new chunk in `analysis.qmd` that reads `data/gfr.csv` without column-type messages and summarizes `n_patients`, `min_gfr`, `mean_gfr`, `median_gfr`, `sd_gfr`, `iqr_gfr`, and `max_gfr`, rounding `mean_gfr`, `sd_gfr`, and `iqr_gfr` to `2` decimal places. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: exponential-families-and-poisson-polynomial-density-estimation-2
+#| echo: false
+learnr2::question(
+  "Start a new chunk in analysis.qmd that reads data/gfr.csv without column-type messages and summarizes n_patients, min_gfr, mean_gfr, median_gfr, sd_gfr, iqr_gfr, and max_gfr, rounding mean_gfr, sd_gfr, and iqr_gfr to 2 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: exponential-families-and-poisson-polynomial-density-estimation-2-answer
+#| echo: true
+read_csv("data/gfr.csv", show_col_types = FALSE) |>
+  summarize(
+    n_patients = n(),
+    min_gfr = min(gfr),
+    mean_gfr = round(mean(gfr), 2),
+    median_gfr = median(gfr),
+    sd_gfr = round(sd(gfr), 2),
+    iqr_gfr = round(IQR(gfr), 2),
+    max_gfr = max(gfr)
+  )
+```
+
+###
+
+Across all `211` nephrology patients, `gfr` spans `28` to `108` with a sample mean of `54.3` (`sd_gfr = 13.7`) pulled above the median of `52` (`iqr_gfr = 14`), reflecting an abrupt lower boundary near `28` paired with an extended upper tail past `100`.
+
+### Exercise 3
+
+Partition `gfr` into `33` regular `3`-unit bins across `breaks = seq(13.5, 112.5, by = 3)` with midpoints `mid = seq(15, 111, by = 3)` (retaining empty bins via `.drop = FALSE`), and summarize that binned table with `n_bins`, `nonzero_bins`, `total_count`, `peak_mid`, `peak_count`, and `count_above_80` (patients in bins with `mid > 80`). Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: exponential-families-and-poisson-polynomial-density-estimation-3
+#| echo: false
+learnr2::question(
+  "Partition gfr into 33 regular 3-unit bins across breaks = seq(13.5, 112.5, by = 3) with midpoints mid = seq(15, 111, by = 3) (retaining empty bins via .drop = FALSE), and summarize that binned table with n_bins, nonzero_bins, total_count, peak_mid, peak_count, and count_above_80 (patients in bins with mid > 80). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: exponential-families-and-poisson-polynomial-density-estimation-3-answer
+#| echo: true
+read_csv("data/gfr.csv", show_col_types = FALSE) |>
+  mutate(bin = cut(gfr, breaks = seq(13.5, 112.5, by = 3))) |>
+  count(bin, .drop = FALSE, name = "count") |>
+  mutate(mid = seq(15, 111, by = 3), .before = 1) |>
+  summarize(
+    n_bins = n(),
+    nonzero_bins = sum(count > 0),
+    total_count = sum(count),
+    peak_mid = mid[which.max(count)],
+    peak_count = max(count),
+    count_above_80 = sum(count[mid > 80])
+  )
+```
+
+###
+
+All `211` patients fall across `25` of the `33` bins (leaving `8` zero-count bins that anchor the outer tails), spiking sharply to `31` patients at `peak_mid = 51` while `13` patients stretch beyond `gfr = 80`. Because independent Poisson counts $S_l \sim \text{Poisson}(\mu_l)$ conditioned on their total $S_+ = 211$ follow $\text{Multinomial}_{33}(211, \mu / \mu_+)$ exactly, Poisson regression on those `33` counts (Lindsey's method) computes the multinomial exponential-family MLE without handling multinomial cell correlations.
+
+### Exercise 4
+
+Fit Lindsey's Poisson polynomial regressions `glm(count ~ poly(mid, degree = d), family = poisson)` for degrees `d = 1` through `7` on the `33`-bin `gfr` table, displaying `degree`, `df_resid`, `deviance`, `aic`, chi-squared goodness-of-fit tail probability `p_gof` (`pchisq(deviance, df_resid, lower.tail = FALSE)`), and `peak_fit` (`max(fitted(fit))`), with `deviance`, `aic`, and `peak_fit` rounded to `2` decimal places and `p_gof` to `3`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: exponential-families-and-poisson-polynomial-density-estimation-4
+#| echo: false
+learnr2::question(
+  "Fit Lindsey's Poisson polynomial regressions glm(count ~ poly(mid, degree = d), family = poisson) for degrees d = 1 through 7 on the 33-bin gfr table, displaying degree, df_resid, deviance, aic, chi-squared goodness-of-fit tail probability p_gof (pchisq(deviance, df_resid, lower.tail = FALSE)), and peak_fit (max(fitted(fit))), with deviance, aic, and peak_fit rounded to 2 decimal places and p_gof to 3. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: exponential-families-and-poisson-polynomial-density-estimation-4-answer
+#| echo: true
+binned <- read_csv("data/gfr.csv", show_col_types = FALSE) |>
+  mutate(bin = cut(gfr, breaks = seq(13.5, 112.5, by = 3))) |>
+  count(bin, .drop = FALSE, name = "count") |>
+  mutate(mid = seq(15, 111, by = 3), .before = 1)
+
+map_dfr(1:7, function(d) {
+  fit <- glm(count ~ poly(mid, degree = d), family = poisson, data = binned)
+  tibble(
+    degree = d,
+    df_resid = df.residual(fit),
+    deviance = round(deviance(fit), 2),
+    aic = round(AIC(fit), 2),
+    p_gof = round(pchisq(deviance(fit), df = df.residual(fit), lower.tail = FALSE), 3),
+    peak_fit = round(max(fitted(fit)), 2)
+  )
+})
+```
+
+###
+
+Stopping at `degree = 2` tilts a flat baseline by $(x, x^2)$—the two-parameter normal family—and fails decisively (`deviance = 79.4` on `30` df, `p_gof = 0`, `peak_fit = 18.2` versus `31` observed). Adding a cubic skewness term (`degree = 3`) cuts residual deviance more than in half to `38.2` (`aic = 132.7`, `p_gof = 0.117`), while degrees `5` through `7` (`deviance = 36.3` on `25` df at `degree = 7`) push the fitted mode up to `23.0`.
+
+### Exercise 5
+
+Record a spoken explanation describing what the Poisson polynomial table shows across degrees `1` through `7` for residual deviance, AIC, and the fitted peak count.
+
+```{r}
+#| label: exponential-families-and-poisson-polynomial-density-estimation-5
+#| echo: false
+learnr2::question(
+  "Record a spoken explanation describing what the Poisson polynomial table shows across degrees 1 through 7 for residual deviance, AIC, and the fitted peak count.",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+Residual deviance drops dramatically from `293.0` at degree `1` and `79.4` at degree `2` (the normal density model, `p_gof = 0`) down to `38.2` at degree `3` (`p_gof = 0.117`) and `36.3` at degree `7`. AIC reaches its lowest value of `132.7` at degree `3` before rising gradually to `138.8` at degree `7`, while the fitted peak count climbs from `18.2` at degree `2` to `23.0` at degree `7`.
+
+###
+
+Just as any Poisson density $f_\mu(x) = e^{\alpha x - \psi(\alpha)} f_{\mu_0}(x)$ is a renormalized exponential tilt of a baseline Poisson $f_{\mu_0}(x)$ with $\alpha = \log(\mu / \mu_0)$, polynomial sufficient statistics $y(x) = (x, x^2, \dots, x^d)'$ tilt a flat carrier into asymmetric, heavy-tailed shapes whose cumulant normalizer $\psi(\alpha)$ has no closed-form formula yet is computed effortlessly on the `33` bins.
+
+### Exercise 6
+
+Verify the canonical exponential-family MLE equation $\dot{\psi}(\hat{\alpha}) = E_{\hat{\alpha}}[y] = \bar{y}$ on the `33`-bin grid by comparing scaled moments `sum(w * (mid / 100)^k) / 211` for powers `k = 1` through `7` across observed `count` (`sample_moment`), the `degree = 2` fit (`d2_moment`), and the `degree = 7` fit (`d7_moment`). Display `power`, `sample_moment`, `d2_moment`, `d7_moment`, `d2_gap` (`round(d2_moment - sample_moment, 4)`), and `d7_gap` (`round(d7_moment - sample_moment, 8)`), rounding the three moment columns to `4` decimal places. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: exponential-families-and-poisson-polynomial-density-estimation-6
+#| echo: false
+learnr2::question(
+  "Verify the canonical exponential-family MLE equation psi_dot(alpha_hat) = E_alpha_hat[y] = y_bar on the 33-bin grid by comparing scaled moments sum(w * (mid / 100)^k) / 211 for powers k = 1 through 7 across observed count (sample_moment), the degree = 2 fit (d2_moment), and the degree = 7 fit (d7_moment). Display power, sample_moment, d2_moment, d7_moment, d2_gap (round(d2_moment - sample_moment, 4)), and d7_gap (round(d7_moment - sample_moment, 8)), rounding the three moment columns to 4 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: exponential-families-and-poisson-polynomial-density-estimation-6-answer
+#| echo: true
+binned <- read_csv("data/gfr.csv", show_col_types = FALSE) |>
+  mutate(bin = cut(gfr, breaks = seq(13.5, 112.5, by = 3))) |>
+  count(bin, .drop = FALSE, name = "count") |>
+  mutate(mid = seq(15, 111, by = 3), .before = 1)
+
+fit2 <- glm(count ~ poly(mid, degree = 2), family = poisson, data = binned)
+fit7 <- glm(count ~ poly(mid, degree = 7), family = poisson, data = binned)
+
+tibble(power = 1:7) |>
+  mutate(
+    sample_moment = map_dbl(power, ~ sum(binned$count * (binned$mid / 100)^.x) / sum(binned$count)),
+    d2_moment = map_dbl(power, ~ sum(fitted(fit2) * (binned$mid / 100)^.x) / sum(binned$count)),
+    d7_moment = map_dbl(power, ~ sum(fitted(fit7) * (binned$mid / 100)^.x) / sum(binned$count)),
+    d2_gap = round(d2_moment - sample_moment, 4),
+    d7_gap = round(d7_moment - sample_moment, 8),
+    across(c(sample_moment, d2_moment, d7_moment), ~ round(.x, 4))
+  )
+```
+
+###
+
+Because orthogonal polynomials `poly(mid, degree = 7)` span the exact subspace $\{1, x, x^2, \dots, x^7\}$, maximum likelihood forces every fitted polynomial moment up to order `7` to equal its sample counterpart (`d7_gap = 0` across all seven rows). By contrast, the `degree = 2` normal model matches only powers `1` (`0.544`) and `2` (`0.315`) and progressively under-predicts higher moments (`d2_gap = -0.0200` by power `7`, `0.0399` versus `0.0599`).
+
+### Exercise 7
+
+Check how extra exponential-family parameters inflate local estimation uncertainty—the nuisance-parameter trade-off from earlier—by evaluating response-scale predictions and standard errors (`predict(fit, type = "response", se.fit = TRUE)`) for `degree = 2`, `degree = 3`, and `degree = 7` at five midpoints `c(36, 51, 66, 81, 96)`, displaying `mid`, `count`, `d2_fit`, `d2_se`, `d3_fit`, `d3_se`, `d7_fit`, and `d7_se` rounded to `2` decimal places. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: exponential-families-and-poisson-polynomial-density-estimation-7
+#| echo: false
+learnr2::question(
+  "Check how extra exponential-family parameters inflate local estimation uncertainty---the nuisance-parameter trade-off from earlier---by evaluating response-scale predictions and standard errors (predict(fit, type = \"response\", se.fit = TRUE)) for degree = 2, degree = 3, and degree = 7 at five midpoints c(36, 51, 66, 81, 96), displaying mid, count, d2_fit, d2_se, d3_fit, d3_se, d7_fit, and d7_se rounded to 2 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: exponential-families-and-poisson-polynomial-density-estimation-7-answer
+#| echo: true
+binned <- read_csv("data/gfr.csv", show_col_types = FALSE) |>
+  mutate(bin = cut(gfr, breaks = seq(13.5, 112.5, by = 3))) |>
+  count(bin, .drop = FALSE, name = "count") |>
+  mutate(mid = seq(15, 111, by = 3), .before = 1)
+
+p2 <- predict(glm(count ~ poly(mid, 2), family = poisson, data = binned), type = "response", se.fit = TRUE)
+p3 <- predict(glm(count ~ poly(mid, 3), family = poisson, data = binned), type = "response", se.fit = TRUE)
+p7 <- predict(glm(count ~ poly(mid, 7), family = poisson, data = binned), type = "response", se.fit = TRUE)
+
+binned |>
+  mutate(
+    d2_fit = round(p2$fit, 2), d2_se = round(p2$se.fit, 2),
+    d3_fit = round(p3$fit, 2), d3_se = round(p3$se.fit, 2),
+    d7_fit = round(p7$fit, 2), d7_se = round(p7$se.fit, 2)
+  ) |>
+  filter(mid %in% c(36, 51, 66, 81, 96)) |>
+  select(-bin)
+```
+
+###
+
+Expanding from `2` to `7` canonical parameters lifts the modal standard error at `mid = 51` by `57%` (`1.50` to `2.36`) and widens the right-tail standard error at `mid = 96` more than fourfold (`0.09` to `0.42`), illustrating how flexible exponential families trade parametric variance for dramatically smaller bias.
+
+### Exercise 8
+
+Now compare the `degree = 2` (Normal) and `degree = 7` exponential-family fits against the classical three-parameter shifted gamma density $f(x) = \frac{(x - \lambda)^{\nu - 1} e^{-(x - \lambda)/\sigma}}{\sigma^\nu \Gamma(\nu)}$ (`x > lambda`) fitted by numerical maximum likelihood (`optim()` on `dgamma(gfr - lambda, shape = nu, scale = sigma, log = TRUE)` starting near `c(20, log(5.5), log(6))`). Display `mid`, `count`, `normal_d2`, `gamma_3p` (`211 * 3 * dgamma(...)`), and `expfam_d7` rounded to `2` decimal places at eight midpoints `c(27, 36, 45, 51, 60, 75, 90, 105)`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: exponential-families-and-poisson-polynomial-density-estimation-8
+#| echo: false
+learnr2::question(
+  "Now compare the degree = 2 (Normal) and degree = 7 exponential-family fits against the classical three-parameter shifted gamma density f(x) = (x - lambda)^(nu - 1) exp(-(x - lambda)/sigma) / (sigma^nu Gamma(nu)) (x > lambda) fitted by numerical maximum likelihood (optim() on dgamma(gfr - lambda, shape = nu, scale = sigma, log = TRUE) starting near c(20, log(5.5), log(6))). Display mid, count, normal_d2, gamma_3p (211 * 3 * dgamma(...)), and expfam_d7 rounded to 2 decimal places at eight midpoints c(27, 36, 45, 51, 60, 75, 90, 105). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: exponential-families-and-poisson-polynomial-density-estimation-8-answer
+#| echo: true
+gfr_df <- read_csv("data/gfr.csv", show_col_types = FALSE)
+binned <- gfr_df |>
+  mutate(bin = cut(gfr, breaks = seq(13.5, 112.5, by = 3))) |>
+  count(bin, .drop = FALSE, name = "count") |>
+  mutate(mid = seq(15, 111, by = 3), .before = 1)
+
+neg_ll_gamma <- function(par) {
+  lam <- par[1]
+  sig <- exp(par[2])
+  nu <- exp(par[3])
+  if (lam >= min(gfr_df$gfr) - 1e-6) return(1e10)
+  -sum(dgamma(gfr_df$gfr - lam, shape = nu, scale = sig, log = TRUE))
+}
+opt_g <- optim(c(20, log(5.5), log(6)), neg_ll_gamma)
+lam_hat <- opt_g$par[1]
+sig_hat <- exp(opt_g$par[2])
+nu_hat <- exp(opt_g$par[3])
+
+fit2 <- glm(count ~ poly(mid, 2), family = poisson, data = binned)
+fit7 <- glm(count ~ poly(mid, 7), family = poisson, data = binned)
+
+binned |>
+  mutate(
+    normal_d2 = round(fitted(fit2), 2),
+    gamma_3p = round(nrow(gfr_df) * 3 * if_else(mid > lam_hat, dgamma(mid - lam_hat, shape = nu_hat, scale = sig_hat), 0), 2),
+    expfam_d7 = round(fitted(fit7), 2)
+  ) |>
+  filter(mid %in% c(27, 36, 45, 51, 60, 75, 90, 105)) |>
+  select(mid, count, normal_d2, gamma_3p, expfam_d7)
+```
+
+###
+
+With fixed threshold $\lambda = 0$, the gamma distribution is a two-parameter exponential family with sufficient statistics $(x, \log x)$, and estimating the free threshold ($\hat{\lambda} = 21.11$, $\hat{\sigma} = 5.38$, $\hat{\nu} = 6.16$) cuts off the left tail cleanly (`0.40` at `mid = 27` versus `2.65` under the normal fit). Even so, the `3`-parameter shifted gamma still caps the `mid = 51` peak at `20.0` (versus `23.0` under `expfam_d7` and `31` observed) and under-predicts patients near `mid = 105` (`0.18` versus `0.63`).
+
+### Exercise 9
+
+Make a rough plot of the `33`-bin `gfr` histogram (`geom_col(width = 3)` on the binned counts) overlaid with smooth expected-count curves across `seq(15, 111, by = 0.5)` for the `degree = 2` (Normal), `3`-parameter shifted gamma, and `degree = 7` exponential-family models. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: exponential-families-and-poisson-polynomial-density-estimation-9
+#| echo: false
+learnr2::question(
+  "Make a rough plot of the 33-bin gfr histogram (geom_col(width = 3) on the binned counts) overlaid with smooth expected-count curves across seq(15, 111, by = 0.5) for the degree = 2 (Normal), 3-parameter shifted gamma, and degree = 7 exponential-family models. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: exponential-families-and-poisson-polynomial-density-estimation-9-answer
+#| echo: true
+#| fig-alt: "Histogram of 211 glomerular filtration rates across 33 three-unit bins from 13.5 to 112.5 peaking at 31 patients in the bin centered at 51, overlaid with three curves: a low symmetric degree-2 normal curve peaking near 18, a moderately skewed 3-parameter shifted gamma curve peaking near 20, and a taller 7-parameter exponential-family curve peaking above 23 near 52 while extending smoothly along the right tail past 105."
+gfr_df <- read_csv("data/gfr.csv", show_col_types = FALSE)
+binned <- gfr_df |>
+  mutate(bin = cut(gfr, breaks = seq(13.5, 112.5, by = 3))) |>
+  count(bin, .drop = FALSE, name = "count") |>
+  mutate(mid = seq(15, 111, by = 3), .before = 1)
+
+neg_ll_gamma <- function(par) {
+  lam <- par[1]; sig <- exp(par[2]); nu <- exp(par[3])
+  if (lam >= min(gfr_df$gfr) - 1e-6) return(1e10)
+  -sum(dgamma(gfr_df$gfr - lam, shape = nu, scale = sig, log = TRUE))
+}
+opt_g <- optim(c(20, log(5.5), log(6)), neg_ll_gamma)
+lam_hat <- opt_g$par[1]; sig_hat <- exp(opt_g$par[2]); nu_hat <- exp(opt_g$par[3])
+
+fit2 <- glm(count ~ poly(mid, 2), family = poisson, data = binned)
+fit7 <- glm(count ~ poly(mid, 7), family = poisson, data = binned)
+grid_df <- tibble(mid = seq(15, 111, by = 0.5))
+curves_df <- bind_rows(
+  grid_df |> mutate(expected = predict(fit2, newdata = grid_df, type = "response"), model = "Normal (d = 2)"),
+  grid_df |> mutate(
+    expected = nrow(gfr_df) * 3 * if_else(mid > lam_hat, dgamma(mid - lam_hat, shape = nu_hat, scale = sig_hat), 0),
+    model = "Shifted Gamma (3p)"
+  ),
+  grid_df |> mutate(expected = predict(fit7, newdata = grid_df, type = "response"), model = "Exp. Family (d = 7)")
+)
+
+ggplot(binned, aes(x = mid, y = count)) +
+  geom_col(width = 3, fill = "gray80", color = "white") +
+  geom_line(data = curves_df, aes(y = expected, color = model), linewidth = 0.9)
+```
+
+###
+
+Plotted directly against the `3`-unit frequency bars, the `7`-parameter exponential family climbs the steep left wall from `gfr = 27` to `51`, rises `3` patients higher at the mode than the shifted gamma curve, dips faster across `65` to `80`, and then flattens out to accommodate the `6` patients above `gfr = 90`.
+
+### Exercise 10
+
+Polish that `gfr` comparison into a finished graphic. Style the `33` `3`-unit histogram bars in soft slate gray with white borders, overlay clearly differentiated colors and linetypes for `Normal (2-Parameter, d = 2)`, `Shifted Gamma (3-Parameter MLE)`, and `Exponential Family (7-Parameter, d = 7)`, apply `theme_minimal()` with the legend on top, and include a clear title, a takeaway subtitle citing the deviance drop from `79.4` to `36.3` and the `gfr = 51` peak plus right tail to `108`, clinical axis labels with units (`mL/min/1.73 m^2`), and a source caption. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: exponential-families-and-poisson-polynomial-density-estimation-10
+#| echo: false
+learnr2::question(
+  "Polish that gfr comparison into a finished graphic. Style the 33 3-unit histogram bars in soft slate gray with white borders, overlay clearly differentiated colors and linetypes for Normal (2-Parameter, d = 2), Shifted Gamma (3-Parameter MLE), and Exponential Family (7-Parameter, d = 7), apply theme_minimal() with the legend on top, and include a clear title, a takeaway subtitle citing the deviance drop from 79.4 to 36.3 and the gfr = 51 peak plus right tail to 108, clinical axis labels with units (mL/min/1.73 m^2), and a source caption. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: exponential-families-and-poisson-polynomial-density-estimation-10-answer
+#| echo: true
+#| fig-alt: "Histogram of glomerular filtration rate (mL/min/1.73 m^2) across 33 three-unit bins for 211 nephrology patients peaking at 31 patients around gfr = 51 and trailing right to 108, compared against three fitted density curves: dotted red Normal (d = 2, peaking near 18.2), dashed blue 3-parameter Shifted Gamma (peaking near 20.0), and solid dark-green 7-parameter Exponential Family (peaking near 23.2 and tracking the right tail). Expanding from 2 to 7 polynomial sufficient statistics cuts Poisson deviance from 79.4 to 36.3."
+gfr_df <- read_csv("data/gfr.csv", show_col_types = FALSE)
+binned <- gfr_df |>
+  mutate(bin = cut(gfr, breaks = seq(13.5, 112.5, by = 3))) |>
+  count(bin, .drop = FALSE, name = "count") |>
+  mutate(mid = seq(15, 111, by = 3), .before = 1)
+
+neg_ll_gamma <- function(par) {
+  lam <- par[1]; sig <- exp(par[2]); nu <- exp(par[3])
+  if (lam >= min(gfr_df$gfr) - 1e-6) return(1e10)
+  -sum(dgamma(gfr_df$gfr - lam, shape = nu, scale = sig, log = TRUE))
+}
+opt_g <- optim(c(20, log(5.5), log(6)), neg_ll_gamma)
+lam_hat <- opt_g$par[1]; sig_hat <- exp(opt_g$par[2]); nu_hat <- exp(opt_g$par[3])
+
+fit2 <- glm(count ~ poly(mid, 2), family = poisson, data = binned)
+fit7 <- glm(count ~ poly(mid, 7), family = poisson, data = binned)
+grid_df <- tibble(mid = seq(15, 111, by = 0.5))
+model_levels <- c(
+  "Normal (2-Parameter, d = 2)",
+  "Shifted Gamma (3-Parameter MLE)",
+  "Exponential Family (7-Parameter, d = 7)"
+)
+curves_df <- bind_rows(
+  grid_df |> mutate(
+    expected = predict(fit2, newdata = grid_df, type = "response"),
+    model = model_levels[1]
+  ),
+  grid_df |> mutate(
+    expected = nrow(gfr_df) * 3 * if_else(mid > lam_hat, dgamma(mid - lam_hat, shape = nu_hat, scale = sig_hat), 0),
+    model = model_levels[2]
+  ),
+  grid_df |> mutate(
+    expected = predict(fit7, newdata = grid_df, type = "response"),
+    model = model_levels[3]
+  )
+) |>
+  mutate(model = factor(model, levels = model_levels))
+
+ggplot(binned, aes(x = mid, y = count)) +
+  geom_col(width = 3, fill = "#cbd5e0", color = "white") +
+  geom_line(
+    data = curves_df,
+    aes(y = expected, color = model, linetype = model),
+    linewidth = 1
+  ) +
+  scale_color_manual(values = c("#c53030", "#2b6cb0", "#1b7837")) +
+  scale_linetype_manual(values = c("dotted", "dashed", "solid")) +
+  theme_minimal() +
+  theme(legend.position = "top") +
+  labs(
+    title = "Glomerular Filtration Rate Distribution Across Classical and Exponential-Family Fits",
+    subtitle = "A 7-parameter polynomial exponential family cuts Poisson deviance from 79.4 (Normal)\nto 36.3, capturing both the sharp gfr = 51 mode and the right tail to 108",
+    x = "Glomerular Filtration Rate (mL/min/1.73 m^2)",
+    y = "Patients per 3-Unit Bin",
+    color = NULL,
+    linetype = NULL,
+    caption = "Source: Myers Stanford nephrology filtration cohort (n = 211 across 33 bins; Efron and Hastie, 2016)"
+  )
+```
+
+###
+
+Notice how cleanly the three curves trace the historical arc of Chapter 5: a two-parameter normal density imposes symmetry (`deviance = 79.4`), a three-parameter shifted gamma introduces classical right skewness, and a seven-parameter canonical exponential family adapts locally to both the steep `gfr = 51` peak and the prolonged tail out to `108`.
+
+### Exercise 11
+
+Describe out loud what your finished glomerular filtration rate graphic shows across the histogram and the three fitted parametric curves.
+
+```{r}
+#| label: exponential-families-and-poisson-polynomial-density-estimation-11
+#| echo: false
+learnr2::question(
+  "Describe out loud what your finished glomerular filtration rate graphic shows across the histogram and the three fitted parametric curves.",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+The histogram displays glomerular filtration rates across `33` three-unit bins for `211` nephrology patients, rising steeply from `28` to a sharp peak of `31` patients near `gfr = 51` before trailing off to `108`. The symmetric two-parameter normal curve (`deviance = 79.4`) peaks far too low near `18` and misses both tails, the three-parameter shifted gamma curve reaches `20` at the mode, and the seven-parameter polynomial exponential family (`deviance = 36.3`) rises above `23` at the peak while tracking the long upper tail closely.
+
+###
+
+Pitman, Darmois, and Koopmans proved in `1935`–`1936` that exponential families are the sole probability distributions possessing fixed-dimensional sufficient statistics under repeated sampling, a classical mathematical insight that modern Poisson regression repurposes to construct custom parametric shapes on demand.
+
+## Summary
+
+This tutorial covered Chapter 5: Parametric Models and Exponential Families from [*Computer Age Statistical Inference: Algorithms, Evidence, and Data Science*](https://hastie.su.domains/CASI/) by Bradley Efron and Trevor Hastie. You have learned how multivariate normal conditioning and precision matrices govern linear regression and nuisance-parameter uncertainty across five student mathematics exams, and how canonical exponential families fit flexible polynomial densities to nephrology filtration rates through Poisson regression.
+
+For deeper background on Poisson histogram regression and custom exponential-family density estimation, read J. K. Lindsey's [*Construction and Comparison of Statistical Models*](https://doi.org/10.1111/j.2517-6161.1974.tb01015.x) in the *Journal of the Royal Statistical Society: Series B* and Bradley Efron and Robert Tibshirani's [*Using Specially Designed Exponential Families for Density Estimation*](https://doi.org/10.1214/aos/1032181161) in *The Annals of Statistics*.
+
+### Exercise 1
+
+Render one last time. Commit and push.
+
+Open your repo on GitHub, click `analysis.qmd`, and paste the URL of that page below.
+
+```{r}
+#| label: summary-1
+#| echo: false
+learnr2::question(
+  "Render one last time. Commit and push. Open your repo on GitHub, click analysis.qmd, and paste the URL of that page below.",
+  type = "reflection_editable",
+  show_text = FALSE
+)
+```
+
+###
+
+Your answer should look like `https://github.com/your-github-username/parametric-models/blob/main/analysis.qmd`.
+
+###
+
+Your completed page connects the two central pillars of classical parametric modeling: exact linear conditioning and precision-matrix Fisher bounds on `22` five-exam student vectors, and moment-matching `7`-parameter exponential-family density estimation across `211` nephrology filtration rates.
+
+### Exercise 2
+
+Publish your analysis to GitHub Pages. In a bash Terminal, run:
+
+```bash
+quarto publish gh-pages analysis.qmd
+```
+
+Paste the URL of your published page.
+
+```{r}
+#| label: summary-2
+#| echo: false
+learnr2::question(
+  "Publish your analysis to GitHub Pages. In a bash Terminal, run: quarto publish gh-pages analysis.qmd Paste the URL of your published page.",
+  type = "reflection_editable",
+  show_text = FALSE
+)
+```
+
+###
+
+Your answer should look like `https://your-github-username.github.io/parametric-models/`.
+
+###
+
+Understanding both the nuisance-parameter tax in multiparameter Fisher information and the sufficiency properties of exponential families prepares the ground for empirical Bayes shrinkage, ridge regularization, and generalized linear models in Part II of the book.
+
+## Your Answers
+
+```{r}
+#| label: your-answers-1
+#| echo: false
+learnr2::question(
+  "How many minutes, approximately, did it take you to complete this
+  tutorial? For example, an hour and a half would be 90 minutes.",
+  type = "reflection_editable",
+  validate = "integer"
+)
+```
+
+```{r}
+#| label: your-answers-2
+#| echo: false
+learnr2::download_answers_button(filename_prefix = "parametric-models")
+```

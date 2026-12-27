@@ -1,0 +1,1 @@
+ulcer.csv: Individual-level reconstruction of the 45-patient randomized ulcer surgery trial (New surgery: 9 successes, 12 failures; Old surgery: 7 successes, 17 failures) from Table 4.1 of Efron and Hastie (2016, Section 4.3, p. 47).

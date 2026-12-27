@@ -1,0 +1,1254 @@
+---
+title: "Sparse Modeling and the Lasso"
+subtitle: "Selecting and shrinking predictors via least-angle regression on clinical diabetes progression and logistic L1 regularization on 4,601 emails."
+format: live-html
+engine: knitr
+toc: true
+toc-depth: 2
+learnr2:
+  ordering: 16
+---
+
+{{< include _extensions/r-wasm/live/_knitr.qmd >}}
+
+```{r}
+#| label: setup
+#| include: false
+knitr::opts_chunk$set(out.width = "90%")
+library(tidyverse)
+library(CASIdata)
+library(glmnet)
+library(lars)
+library(broom)
+library(scales)
+
+dir.create("data", showWarnings = FALSE)
+file.copy(
+  system.file("tutorials", "glms-and-trees", "data", "spam.csv", package = "efron.inference"),
+  "data/spam.csv",
+  overwrite = TRUE
+)
+```
+
+## Student Information
+
+```{r}
+#| label: student-information-1
+#| echo: false
+learnr2::student_info()
+```
+
+## Introduction
+
+This tutorial covers Chapter 16: Sparse Modeling and the Lasso from [*Computer Age Statistical Inference: Algorithms, Evidence, and Data Science*](https://hastie.su.domains/CASI/) by Bradley Efron and Trevor Hastie. You will learn how convex $L_1$ regularization unifies variable selection and coefficient shrinkage by tracing exact piecewise-linear least-angle regression and Lasso paths on `442` diabetes patients and evaluating cross-validated logistic Lasso and post-selection refitting across `4,601` emails.
+
+Open this tutorial in Chrome or Edge so voice recording works.
+
+### Exercise 1
+
+You should be doing this tutorial in a repo named `sparse-modeling-and-lasso`. If you are not, create one and then connect to it.
+
+Create a new file, `analysis.qmd`, with the title `"Sparse Modeling and the Lasso"` and your name as the author. In a bash Terminal, render it:
+
+```bash
+quarto render analysis.qmd
+```
+
+Open `analysis.html` with Live Server (right-click it in the Explorer → **Open with Live Server**) and keep the tab open. It refreshes on every render. Going forward, we will just tell you to "Render" when we want you to take these steps.
+
+Create a `.gitignore` with `analysis_files` followed by a blank line. Commit and push. Use AI however you like.
+
+If `show_file()` fails, it is probably because you have not yet loaded `library(learnr2)` in the R Terminal.
+
+In the R Terminal, run `show_file(".gitignore")`. CP/CR.
+
+```{r}
+#| label: introduction-1
+#| echo: false
+learnr2::question(
+  "You should be doing this tutorial in a repo named sparse-modeling-and-lasso. If you are not, create one and then connect to it. Create a new file, analysis.qmd, with the title \"Sparse Modeling and the Lasso\" and your name as the author. In a bash Terminal, render it: quarto render analysis.qmd Open analysis.html with Live Server (right-click it in the Explorer -> Open with Live Server) and keep the tab open. It refreshes on every render. Going forward, we will just tell you to \"Render\" when we want you to take these steps. Create a .gitignore with analysis_files followed by a blank line. Commit and push. Use AI however you like. If show_file() fails, it is probably because you have not yet loaded library(learnr2) in the R Terminal. In the R Terminal, run show_file(\".gitignore\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+analysis_files
+```
+
+###
+
+Automated measurement in genomics, DNA sequencing, and text analytics routinely produces datasets with hundreds or tens of thousands of candidate variables $p$. Exhaustive best-subset regression must inspect all $2^p$ candidate models—already $2^{57} \approx 1.44 \times 10^{17}$ subsets on `57`-predictor email data—making computationally tractable selection and shrinkage indispensable.
+
+### Exercise 2
+
+Add a chunk to `analysis.qmd` that loads **[tidyverse](https://www.tidyverse.org/)**, **[CASIdata](https://friendly.github.io/CASIdata/)**, **[glmnet](https://glmnet.stanford.edu/)**, **[lars](https://cran.r-project.org/package=lars)**, **[broom](https://broom.tidymodels.org/)**, and **[scales](https://scales.r-lib.org/)**, with `#| message: false` so startup messages stay out of the rendered page. Add `execute: echo: false` to the YAML header. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: introduction-2
+#| echo: false
+learnr2::question(
+  "Add a chunk to analysis.qmd that loads tidyverse, CASIdata, glmnet, lars, broom, and scales, with #| message: false so startup messages stay out of the rendered page. Add execute: echo: false to the YAML header. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+#| message: false
+library(tidyverse)
+library(CASIdata)
+library(glmnet)
+library(lars)
+library(broom)
+library(scales)
+```
+
+###
+
+Loading **tidyverse** attaches **[readr](https://readr.tidyverse.org/)**, **[dplyr](https://dplyr.tidyverse.org/)**, **[tidyr](https://tidyr.tidyverse.org/)**, **[purrr](https://purrr.tidyverse.org/)**, and **[ggplot2](https://ggplot2.tidyverse.org/)**, while **CASIdata** supplies the clinical `diabetes` cohort. Efron and Hastie's **lars** package traces exact piecewise-linear solution paths under squared-error loss, and **glmnet** fits generalized linear $L_1$ and elastic-net paths via proximal-Newton coordinate descent.
+
+### Exercise 3
+
+Create a `data` directory at the top level of the `sparse-modeling-and-lasso` repo.
+
+In the bash Terminal, run `ls`. CP/CR.
+
+```{r}
+#| label: introduction-3
+#| echo: false
+learnr2::question(
+  "Create a data directory at the top level of the sparse-modeling-and-lasso repo. In the bash Terminal, run ls. CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+sparse-modeling-and-lasso $ ls
+analysis.html  analysis.qmd  data
+```
+
+###
+
+Classical regression pursued unbiased estimates of every slope $\beta_j$, an approach that collapses when redundant predictors inflate sampling variance. Robert Tibshirani's (1996) Lasso replaces combinatorial subset search with a convex $L_1$ constraint $\|\beta\|_1 = \sum_{j=1}^p |\beta_j| \le t$ that shrinks estimates continuously while driving noisy coefficients to exact zero.
+
+## Forward stepwise, least-angle regression, and L1 geometry
+
+How does a convex $L_1$ penalty choose predictors compared with greedy forward-stepwise regression, and how many degrees of freedom does searching cost? This section analyzes `442` diabetes patients from `CASIdata` across `10` baseline clinical measurements to compare `lars()` forward-stepwise, least-angle, and Lasso paths, contrast $L_1$ diamond corners against $L_2$ ridge circles, and test the exact degrees-of-freedom theorem by parametric bootstrap simulation.
+
+### Exercise 1
+
+Add a new chunk to `analysis.qmd` that loads `data(diabetes, package = "CASIdata")`, converts `diabetes` to a tibble without the row index `X`, and prints it. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: forward-stepwise-least-angle-regression-and-l1-geometry-1
+#| echo: false
+learnr2::question(
+  "Add a new chunk to analysis.qmd that loads data(diabetes, package = \"CASIdata\"), converts diabetes to a tibble without the row index X, and prints it. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: forward-stepwise-least-angle-regression-and-l1-geometry-1-answer
+#| echo: true
+data(diabetes, package = "CASIdata")
+as_tibble(diabetes) |>
+  select(-X)
+```
+
+###
+
+Introduced by Efron, Hastie, Johnstone, and Tibshirani (2004) to benchmark least-angle regression, `diabetes` records baseline `age`, `sex`, body mass index `bmi`, mean arterial pressure `map`, and six blood serum measurements (`tc`, `ldl`, `hdl`, total-to-HDL ratio `tch`, log triglycerides `ltg`, and glucose `glu`) predicting quantitative one-year disease progression `prog`.
+
+### Exercise 2
+
+Replace the code in that chunk to summarize `diabetes` (dropping `X`) with `n_predictors` (`ncol(pick(-prog))` placed first), `n_patients`, `mean_prog`, `sd_prog` (both rounded to `1` decimal place), `min_prog`, `max_prog`, and `cor_tc_ldl` (`cor(tc, ldl)` rounded to `3` decimal places). Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: forward-stepwise-least-angle-regression-and-l1-geometry-2
+#| echo: false
+learnr2::question(
+  "Replace the code in that chunk to summarize diabetes (dropping X) with n_predictors (ncol(pick(-prog)) placed first), n_patients, mean_prog, sd_prog (both rounded to 1 decimal place), min_prog, max_prog, and cor_tc_ldl (cor(tc, ldl) rounded to 3 decimal places). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: forward-stepwise-least-angle-regression-and-l1-geometry-2-answer
+#| echo: true
+data(diabetes, package = "CASIdata")
+as_tibble(diabetes) |>
+  select(-X) |>
+  summarize(
+    n_predictors = ncol(pick(-prog)),
+    n_patients = n(),
+    mean_prog = round(mean(prog), 1),
+    sd_prog = round(sd(prog), 1),
+    min_prog = min(prog),
+    max_prog = max(prog),
+    cor_tc_ldl = round(cor(tc, ldl), 3)
+  )
+```
+
+###
+
+Across `442` patients, `prog` ranges from `25` to `346` around a mean of `152.1` (`SD = 77.1`), while serum total cholesterol `tc` and low-density lipoprotein `ldl` correlate at `0.897`. Because the $L_1$ penalty $\sum_{j=1}^p |\beta_j|$ treats every slope on a common scale—whereas raw `ltg` hovers near `2.0` and `tc` averages `189.1`—we standardize all `10` predictors to mean `0` and unit variance before fitting.
+
+### Exercise 3
+
+Replace the code in that chunk to standardize the `10` predictors with `scale()`, fit `lars(..., type = "stepwise", normalize = FALSE)` and `lars(..., type = "lasso", normalize = FALSE)` predicting `prog`, and display steps `1` through `6` with `step`, `stepwise_var`, `stepwise_rss`, `stepwise_cp`, `lasso_var`, `lasso_rss`, and `lasso_cp` (converting `RSS` to integers and rounding `Cp` to `1` decimal place). Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: forward-stepwise-least-angle-regression-and-l1-geometry-3
+#| echo: false
+learnr2::question(
+  "Replace the code in that chunk to standardize the 10 predictors with scale(), fit lars(..., type = \"stepwise\", normalize = FALSE) and lars(..., type = \"lasso\", normalize = FALSE) predicting prog, and display steps 1 through 6 with step, stepwise_var, stepwise_rss, stepwise_cp, lasso_var, lasso_rss, and lasso_cp (converting RSS to integers and rounding Cp to 1 decimal place). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: forward-stepwise-least-angle-regression-and-l1-geometry-3-answer
+#| echo: true
+data(diabetes, package = "CASIdata")
+diab <- as_tibble(diabetes) |> select(-X)
+X_diab <- scale(as.matrix(select(diab, -prog)))
+y_diab <- diab$prog
+
+fit_step <- lars(X_diab, y_diab, type = "stepwise", normalize = FALSE)
+fit_las <- lars(X_diab, y_diab, type = "lasso", normalize = FALSE)
+
+tibble(
+  step = 1:6,
+  stepwise_var = names(unlist(fit_step$actions[1:6])),
+  stepwise_rss = as.integer(round(fit_step$RSS[2:7])),
+  stepwise_cp = round(as.numeric(fit_step$Cp)[2:7], 1),
+  lasso_var = names(unlist(fit_las$actions[1:6])),
+  lasso_rss = as.integer(round(fit_las$RSS[2:7])),
+  lasso_cp = round(as.numeric(fit_las$Cp)[2:7], 1)
+)
+```
+
+###
+
+Both methods recruit the exact same opening five predictors (`bmi`, `ltg`, `map`, `hdl`, `sex`) before diverging at step `6` (`ldl` vs `glu`). Greedy forward stepwise slashes residual sum of squares far faster at step `1` (`1,719,582` vs `2,510,465`, reaching `Cp = 8.0` by step `6`) because it leaps all the way to the unshrunk least-squares fit on `bmi`, whereas democratic least-angle regression moves `bmi` only far enough for `ltg` to tie its residual covariance.
+
+### Exercise 4
+
+Inspect all `13` knots (`step = 0` through `12`) of `lars(X_diab, y_diab, type = "lasso", normalize = FALSE)` alongside the total step count of unmodified `lars(X_diab, y_diab, type = "lar", normalize = FALSE)`. Replace the code in that chunk to print a `13`-row tibble with `step`, `action` (`"intercept"` at `0`, then `+var` or `-var` from `fit_las$actions`), `active_vars`, `l1_ratio` ($\|\hat{\beta}\|_1 / \|\hat{\beta}_{\text{OLS}}\|_1$ rounded to `3` decimal places), `rss` (integer), and `cp` (rounded to `1` decimal place). Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: forward-stepwise-least-angle-regression-and-l1-geometry-4
+#| echo: false
+learnr2::question(
+  "Inspect all 13 knots (step = 0 through 12) of lars(X_diab, y_diab, type = \"lasso\", normalize = FALSE) alongside the total step count of unmodified lars(X_diab, y_diab, type = \"lar\", normalize = FALSE). Replace the code in that chunk to print a 13-row tibble with step, action (\"intercept\" at 0, then +var or -var from fit_las$actions), active_vars, l1_ratio (||beta_hat||_1 / ||beta_OLS||_1 rounded to 3 decimal places), rss (integer), and cp (rounded to 1 decimal place). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: forward-stepwise-least-angle-regression-and-l1-geometry-4-answer
+#| echo: true
+data(diabetes, package = "CASIdata")
+diab <- as_tibble(diabetes) |> select(-X)
+X_diab <- scale(as.matrix(select(diab, -prog)))
+y_diab <- diab$prog
+fit_las <- lars(X_diab, y_diab, type = "lasso", normalize = FALSE)
+l1_norms <- rowSums(abs(fit_las$beta))
+
+tibble(
+  step = 0:(nrow(fit_las$beta) - 1L),
+  action = c(
+    "intercept",
+    imap_chr(fit_las$actions, ~ paste0(if_else(.x > 0, "+", "-"), names(.x)))
+  ),
+  active_vars = as.integer(rowSums(abs(fit_las$beta) > 1e-10)),
+  l1_ratio = round(l1_norms / max(l1_norms), 3),
+  rss = as.integer(round(fit_las$RSS)),
+  cp = round(as.numeric(fit_las$Cp), 1)
+) |>
+  print(n = 13)
+```
+
+###
+
+Through step `9`, LARS and the Lasso trace identical paths, hitting minimum `Cp = 8.9` at step `7` when `+tc` enters (`7` active predictors at `l1_ratio = 0.553`, `rss = 1,275,355`). Once collinear `tc`, `tch`, `ldl`, and `age` all join by step `10`, `hdl`'s negative coefficient crosses zero at `l1_ratio = 0.810`: the `3(c)+` Lasso rule drops `-hdl` (`active_vars` stays `9` through step `11`) before `+hdl` re-enters with opposite sign at step `12` to reach full OLS (`rss = 1,263,983`, `cp = 11.0`), whereas unmodified `type = "lar"` finishes in `10` steps without dropping.
+
+### Exercise 5
+
+Record a spoken explanation describing what those diabetes knot-entry tables show about how forward stepwise, LARS, and the Lasso build their active sets, minimize `Cp`, and differ when `hdl` crosses zero.
+
+```{r}
+#| label: forward-stepwise-least-angle-regression-and-l1-geometry-5
+#| echo: false
+learnr2::question(
+  "Record a spoken explanation describing what those diabetes knot-entry tables show about how forward stepwise, LARS, and the Lasso build their active sets, minimize Cp, and differ when hdl crosses zero.",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+Forward stepwise and the Lasso pick the same first five clinical predictors—`bmi`, `ltg`, `map`, `hdl`, and `sex`—but greedy stepwise drops `RSS` much faster because it jumps straight to each least-squares fit, while LARS and the Lasso ease coefficients forward until the next predictor ties their residual correlation. Along the Lasso path, `Cp` reaches its minimum of `8.9` at step `7` (`55.3%` of the OLS $L_1$ norm), and collinear lipid variables push `hdl` across zero at step `10`—causing Lasso to drop `-hdl` at step `11` and re-add `+hdl` at step `12`, whereas plain LARS never drops variables.
+
+###
+
+That drop rule follows directly from the Karush-Kuhn-Tucker subgradient equation $\frac{1}{n}\langle x_j, y - X\hat{\beta}\rangle = \lambda s_j$, where $s_j = \text{sign}(\hat{\beta}_j)$ for every nonzero $\hat{\beta}_j$ and $s_j \in [-1, 1]$ when $\hat{\beta}_j = 0$. Every active variable shares the exact same absolute residual covariance $\lambda$, and its slope must remain linear in $\lambda$ until either a new variable catches up to $\lambda$ or an existing slope hits zero and violates sign agreement.
+
+### Exercise 6
+
+Compare $L_1$ Lasso soft-thresholding (`glmnet(..., alpha = 1)`) against $L_2$ ridge shrinkage (`glmnet(..., alpha = 0)`) and ordinary least squares (`lm()`) on standardized `X_diab`. Add a new chunk to `analysis.qmd` that evaluates Lasso at `s = 5` and ridge at `s = 50` (both retaining roughly `55%` of the OLS norm) and displays `predictor`, `ols`, `lasso_s5`, and `ridge_s50` rounded to `2` decimal places. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: forward-stepwise-least-angle-regression-and-l1-geometry-6
+#| echo: false
+learnr2::question(
+  "Compare L1 Lasso soft-thresholding (glmnet(..., alpha = 1)) against L2 ridge shrinkage (glmnet(..., alpha = 0)) and ordinary least squares (lm()) on standardized X_diab. Add a new chunk to analysis.qmd that evaluates Lasso at s = 5 and ridge at s = 50 (both retaining roughly 55% of the OLS norm) and displays predictor, ols, lasso_s5, and ridge_s50 rounded to 2 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: forward-stepwise-least-angle-regression-and-l1-geometry-6-answer
+#| echo: true
+data(diabetes, package = "CASIdata")
+diab <- as_tibble(diabetes) |> select(-X)
+X_diab <- scale(as.matrix(select(diab, -prog)))
+y_diab <- diab$prog
+
+g_las <- glmnet(X_diab, y_diab, alpha = 1, standardize = FALSE)
+g_rid <- glmnet(X_diab, y_diab, alpha = 0, standardize = FALSE)
+
+tibble(
+  predictor = colnames(X_diab),
+  ols = round(as.numeric(coef(lm(y_diab ~ X_diab))[-1]), 2),
+  lasso_s5 = round(as.numeric(coef(g_las, s = 5))[-1], 2),
+  ridge_s50 = round(as.numeric(coef(g_rid, s = 50))[-1], 2)
+)
+```
+
+###
+
+At `s = 5`, Lasso drives `5` of the `10` standardized predictors (`age`, `tc`, `ldl`, `tch`, `glu`) to exact `0.00`, keeping a clean five-variable model (`bmi = 24.18`, `ltg = 21.19`, `map = 10.30`, `hdl = -7.03`, `sex = -2.15`). Ridge at `s = 50` pulls all `10` slopes smoothly toward zero—taming collinear `tc` (`-37.72` to `-0.32`) and `ldl` (`22.70` to `-2.29`)—without setting a single predictor to zero.
+
+### Exercise 7
+
+In your own words, restate from the recent knowledge drops why the geometry of the $L_1$ constraint region produces exact zero coefficients in the Lasso whereas the $L_2$ constraint region in ridge regression shrinks coefficients without setting them to zero.
+
+```{r}
+#| label: forward-stepwise-least-angle-regression-and-l1-geometry-7
+#| echo: false
+learnr2::question(
+  "In your own words, restate from the recent knowledge drops why the geometry of the L1 constraint region produces exact zero coefficients in the Lasso whereas the L2 constraint region in ridge regression shrinks coefficients without setting them to zero.",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+Both estimators find the point where expanding elliptical contours of squared-error loss around the unrestricted least-squares estimate $\hat{\beta}$ first touch the penalty region. Because the $L_1$ bound $\|\beta\|_1 \le t$ forms a sharp-cornered diamond (a cross-polytope in higher dimensions) whose corners and edges sit directly on the coordinate axes, elliptical contours frequently hit a corner where one or more $\beta_j = 0$, whereas the smooth circular $L_2$ boundary $\|\beta\|_2 \le t$ of ridge regression has no corners and touches away from the axes.
+
+###
+
+When predictors are almost collinear—like `tc` and `ldl` at $r = 0.897$—the sharp $L_1$ diamond picks one member somewhat arbitrarily, so Zou and Hastie's elastic-net penalty $P_\alpha(\beta) = \frac{1}{2}(1 - \alpha)\|\beta\|_2^2 + \alpha\|\beta\|_1$ blends both norms (`0 < alpha < 1` in `glmnet()`) to round the faces slightly while preserving axis-aligned corners.
+
+### Exercise 8
+
+Test Efron, Hastie, Johnstone, and Tibshirani's (2004) degrees-of-freedom theorem using Chapter 12's covariance definition $\text{df} = \sigma^{-2}\sum_{i=1}^n \text{Cov}(y_i, \hat{y}_i)$. Replace the code in your latest chunk to simulate `250` parametric bootstrap response vectors (`set.seed(1)`) from `lm(y_diab ~ X_diab)` (`fitted + rnorm(442, 0, sigma)`), refit `lars(..., type = "lar")` and `lars(..., type = "stepwise")` on each replicate, and display steps `1` through `8` with `step_k`, `nominal_df` (`k + 1` including the intercept), `lar_df`, `stepwise_df`, and `stepwise_excess` (`stepwise_df - nominal_df`) rounded to `2` decimal places. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: forward-stepwise-least-angle-regression-and-l1-geometry-8
+#| echo: false
+learnr2::question(
+  "Test Efron, Hastie, Johnstone, and Tibshirani's (2004) degrees-of-freedom theorem using Chapter 12's covariance definition df = sigma^-2 * sum(Cov(y_i, yhat_i)). Replace the code in your latest chunk to simulate 250 parametric bootstrap response vectors (set.seed(1)) from lm(y_diab ~ X_diab) (fitted + rnorm(442, 0, sigma)), refit lars(..., type = \"lar\") and lars(..., type = \"stepwise\") on each replicate, and display steps 1 through 8 with step_k, nominal_df (k + 1 including the intercept), lar_df, stepwise_df, and stepwise_excess (stepwise_df - nominal_df) rounded to 2 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: forward-stepwise-least-angle-regression-and-l1-geometry-8-answer
+#| echo: true
+data(diabetes, package = "CASIdata")
+diab <- as_tibble(diabetes) |> select(-X)
+X_diab <- scale(as.matrix(select(diab, -prog)))
+y_diab <- diab$prog
+
+ols_fit <- lm(y_diab ~ X_diab)
+mu_hat <- fitted(ols_fit)
+sig_hat <- summary(ols_fit)$sigma
+
+set.seed(1)
+ymat <- replicate(250, mu_hat + rnorm(length(y_diab), 0, sig_hat))
+yh_lar <- array(0, dim = c(length(y_diab), 8, 250))
+yh_stp <- array(0, dim = c(length(y_diab), 8, 250))
+
+for (b in 1:250) {
+  yh_lar[, , b] <- predict(
+    lars(X_diab, ymat[, b], type = "lar", normalize = FALSE),
+    X_diab,
+    type = "fit"
+  )$fit[, 2:9]
+  yh_stp[, , b] <- predict(
+    lars(X_diab, ymat[, b], type = "stepwise", normalize = FALSE),
+    X_diab,
+    type = "fit"
+  )$fit[, 2:9]
+}
+
+df_lar <- map_dbl(1:8, function(k) {
+  sum(map_dbl(seq_along(y_diab), ~ cov(ymat[.x, ], yh_lar[.x, k, ]))) / sig_hat^2
+})
+df_stp <- map_dbl(1:8, function(k) {
+  sum(map_dbl(seq_along(y_diab), ~ cov(ymat[.x, ], yh_stp[.x, k, ]))) / sig_hat^2
+})
+
+tibble(
+  step_k = 1:8,
+  nominal_df = 2:9,
+  lar_df = round(df_lar, 2),
+  stepwise_df = round(df_stp, 2),
+  stepwise_excess = round(df_stp - (2:9), 2)
+)
+```
+
+###
+
+Look at `step_k = 1`: greedy forward stepwise spends `8.27` degrees of freedom (`+6.27` excess above the `2` nominal parameters of an intercept plus one pre-chosen slope) because cherry-picking the winner among `10` noisy competitors and fitting it unshrunk inflates $\text{Cov}(y_i, \hat{y}_i)$. LARS spends almost exactly `k + 1` degrees of freedom at every step (`1.86, 3.21, 4.08, 5.05`), verifying that halting as soon as the next variable catches up offsets the search penalty so $|\mathcal{A}(\lambda)|$ is an unbiased estimate of Lasso degrees of freedom.
+
+### Exercise 9
+
+Check the exact coordinates of key predictors along the `13`-knot diabetes Lasso path before plotting. Add a new chunk to `analysis.qmd` that extracts `fit_las$beta` from `lars(X_diab, y_diab, type = "lasso", normalize = FALSE)` and displays rows `step %in% c(0, 4, 7, 11, 12)` with `step`, `active_vars`, `l1_ratio` (rounded to `3` decimal places), and `bmi`, `ltg`, `tc`, and `hdl` (rounded to `2` decimal places). Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: forward-stepwise-least-angle-regression-and-l1-geometry-9
+#| echo: false
+learnr2::question(
+  "Check the exact coordinates of key predictors along the 13-knot diabetes Lasso path before plotting. Add a new chunk to analysis.qmd that extracts fit_las$beta from lars(X_diab, y_diab, type = \"lasso\", normalize = FALSE) and displays rows step %in% c(0, 4, 7, 11, 12) with step, active_vars, l1_ratio (rounded to 3 decimal places), and bmi, ltg, tc, and hdl (rounded to 2 decimal places). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: forward-stepwise-least-angle-regression-and-l1-geometry-9-answer
+#| echo: true
+data(diabetes, package = "CASIdata")
+diab <- as_tibble(diabetes) |> select(-X)
+X_diab <- scale(as.matrix(select(diab, -prog)))
+y_diab <- diab$prog
+fit_las <- lars(X_diab, y_diab, type = "lasso", normalize = FALSE)
+l1_norms <- rowSums(abs(fit_las$beta))
+
+as_tibble(fit_las$beta) |>
+  mutate(
+    step = 0:(n() - 1L),
+    active_vars = as.integer(rowSums(abs(fit_las$beta) > 1e-10)),
+    l1_ratio = l1_norms / max(l1_norms)
+  ) |>
+  filter(step %in% c(0, 4, 7, 11, 12)) |>
+  transmute(
+    step,
+    active_vars,
+    l1_ratio = round(l1_ratio, 3),
+    bmi = round(bmi, 2),
+    ltg = round(ltg, 2),
+    tc = round(tc, 2),
+    hdl = round(hdl, 2)
+  )
+```
+
+###
+
+While `bmi` stabilizes near `24.8` from `l1_ratio = 0.361` onward, `tc` plunges from `-4.95` at the `Cp`-optimal seventh knot (`l1_ratio = 0.553`) to `-37.72` at full OLS (`l1_ratio = 1.000`), pulling `hdl` upward from `-10.66` through `0.00` (`step = 11`, `l1_ratio = 0.827`) to `+4.81`.
+
+### Exercise 10
+
+Replace the code in that chunk to draw a rough plot of all `10` standardized Lasso coefficient trajectories against `l1_ratio` (`0` to `1`) from `fit_las$beta` pivoted to long format, adding a horizontal zero line. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: forward-stepwise-least-angle-regression-and-l1-geometry-10
+#| echo: false
+learnr2::question(
+  "Replace the code in that chunk to draw a rough plot of all 10 standardized Lasso coefficient trajectories against l1_ratio (0 to 1) from fit_las$beta pivoted to long format, adding a horizontal zero line. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: forward-stepwise-least-angle-regression-and-l1-geometry-10-answer
+#| echo: true
+#| fig-alt: "Line plot of the 10 standardized diabetes Lasso regression coefficients (-38 to +36) against the relative L1 norm ratio (0 to 1). Each predictor enters at zero and evolves in exact piecewise-linear segments, with bmi and ltg climbing strongly positive above +24 while tc plunges sharply below -37 past L1 ratio 0.6."
+data(diabetes, package = "CASIdata")
+diab <- as_tibble(diabetes) |> select(-X)
+X_diab <- scale(as.matrix(select(diab, -prog)))
+fit_las <- lars(X_diab, diab$prog, type = "lasso", normalize = FALSE)
+l1_norms <- rowSums(abs(fit_las$beta))
+
+as_tibble(fit_las$beta) |>
+  mutate(l1_ratio = l1_norms / max(l1_norms)) |>
+  pivot_longer(-l1_ratio, names_to = "predictor", values_to = "coef_std") |>
+  ggplot(aes(x = l1_ratio, y = coef_std, color = predictor)) +
+  geom_hline(yintercept = 0, color = "gray60") +
+  geom_line(linewidth = 0.8)
+```
+
+###
+
+Every trajectory is literally a chain of straight line segments between knots (`l1_ratio` values where the active set changes), reaching the unrestricted least-squares vector at `l1_ratio = 1` because any bound $t \ge \|\hat{\beta}_{\text{OLS}}\|_1$ ceases to constrain the fit when $n > p$.
+
+### Exercise 11
+
+Polish that diabetes Lasso path into a finished graphic using `theme_minimal()`. Mark all `12` interior knots with faint vertical lines, highlight the `Cp`-minimum knot (`l1_ratio = 0.553`, `Cp = 8.9`, `7` predictors) with a dashed vertical line and callout label, mark the `hdl` drop (`l1_ratio = 0.810`) with a dotted vertical line, add direct predictor labels at `l1_ratio = 1.02` (`coord_cartesian(xlim = c(0, 1.10))`, hiding the redundant legend), format the x-axis with `label_percent()`, and include a clear title, a takeaway subtitle, readable axis labels, and a source caption. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: forward-stepwise-least-angle-regression-and-l1-geometry-11
+#| echo: false
+learnr2::question(
+  "Polish that diabetes Lasso path into a finished graphic using theme_minimal(). Mark all 12 interior knots with faint vertical lines, highlight the Cp-minimum knot (l1_ratio = 0.553, Cp = 8.9, 7 predictors) with a dashed vertical line and callout label, mark the hdl drop (l1_ratio = 0.810) with a dotted vertical line, add direct predictor labels at l1_ratio = 1.02 (coord_cartesian(xlim = c(0, 1.10)), hiding the redundant legend), format the x-axis with label_percent(), and include a clear title, a takeaway subtitle, readable axis labels, and a source caption. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: forward-stepwise-least-angle-regression-and-l1-geometry-11-answer
+#| echo: true
+#| fig-alt: "Piecewise-linear standardized Lasso coefficient path (-38 to +36) across relative L1 norm percentage (0% to 100% of OLS) for 10 baseline predictors on 442 diabetes patients. At the Mallows Cp minimum (55.3% L1 norm, Cp = 8.9, 7 active variables), bmi (+24.9), ltg (+24.5), map (+12.7), and hdl (-10.7) dominate cleanly, whereas relaxing past 81.0% triggers an hdl zero-crossing drop and inflates collinear tc (-37.7) against ldl (+22.7)."
+data(diabetes, package = "CASIdata")
+diab <- as_tibble(diabetes) |> select(-X)
+X_diab <- scale(as.matrix(select(diab, -prog)))
+fit_las <- lars(X_diab, diab$prog, type = "lasso", normalize = FALSE)
+l1_norms <- rowSums(abs(fit_las$beta))
+knot_ratios <- l1_norms / max(l1_norms)
+
+path_long <- as_tibble(fit_las$beta) |>
+  mutate(l1_ratio = knot_ratios) |>
+  pivot_longer(-l1_ratio, names_to = "predictor", values_to = "coef_std")
+
+end_labels <- path_long |>
+  filter(l1_ratio == 1) |>
+  filter(abs(coef_std) >= 4.5)
+
+ggplot(path_long, aes(x = l1_ratio, y = coef_std, color = predictor)) +
+  geom_vline(xintercept = knot_ratios[-1], color = "gray90", linewidth = 0.35) +
+  geom_hline(yintercept = 0, color = "gray55", linewidth = 0.45) +
+  geom_vline(xintercept = knot_ratios[8], linetype = "dashed", color = "#2b6cb0", linewidth = 0.75) +
+  geom_vline(xintercept = knot_ratios[11], linetype = "dotted", color = "#b83280", linewidth = 0.75) +
+  geom_line(linewidth = 0.85) +
+  geom_text(
+    data = end_labels,
+    aes(x = 1.015, label = predictor),
+    hjust = 0,
+    size = 3.1,
+    fontface = "bold"
+  ) +
+  annotate(
+    "text",
+    x = knot_ratios[8] - 0.015,
+    y = -29,
+    label = "Min Cp = 8.9\n(7 vars, 55.3%)",
+    hjust = 1,
+    size = 3.0,
+    color = "#2b6cb0"
+  ) +
+  annotate(
+    "text",
+    x = knot_ratios[11] - 0.015,
+    y = -18,
+    label = "hdl crosses 0\n(81.0%)",
+    hjust = 1,
+    size = 2.9,
+    color = "#b83280"
+  ) +
+  scale_x_continuous(labels = label_percent(), breaks = seq(0, 1, by = 0.2)) +
+  coord_cartesian(xlim = c(0, 1.09)) +
+  theme_minimal() +
+  theme(legend.position = "none") +
+  labs(
+    title = "Piecewise-Linear Lasso Regularization Path for Diabetes Progression",
+    subtitle = "Mallows Cp bottoms out at 55.3% of the OLS L1 norm (7 predictors),\nbefore lipid collinearity drives tc (-37.7) and ldl (+22.7) apart and flips hdl across zero",
+    x = "Relative L1 Norm Bound (||beta||_1 / ||beta_OLS||_1)",
+    y = "Standardized Regression Coefficient (SD Units)",
+    caption = "Source: Efron, Hastie, Johnstone, and Tibshirani (2004) diabetes cohort (n = 442; CASIdata)"
+  )
+```
+
+###
+
+Section 16.7 links this exact piecewise-linear path to gradient boosting: repeatedly nudging the single predictor most correlated with the current residual by an infinitesimal step $\varepsilon \to 0$ (infinitesimal forward-stagewise regression) traces a monotone sibling of the Lasso path—the historical clue that led Efron and colleagues to discover LARS.
+
+### Exercise 12
+
+Describe out loud what your finished diabetes Lasso regularization-path graphic shows.
+
+```{r}
+#| label: forward-stepwise-least-angle-regression-and-l1-geometry-12
+#| echo: false
+learnr2::question(
+  "Describe out loud what your finished diabetes Lasso regularization-path graphic shows.",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+The line chart plots standardized Lasso slopes for all `10` diabetes predictors across `0%` to `100%` of the ordinary least-squares $L_1$ norm. Early along the path, `bmi`, `ltg`, `map`, and negative `hdl` enter smoothly, reaching the minimum Mallows `Cp` of `8.9` with `7` active predictors at `55.3%` of the OLS norm. Past `60%`, collinear cholesterol measures `tc` (`-37.7`) and `ldl` (`+22.7`) swing sharply in opposite directions, pushing `hdl` across zero at `81.0%` before it re-enters positively at `100%`.
+
+###
+
+Exact piecewise linearity relies on quadratic squared-error loss. When the outcome is binary spam vs legitimate email, binomial log-likelihood bends the solution trajectories and calls for coordinate descent and cross-validation.
+
+### Exercise 13
+
+Commit `analysis.qmd` with the message below, and push.
+
+```default
+Compare LARS and Lasso paths on diabetes progression
+```
+
+In the bash Terminal, run `git log --oneline -3`. CP/CR.
+
+```{r}
+#| label: forward-stepwise-least-angle-regression-and-l1-geometry-13
+#| echo: false
+learnr2::question(
+  "Commit analysis.qmd with the message below, and push. Compare LARS and Lasso paths on diabetes progression In the bash Terminal, run git log --oneline -3. CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+9c31a4b (HEAD -> main, origin/main) Compare LARS and Lasso paths on diabetes progression
+41f0b2e Initial commit
+```
+
+###
+
+Moving from Gaussian least squares to generalized linear models replaces exact knot-finding with `glmnet()`'s proximal-Newton coordinate descent and raises two practical questions: how strongly to penalize for classification accuracy, and whether post-selection *p*-values can be trusted.
+
+## Logistic lasso on spam emails and post-selection debiasing
+
+Email filters classify messages using dozens or thousands of sparse word and character frequencies where unpenalized maximum likelihood suffers from quasi-complete separation. This section evaluates `cv.glmnet()` logistic Lasso (`lambda.min` vs `lambda.1se`), forward-stepwise logistic regression, and unpenalized maximum likelihood across Hewlett-Packard Labs' `4,601`-email benchmark (`3,065` training and `1,536` test messages), then tests §16.6's post-selection refitting and naive *p*-value trap.
+
+### Exercise 1
+
+Download `spam.csv` from `https://github.com/learnr2-tutorials/efron.inference/raw/refs/heads/main/inst/tutorials/glms-and-trees/data/spam.csv` into your `data/` directory.
+
+In the bash Terminal, run `ls data`. CP/CR.
+
+```{r}
+#| label: logistic-lasso-on-spam-emails-and-post-selection-debiasing-1
+#| echo: false
+learnr2::question(
+  "Download spam.csv from https://github.com/learnr2-tutorials/efron.inference/raw/refs/heads/main/inst/tutorials/glms-and-trees/data/spam.csv into your data/ directory. In the bash Terminal, run ls data. CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+sparse-modeling-and-lasso $ ls data
+spam.csv
+```
+
+###
+
+Compiled at Hewlett-Packard Labs, `spam.csv` pairs binary `spam` labels and the official CASI holdout indicator `testid` with `57` quantitative predictors: `48` keyword percentages (`make` through `conference`), `6` symbol percentages (`ch;` through `ch#`), and `3` capital-letter run-length summaries (`crl.ave`, `crl.long`, `crl.tot`).
+
+### Exercise 2
+
+Add a new chunk to `analysis.qmd` that reads `data/spam.csv` without column-type messages and summarizes `n_predictors` (`ncol(pick(-spam, -testid))` placed first), `n_total`, `n_train` (`!testid`), `n_test` (`testid`), `train_spam_prop`, and `test_spam_prop` (both proportions rounded to `3` decimal places). Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: logistic-lasso-on-spam-emails-and-post-selection-debiasing-2
+#| echo: false
+learnr2::question(
+  "Add a new chunk to analysis.qmd that reads data/spam.csv without column-type messages and summarizes n_predictors (ncol(pick(-spam, -testid)) placed first), n_total, n_train (!testid), n_test (testid), train_spam_prop, and test_spam_prop (both proportions rounded to 3 decimal places). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: logistic-lasso-on-spam-emails-and-post-selection-debiasing-2-answer
+#| echo: true
+read_csv("data/spam.csv", show_col_types = FALSE) |>
+  summarize(
+    n_predictors = ncol(pick(-spam, -testid)),
+    n_total = n(),
+    n_train = sum(!testid),
+    n_test = sum(testid),
+    train_spam_prop = round(mean(spam[!testid]), 3),
+    test_spam_prop = round(mean(spam[testid]), 3)
+  )
+```
+
+###
+
+Spam makes up `39.7%` of the `3,065` training emails and `38.7%` of the `1,536` test emails across `57` predictors. Minimizing penalized negative binomial log-likelihood
+$$
+-\frac{1}{n}\sum_{i=1}^n \bigl[y_i \log \mu_i + (1 - y_i)\log(1 - \mu_i)\bigr] + \lambda \|\beta\|_1
+$$
+no longer yields piecewise-linear segments, so `glmnet()` solves weighted least-squares approximations by coordinatewise soft-thresholding across `100` log-spaced penalties starting from $\lambda_{\max} = \max_j \frac{1}{n}|\langle x_j, y - \bar{y}\mathbf{1}\rangle|$.
+
+### Exercise 3
+
+Add a new chunk to `analysis.qmd` (keep this chunk in your file so later chunks can reuse its fitted object) that splits `data/spam.csv` into `train_df` (`!testid`) and `test_df` (`testid`), builds matrices `X_tr` and `X_te` and integer vectors `y_tr` and `y_te`, fits `spam_cv <- cv.glmnet(X_tr, y_tr, family = "binomial", alpha = 1, nfolds = 5)` (`set.seed(1)`), and displays a two-row tibble comparing `lambda.min` and `lambda.1se` on `rule`, `lambda` (rounded to `5` decimal places), `active_predictors`, `cv_deviance`, and `cv_se` (both rounded to `3` decimal places). Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: logistic-lasso-on-spam-emails-and-post-selection-debiasing-3
+#| echo: false
+learnr2::question(
+  "Add a new chunk to analysis.qmd (keep this chunk in your file so later chunks can reuse its fitted object) that splits data/spam.csv into train_df (!testid) and test_df (testid), builds matrices X_tr and X_te and integer vectors y_tr and y_te, fits spam_cv <- cv.glmnet(X_tr, y_tr, family = \"binomial\", alpha = 1, nfolds = 5) (set.seed(1)), and displays a two-row tibble comparing lambda.min and lambda.1se on rule, lambda (rounded to 5 decimal places), active_predictors, cv_deviance, and cv_se (both rounded to 3 decimal places). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: logistic-lasso-on-spam-emails-and-post-selection-debiasing-3-answer
+#| echo: true
+spam <- read_csv("data/spam.csv", show_col_types = FALSE)
+train_df <- spam |> filter(!testid)
+test_df <- spam |> filter(testid)
+X_tr <- as.matrix(select(train_df, -spam, -testid))
+y_tr <- as.integer(train_df$spam)
+X_te <- as.matrix(select(test_df, -spam, -testid))
+y_te <- as.integer(test_df$spam)
+
+set.seed(1)
+spam_cv <- cv.glmnet(X_tr, y_tr, family = "binomial", alpha = 1, nfolds = 5)
+idx_min <- which(spam_cv$lambda == spam_cv$lambda.min)
+idx_1se <- which(spam_cv$lambda == spam_cv$lambda.1se)
+
+tibble(
+  rule = c("lambda.min", "lambda.1se"),
+  lambda = round(c(spam_cv$lambda.min, spam_cv$lambda.1se), 5),
+  active_predictors = as.integer(spam_cv$nzero[c(idx_min, idx_1se)]),
+  cv_deviance = round(spam_cv$cvm[c(idx_min, idx_1se)], 3),
+  cv_se = round(spam_cv$cvsd[c(idx_min, idx_1se)], 3)
+)
+```
+
+###
+
+Five-fold cross-validation reaches minimum binomial deviance `0.467` (`SE = 0.035`) at `lambda.min = 0.00056`, retaining `54` of the `57` features. Moving one standard error higher to `lambda.1se = 0.00433` (`cv_deviance = 0.498`, inside `0.467 + 0.035 = 0.502`) raises the penalty nearly eightfold and prunes `11` additional predictors down to `43` active terms.
+
+### Exercise 4
+
+Add a new chunk to `analysis.qmd` comparing five classifiers on the `1,536` held-out test emails (`0.5` probability threshold): `Lasso (lambda.min)`, `Full Logistic (57 vars)` (`suppressWarnings(glm(...))`), `Forward Stepwise Logistic (25 vars)` (`glm()` on the first `25` variables selected by `lars(scale(X_tr), ...)`), `Lasso (lambda.1se)`, and a sparser `Lasso (s = 0.015)`. Display `model`, `active_predictors`, `misclassified`, and `test_error` (rounded to `4` decimal places). Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: logistic-lasso-on-spam-emails-and-post-selection-debiasing-4
+#| echo: false
+learnr2::question(
+  "Add a new chunk to analysis.qmd comparing five classifiers on the 1,536 held-out test emails (0.5 probability threshold): Lasso (lambda.min), Full Logistic (57 vars) (suppressWarnings(glm(...))), Forward Stepwise Logistic (25 vars) (glm() on the first 25 variables selected by lars(scale(X_tr), ...)), Lasso (lambda.1se), and a sparser Lasso (s = 0.015). Display model, active_predictors, misclassified, and test_error (rounded to 4 decimal places). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: logistic-lasso-on-spam-emails-and-post-selection-debiasing-4-answer
+#| echo: true
+fs_spam <- lars(scale(X_tr), if_else(y_tr == 1L, 1, -1), type = "stepwise", normalize = FALSE)
+step25_vars <- colnames(X_tr)[unlist(fs_spam$actions[1:25])]
+glm_step25 <- suppressWarnings(glm(spam ~ ., data = select(train_df, spam, all_of(step25_vars)), family = binomial))
+glm_full <- suppressWarnings(glm(spam ~ ., data = select(train_df, -testid), family = binomial))
+
+preds_list <- list(
+  "Lasso (lambda.min)" = as.numeric(predict(spam_cv, newx = X_te, s = "lambda.min", type = "response")) > 0.5,
+  "Full Logistic (57 vars)" = suppressWarnings(predict(glm_full, newdata = test_df, type = "response")) > 0.5,
+  "Forward Stepwise Logistic (25 vars)" = suppressWarnings(predict(glm_step25, newdata = test_df, type = "response")) > 0.5,
+  "Lasso (lambda.1se)" = as.numeric(predict(spam_cv, newx = X_te, s = "lambda.1se", type = "response")) > 0.5,
+  "Lasso (s = 0.015)" = as.numeric(predict(spam_cv, newx = X_te, s = 0.015, type = "response")) > 0.5
+)
+
+tibble(
+  model = names(preds_list),
+  active_predictors = c(
+    as.integer(spam_cv$nzero[which(spam_cv$lambda == spam_cv$lambda.min)]),
+    57L,
+    25L,
+    as.integer(spam_cv$nzero[which(spam_cv$lambda == spam_cv$lambda.1se)]),
+    sum(as.numeric(coef(spam_cv, s = 0.015))[-1] != 0)
+  ),
+  misclassified = map_int(preds_list, ~ sum(.x != y_te)),
+  test_error = round(map_dbl(preds_list, ~ mean(.x != y_te)), 4)
+)
+```
+
+###
+
+`Lasso (lambda.min)` achieves the lowest test error (`0.0703`, `108` misclassified out of `1,536`), beating unpenalized `Full Logistic (57 vars)` (`0.0762`, `117` misclassified) by taming separated ham words. Notice, however, that `Forward Stepwise Logistic (25 vars)` reaches `0.0820` (`126` errors) with just `25` unshrunk features, outperforming `Lasso (lambda.1se)` (`0.0931`, `143` errors across `43` features) and `Lasso (s = 0.015)` (`0.1146`, `176` errors across `34` features).
+
+### Exercise 5
+
+Record a spoken explanation describing what that five-model test-set table reveals about accuracy, sparsity, and why `25`-variable forward-stepwise logistic regression beats `43`-variable `lambda.1se` Lasso.
+
+```{r}
+#| label: logistic-lasso-on-spam-emails-and-post-selection-debiasing-5
+#| echo: false
+learnr2::question(
+  "Record a spoken explanation describing what that five-model test-set table reveals about accuracy, sparsity, and why 25-variable forward-stepwise logistic regression beats 43-variable lambda.1se Lasso.",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+On the `1,536` held-out emails, lightly penalized `lambda.min` Lasso (`54` predictors) achieves the best overall error at `7.03%` (`108` errors), edging out full `57`-predictor logistic regression at `7.62%` (`117` errors). When we demand stronger sparsity, `25`-variable forward-stepwise logistic regression (`8.20%`, `126` errors) beats `43`-variable `lambda.1se` Lasso (`9.31%`, `143` errors) because `lambda.1se` must apply heavy $L_1$ shrinkage to zero out weak predictors, simultaneously biasing genuinely strong spam predictors toward zero.
+
+###
+
+That shrinkage-bias trade-off explains why Lasso takes roughly twice as many active variables as forward stepwise to reach minimum test error on `spam.csv` when $n = 3,065$ far exceeds $p = 57$. In ultra-wide problems—such as §16.5's `3,061` main-effect-plus-interaction spam expansion—forward stepwise bogs down refitting hundreds of GLMs sequentially while `glmnet()` sweeps the entire path in seconds and wins outright (`5.7%` vs `6.4%` test error).
+
+### Exercise 6
+
+Test whether $L_1$ shrinkage bias caused `lambda.1se`'s higher error by fitting an unpenalized "relaxed" `glm(..., family = binomial)` restricted to the exact `43` predictors selected at `lambda.1se`. Replace the code in your latest chunk to compare `Lasso (lambda.1se, shrunk)`, `Refitted GLM (same 43 vars)`, and `Full GLM (all 57 vars)` on `active_predictors`, `misclassified`, `test_error` (rounded to `4` decimal places), `ch_dollar_coef` (slope on `` `ch$` ``), and `george_coef` (both rounded to `2` decimal places). Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: logistic-lasso-on-spam-emails-and-post-selection-debiasing-6
+#| echo: false
+learnr2::question(
+  "Test whether L1 shrinkage bias caused lambda.1se's higher error by fitting an unpenalized \"relaxed\" glm(..., family = binomial) restricted to the exact 43 predictors selected at lambda.1se. Replace the code in your latest chunk to compare Lasso (lambda.1se, shrunk), Refitted GLM (same 43 vars), and Full GLM (all 57 vars) on active_predictors, misclassified, test_error (rounded to 4 decimal places), ch_dollar_coef (slope on `ch$`), and george_coef (both rounded to 2 decimal places). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: logistic-lasso-on-spam-emails-and-post-selection-debiasing-6-answer
+#| echo: true
+b_1se <- as.numeric(coef(spam_cv, s = "lambda.1se"))[-1]
+names(b_1se) <- colnames(X_tr)
+active_1se <- names(b_1se)[b_1se != 0]
+
+glm_refit43 <- suppressWarnings(glm(spam ~ ., data = select(train_df, spam, all_of(active_1se)), family = binomial))
+glm_full <- suppressWarnings(glm(spam ~ ., data = select(train_df, -testid), family = binomial))
+
+pred_1se <- as.numeric(predict(spam_cv, newx = X_te, s = "lambda.1se", type = "response")) > 0.5
+pred_refit <- suppressWarnings(predict(glm_refit43, newdata = test_df, type = "response")) > 0.5
+pred_full <- suppressWarnings(predict(glm_full, newdata = test_df, type = "response")) > 0.5
+
+tibble(
+  model = c("Lasso (lambda.1se, shrunk)", "Refitted GLM (same 43 vars)", "Full GLM (all 57 vars)"),
+  active_predictors = c(length(active_1se), length(active_1se), 57L),
+  misclassified = c(sum(pred_1se != y_te), sum(pred_refit != y_te), sum(pred_full != y_te)),
+  test_error = round(c(mean(pred_1se != y_te), mean(pred_refit != y_te), mean(pred_full != y_te)), 4),
+  ch_dollar_coef = round(c(b_1se["ch$"], coef(glm_refit43)["`ch$`"], coef(glm_full)["`ch$`"]), 2),
+  george_coef = round(c(b_1se["george"], coef(glm_refit43)["george"], coef(glm_full)["george"]), 2)
+)
+```
+
+###
+
+Removing $L_1$ shrinkage on those `43` selected predictors cuts misclassified test emails from `143` (`0.0931`) down to `119` (`0.0775`), restoring `ch$` from `5.54` to `7.05` while also letting quasi-separated `george` plunge from `-0.28` back to `-19.30`. Two-stage relaxed Lasso (`relax = TRUE` in `glmnet()`) interpolates between the shrunken and refitted vectors to balance debiasing against separation stability.
+
+### Exercise 7
+
+Audit §16.6's post-selection inference warning: can we trust classical `lm()` or `glm()` *p*-values after the Lasso picks the variables? Add a new chunk to `analysis.qmd` that generates `n = 250` observations and `p = 40` pure standard-normal noise columns `X_null` (`set.seed(1)`) independent of `y_null = rnorm(250)`, selects the first `5` predictors along `glmnet(X_null, y_null, alpha = 1, standardize = FALSE)` (`df == 5`), refits `lm(y_null ~ .)` on those `5` winners, and displays `term`, `estimate`, `std_error` (both rounded to `3` decimal places), `t_stat` (rounded to `2`), `naive_p` (rounded to `4`), and `bonferroni_cut` (`0.05 / 40`). Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: logistic-lasso-on-spam-emails-and-post-selection-debiasing-7
+#| echo: false
+learnr2::question(
+  "Audit section 16.6's post-selection inference warning: can we trust classical lm() or glm() p-values after the Lasso picks the variables? Add a new chunk to analysis.qmd that generates n = 250 observations and p = 40 pure standard-normal noise columns X_null (set.seed(1)) independent of y_null = rnorm(250), selects the first 5 predictors along glmnet(X_null, y_null, alpha = 1, standardize = FALSE) (df == 5), refits lm(y_null ~ .) on those 5 winners, and displays term, estimate, std_error (both rounded to 3 decimal places), t_stat (rounded to 2), naive_p (rounded to 4), and bonferroni_cut (0.05 / 40). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: logistic-lasso-on-spam-emails-and-post-selection-debiasing-7-answer
+#| echo: true
+set.seed(1)
+X_null <- scale(matrix(rnorm(250 * 40), nrow = 250, dimnames = list(NULL, paste0("noise_", 1:40))))
+y_null <- rnorm(250)
+g_null <- glmnet(X_null, y_null, alpha = 1, standardize = FALSE)
+idx5 <- which(g_null$df == 5)[1]
+sel5 <- colnames(X_null)[as.numeric(coef(g_null, s = g_null$lambda[idx5]))[-1] != 0]
+
+lm(y_null ~ ., data = as_tibble(X_null[, sel5])) |>
+  tidy() |>
+  filter(term != "(Intercept)") |>
+  transmute(
+    term,
+    estimate = round(estimate, 3),
+    std_error = round(std.error, 3),
+    t_stat = round(statistic, 2),
+    naive_p = round(p.value, 4),
+    bonferroni_cut = 0.05 / 40
+  )
+```
+
+###
+
+Every true slope equals `0`, yet naive `lm()` reports `noise_7` (`t = -2.21`, `p = 0.0282`) and `noise_9` (`t = 2.11`, `p = 0.0360`) as statistically significant at `0.05`—with all five winners exceeding `|t| = 1.34`! Under squared-error Lasso, the response vectors $y \in \mathbb{R}^n$ that yield a given active set $\mathcal{A}$ and sign vector form a convex polyhedron $\{y : Ay \le b\}$, so valid selective intervals (implemented in **[selectiveInference](https://cran.r-project.org/package=selectiveInference)** and developed further in Chapter 20) condition on that polyhedral truncation event, dramatically widening naive `95%` bars.
+
+### Exercise 8
+
+Before plotting the full `spam_cv` regularization curve, evaluate held-out test binomial deviance and test misclassification error across every $\lambda$ in `spam_cv$lambda`. Replace the code in your latest chunk to build `spam_path_df` (`step`, `active_predictors`, `neg_log_lambda`, `cv_deviance`, `cv_lo`, `cv_hi`, `test_deviance`, `test_error`) and print rows `c(1, 20, 40, idx_1se, idx_min)` with `step`, `active_predictors`, `neg_log_lambda` (rounded to `2`), `cv_deviance`, `test_deviance` (both rounded to `3`), and `test_error` (rounded to `4`). Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: logistic-lasso-on-spam-emails-and-post-selection-debiasing-8
+#| echo: false
+learnr2::question(
+  "Before plotting the full spam_cv regularization curve, evaluate held-out test binomial deviance and test misclassification error across every lambda in spam_cv$lambda. Replace the code in your latest chunk to build spam_path_df (step, active_predictors, neg_log_lambda, cv_deviance, cv_lo, cv_hi, test_deviance, test_error) and print rows c(1, 20, 40, idx_1se, idx_min) with step, active_predictors, neg_log_lambda (rounded to 2), cv_deviance, test_deviance (both rounded to 3), and test_error (rounded to 4). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: logistic-lasso-on-spam-emails-and-post-selection-debiasing-8-answer
+#| echo: true
+p_mat <- predict(spam_cv$glmnet.fit, newx = X_te, type = "response")
+p_clip <- pmin(pmax(p_mat, 1e-15), 1 - 1e-15)
+test_dev <- map_dbl(
+  seq_len(ncol(p_clip)),
+  ~ -2 * mean(y_te * log(p_clip[, .x]) + (1 - y_te) * log(1 - p_clip[, .x]))
+)
+
+spam_path_df <- tibble(
+  step = seq_along(spam_cv$lambda),
+  active_predictors = as.integer(spam_cv$nzero),
+  neg_log_lambda = -log(spam_cv$lambda),
+  cv_deviance = spam_cv$cvm,
+  cv_lo = spam_cv$cvlo,
+  cv_hi = spam_cv$cvup,
+  test_deviance = test_dev,
+  test_error = colMeans((p_mat > 0.5) != y_te)
+)
+
+idx_min <- which(spam_cv$lambda == spam_cv$lambda.min)
+idx_1se <- which(spam_cv$lambda == spam_cv$lambda.1se)
+
+spam_path_df |>
+  slice(c(1, 20, 40, idx_1se, idx_min)) |>
+  transmute(
+    step,
+    active_predictors,
+    neg_log_lambda = round(neg_log_lambda, 2),
+    cv_deviance = round(cv_deviance, 3),
+    test_deviance = round(test_deviance, 3),
+    test_error = round(test_error, 4)
+  )
+```
+
+###
+
+Starting at the intercept-only null model (`step = 1`, `0` predictors, `cv_deviance = 1.344`, `test_error = 0.3867`—predicting every email as ham!), deviance drops by nearly half at `25` predictors (`0.719` CV, `0.1432` test error) and converges closely between `5`-fold CV (`0.467`) and the `1,536`-email test set (`0.472`, `0.0703` test error) at `step = 64` (`54` predictors).
+
+### Exercise 9
+
+Replace the code in that chunk to make a rough plot from `spam_path_df` showing `cv_deviance` (with `geom_errorbar(aes(ymin = cv_lo, ymax = cv_hi))`) and `test_deviance` against `active_predictors`, adding dashed vertical lines at `43` (`lambda.1se`) and `54` (`lambda.min`). Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: logistic-lasso-on-spam-emails-and-post-selection-debiasing-9
+#| echo: false
+learnr2::question(
+  "Replace the code in that chunk to make a rough plot from spam_path_df showing cv_deviance (with geom_errorbar(aes(ymin = cv_lo, ymax = cv_hi))) and test_deviance against active_predictors, adding dashed vertical lines at 43 (lambda.1se) and 54 (lambda.min). Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: logistic-lasso-on-spam-emails-and-post-selection-debiasing-9-answer
+#| echo: true
+#| fig-alt: "Rough plot of 5-fold cross-validated binomial deviance (with +/-1 SE vertical error bars) and 1,536-email held-out test binomial deviance (1.35 down to 0.47) against the number of active nonzero predictors (0 to 56) along the spam logistic Lasso path, with dashed vertical lines at 43 and 54 predictors."
+ggplot(spam_path_df, aes(x = active_predictors)) +
+  geom_errorbar(aes(ymin = cv_lo, ymax = cv_hi), color = "gray65", width = 0.6) +
+  geom_line(aes(y = cv_deviance), color = "steelblue", linewidth = 0.8) +
+  geom_line(aes(y = test_deviance), color = "firebrick", linewidth = 0.8) +
+  geom_vline(xintercept = c(43, 54), linetype = "dashed")
+```
+
+###
+
+Multiple consecutive $\lambda$ steps share the same `active_predictors` count while shrinking less heavily—causing small vertical drops at fixed `x` (such as `43` predictors)—before test deviance ticks slightly upward past `54` predictors where unregularized separation begins.
+
+### Exercise 10
+
+Polish that spam regularization evaluation into a finished graphic summarizing the lowest-CV-deviance step for each `active_predictors` count (`summarize(..., .by = active_predictors)`) and plotting `5-Fold CV Deviance` (with a `±1 SE` shaded ribbon) alongside `Held-Out Test Deviance (n = 1,536)` across `0` to `56` active predictors. Mark `lambda.1se` (`43` vars, `9.3%` test error) and `lambda.min` (`54` vars, `7.0%` test error) with styled vertical lines and text callouts, apply `theme_minimal()` with the legend on top, and include a clear title, a takeaway subtitle, readable axis labels, and a source caption. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: logistic-lasso-on-spam-emails-and-post-selection-debiasing-10
+#| echo: false
+learnr2::question(
+  "Polish that spam regularization evaluation into a finished graphic summarizing the lowest-CV-deviance step for each active_predictors count (summarize(..., .by = active_predictors)) and plotting 5-Fold CV Deviance (with a +/-1 SE shaded ribbon) alongside Held-Out Test Deviance (n = 1,536) across 0 to 56 active predictors. Mark lambda.1se (43 vars, 9.3% test error) and lambda.min (54 vars, 7.0% test error) with styled vertical lines and text callouts, apply theme_minimal() with the legend on top, and include a clear title, a takeaway subtitle, readable axis labels, and a source caption. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: logistic-lasso-on-spam-emails-and-post-selection-debiasing-10-answer
+#| echo: true
+#| fig-alt: "Line and ribbon plot comparing 5-fold cross-validated binomial deviance (+/-1 SE band) on 3,065 training emails against held-out test binomial deviance on 1,536 test emails across 0 to 56 active logistic Lasso predictors. Both curves fall steeply from 1.34 at 0 predictors to below 0.55 by 40 predictors, reaching lambda.1se at 43 predictors (CV deviance 0.498, 9.3% test error) and bottoming out at lambda.min with 54 predictors (CV deviance 0.467, 7.0% test error)."
+by_size_df <- spam_path_df |>
+  slice_min(cv_deviance, n = 1, with_ties = FALSE, by = active_predictors) |>
+  arrange(active_predictors)
+
+curves_long <- bind_rows(
+  by_size_df |> transmute(active_predictors, deviance = cv_deviance, series = "5-Fold Training CV Deviance (n = 3,065)"),
+  by_size_df |> transmute(active_predictors, deviance = test_deviance, series = "Held-Out Test Deviance (n = 1,536)")
+)
+
+ggplot(by_size_df, aes(x = active_predictors)) +
+  geom_ribbon(aes(ymin = cv_lo, ymax = cv_hi), fill = "#90cdf4", alpha = 0.35) +
+  geom_vline(xintercept = 43, linetype = "dashed", color = "#b83280", linewidth = 0.75) +
+  geom_vline(xintercept = 54, linetype = "dotted", color = "#2b6cb0", linewidth = 0.85) +
+  geom_line(data = curves_long, aes(y = deviance, color = series), linewidth = 0.95) +
+  geom_point(data = curves_long, aes(y = deviance, color = series), size = 1.5) +
+  annotate(
+    "text",
+    x = 41.5,
+    y = 0.92,
+    label = "lambda.1se: 43 vars\n(9.3% test error)",
+    hjust = 1,
+    size = 3.1,
+    color = "#b83280"
+  ) +
+  annotate(
+    "text",
+    x = 52.5,
+    y = 0.72,
+    label = "lambda.min: 54 vars\n(7.0% test error)",
+    hjust = 1,
+    size = 3.1,
+    color = "#2b6cb0"
+  ) +
+  scale_color_manual(values = c("#2b6cb0", "#c53030")) +
+  theme_minimal() +
+  theme(legend.position = "top") +
+  labs(
+    title = "Binomial Deviance Across Active Predictors for Spam Logistic Lasso",
+    subtitle = "Cross-validation tracks 1,536-email test deviance closely, bottoming at 54 predictors (7.0% error)\nwhile the 1-SE parsimony rule keeps 43 predictors (9.3% shrunk error, 7.8% when refitted)",
+    x = "Number of Active Nonzero Predictors",
+    y = "Mean Binomial Deviance (-2 Log-Likelihood per Email)",
+    color = NULL,
+    caption = "Source: Hewlett-Packard Labs spam benchmark (3,065 training and 1,536 test emails; Efron and Hastie, 2016)"
+  )
+```
+
+###
+
+Beyond vector regression, $L_1$-style convex penalties power a whole family of modern sparse methods (§16.7): group Lasso ($\sum_k \|\theta_k\|_2$) selects multi-level factors together, graphical Lasso zeros out precision-matrix edges in dependence networks, and nuclear-norm regularization shrinks singular values to complete missing entries in large matrices.
+
+### Exercise 11
+
+Describe out loud what your finished spam logistic-Lasso deviance graphic shows.
+
+```{r}
+#| label: logistic-lasso-on-spam-emails-and-post-selection-debiasing-11
+#| echo: false
+learnr2::question(
+  "Describe out loud what your finished spam logistic-Lasso deviance graphic shows.",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+The chart plots mean binomial deviance per email against the number of active nonzero predictors from `0` to `56`, comparing `5`-fold training cross-validation (`±1 SE` shaded band) against the `1,536`-email test set. Both curves plunge from `1.34` at `0` predictors down below `0.55` once roughly `35` to `40` spam features enter, with `lambda.1se` selecting `43` predictors (`0.498` CV deviance, `9.3%` test error) inside one standard error of the `lambda.min` trough at `54` predictors (`0.467` CV deviance, `7.0%` test error).
+
+###
+
+Across both clinical regression and email classification, $L_1$ regularization converts an intractable $2^p$ subset search into a fast convex optimization whose tuning parameter $\lambda$ governs sparsity, shrinkage bias, and degrees of freedom simultaneously.
+
+## Summary
+
+This tutorial covered Chapter 16: Sparse Modeling and the Lasso from [*Computer Age Statistical Inference: Algorithms, Evidence, and Data Science*](https://hastie.su.domains/CASI/) by Bradley Efron and Trevor Hastie. You have learned how convex $L_1$ regularization unifies variable selection and coefficient shrinkage by tracing exact piecewise-linear least-angle regression and Lasso paths on `442` diabetes patients and evaluating cross-validated logistic Lasso and post-selection refitting across `4,601` emails.
+
+For deeper background on the methods introduced in this chapter, read Robert Tibshirani's [*Regression Shrinkage and Selection via the Lasso*](https://doi.org/10.1111/j.2517-6161.1996.tb02080.x) in the *Journal of the Royal Statistical Society: Series B* and Bradley Efron, Trevor Hastie, Iain Johnstone, and Robert Tibshirani's [*Least Angle Regression*](https://doi.org/10.1214/009053604000000067) in the *Annals of Statistics*.
+
+### Exercise 1
+
+Render one last time. Commit and push.
+
+Open your repo on GitHub, click `analysis.qmd`, and paste the URL of that page below.
+
+```{r}
+#| label: summary-1
+#| echo: false
+learnr2::question(
+  "Render one last time. Commit and push. Open your repo on GitHub, click analysis.qmd, and paste the URL of that page below.",
+  type = "reflection_editable",
+  show_text = FALSE
+)
+```
+
+###
+
+Your answer should look like `https://github.com/your-github-username/sparse-modeling-and-lasso/blob/main/analysis.qmd`.
+
+###
+
+Your finished report brings together both sides of sparse modeling: exact piecewise-linear LARS geometry and covariance degrees of freedom on `442` diabetes patients, paired with coordinate-descent logistic Lasso, relaxed refitting, and post-selection inference diagnostics on `4,601` emails.
+
+### Exercise 2
+
+Publish your analysis to GitHub Pages. In a bash Terminal, run:
+
+```bash
+quarto publish gh-pages analysis.qmd
+```
+
+Paste the URL of your published page.
+
+```{r}
+#| label: summary-2
+#| echo: false
+learnr2::question(
+  "Publish your analysis to GitHub Pages. In a bash Terminal, run: quarto publish gh-pages analysis.qmd Paste the URL of your published page.",
+  type = "reflection_editable",
+  show_text = FALSE
+)
+```
+
+###
+
+Your answer should look like `https://your-github-username.github.io/sparse-modeling-and-lasso/`.
+
+###
+
+Convex $L_1$ penalties solved the computational bottleneck of variable selection in wide datasets, setting the stage for tree ensembles and boosting in Chapter 17 and selective post-selection inference in Chapter 20.
+
+## Your Answers
+
+```{r}
+#| label: your-answers-1
+#| echo: false
+learnr2::question(
+  "How many minutes, approximately, did it take you to complete this
+  tutorial? For example, an hour and a half would be 90 minutes.",
+  type = "reflection_editable",
+  validate = "integer"
+)
+```
+
+```{r}
+#| label: your-answers-2
+#| echo: false
+learnr2::download_answers_button(filename_prefix = "sparse-modeling-and-lasso")
+```

@@ -1,0 +1,1195 @@
+---
+title: "Random Forests and Boosting"
+subtitle: "Reducing variance with decorrelated random-forest trees on 4,601 emails and reducing bias with slow-learning gradient boosting on 1,822 ALS patients."
+format: live-html
+engine: knitr
+toc: true
+toc-depth: 2
+learnr2:
+  ordering: 17
+---
+
+{{< include _extensions/r-wasm/live/_knitr.qmd >}}
+
+```{r}
+#| label: setup
+#| include: false
+knitr::opts_chunk$set(out.width = "90%")
+library(tidyverse)
+library(CASIdata)
+library(ranger)
+library(gbm)
+library(rpart)
+library(scales)
+dir.create("data", showWarnings = FALSE)
+file.copy(
+  system.file("tutorials", "glms-and-trees", "data", "spam.csv", package = "efron.inference"),
+  "data/spam.csv"
+)
+```
+
+## Student Information
+
+```{r}
+#| label: student-information-1
+#| echo: false
+learnr2::student_info()
+```
+
+## Introduction
+
+This tutorial covers Chapter 17: Random Forests and Boosting from [*Computer Age Statistical Inference: Algorithms, Evidence, and Data Science*](https://hastie.su.domains/CASI/) by Bradley Efron and Trevor Hastie. You will learn how random forests average deep, split-randomized trees to slash prediction variance—supplying out-of-bag error rates, permutation variable importance, and infinitesimal-jackknife standard errors across `4,601` emails—and how gradient boosting sums shallow, shrunken residual trees to forecast disease progression across `1,822` ALS patients and `369` clinical predictors.
+
+Open this tutorial in Chrome or Edge so voice recording works.
+
+### Exercise 1
+
+You should be doing this tutorial in a repo named `random-forests-and-boosting`. If you are not, create one and then connect to it.
+
+Create a new file, `analysis.qmd`, with the title `"Random Forests and Boosting"` and your name as the author. In a bash Terminal, render it:
+
+```bash
+quarto render analysis.qmd
+```
+
+Open `analysis.html` with Live Server (right-click it in the Explorer → **Open with Live Server**) and keep the tab open. It refreshes on every render. Going forward, we will just tell you to "Render" when we want you to take these steps.
+
+Create a `.gitignore` with `analysis_files` followed by a blank line. Commit and push. Use AI however you like.
+
+If `show_file()` fails, it is probably because you have not yet loaded `library(learnr2)` in the R Terminal.
+
+In the R Terminal, run `show_file(".gitignore")`. CP/CR.
+
+```{r}
+#| label: introduction-1
+#| echo: false
+learnr2::question(
+  "You should be doing this tutorial in a repo named random-forests-and-boosting. If you are not, create one and then connect to it. Create a new file, analysis.qmd, with the title \"Random Forests and Boosting\" and your name as the author. In a bash Terminal, render it: quarto render analysis.qmd Open analysis.html with Live Server (right-click it in the Explorer -> Open with Live Server) and keep the tab open. It refreshes on every render. Going forward, we will just tell you to \"Render\" when we want you to take these steps. Create a .gitignore with analysis_files followed by a blank line. Commit and push. Use AI however you like. If show_file() fails, it is probably because you have not yet loaded library(learnr2) in the R Terminal. In the R Terminal, run show_file(\".gitignore\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+analysis_files
+```
+
+###
+
+A single regression or classification tree partitions feature space greedily into rectangular leaves, handling mixed data types and automatic variable selection yet suffering mediocre prediction accuracy. Combining hundreds of trees into an ensemble turns that fragile building block into two complementary prediction engines: random forests cut variance by averaging noisy deep trees, whereas boosting cuts bias by adding shrunken shallow trees to residuals.
+
+### Exercise 2
+
+Add a chunk to `analysis.qmd` that loads **[tidyverse](https://www.tidyverse.org/)**, **[CASIdata](https://friendly.github.io/CASIdata/)**, **[ranger](https://cran.r-project.org/package=ranger)**, **[gbm](https://cran.r-project.org/package=gbm)**, **[rpart](https://cran.r-project.org/package=rpart)**, and **[scales](https://scales.r-lib.org/)**, with `#| message: false` so startup messages stay out of the rendered page. Add `execute: echo: false` to the YAML header. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: introduction-2
+#| echo: false
+learnr2::question(
+  "Add a chunk to analysis.qmd that loads tidyverse, CASIdata, ranger, gbm, rpart, and scales, with #| message: false so startup messages stay out of the rendered page. Add execute: echo: false to the YAML header. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+#| message: false
+library(tidyverse)
+library(CASIdata)
+library(ranger)
+library(gbm)
+library(rpart)
+library(scales)
+```
+
+###
+
+Loading **tidyverse** attaches **[readr](https://readr.tidyverse.org/)**, **[dplyr](https://dplyr.tidyverse.org/)**, **[tidyr](https://tidyr.tidyverse.org/)**, **[purrr](https://purrr.tidyverse.org/)**, **[tibble](https://tibble.tidyverse.org/)**, **[stringr](https://stringr.tidyverse.org/)**, and **[ggplot2](https://ggplot2.tidyverse.org/)**. Alongside **rpart** for single recursive trees, **ranger** fits fast C++ bagged and random-forest ensembles with infinitesimal-jackknife standard errors, **gbm** fits forward-stagewise gradient-boosted trees, and **CASIdata** supplies the `1,822`-patient `als` clinical progression cohort.
+
+### Exercise 3
+
+Create a `data` directory at the top level of the `random-forests-and-boosting` repo.
+
+In the bash Terminal, run `ls`. CP/CR.
+
+```{r}
+#| label: introduction-3
+#| echo: false
+learnr2::question(
+  "Create a data directory at the top level of the random-forests-and-boosting repo. In the bash Terminal, run ls. CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+random-forests-and-boosting $ ls
+analysis.html  analysis.qmd  data
+```
+
+###
+
+Linear models and generalized linear models scale smoothly to large sample sizes $n$ and feature counts $p$, yet additive linear predictors miss complex multi-way interactions unless the analyst hand-crafts them. Tree ensembles discover nonlinear thresholds and interactions automatically while remaining assessable through out-of-bag validation and jackknife resampling.
+
+## Random forests, out-of-bag error, and jackknife variance on spam
+
+Filtering unwanted email across `57` word, punctuation, and capital-run frequencies exposes why a single bushy classification tree underperforms penalized linear models while an ensemble of decorrelated trees surpasses both. This section compares a cross-validated **rpart** tree, bagged trees, and a random forest on `4,601` Hewlett-Packard Labs messages (`3,065` training and `1,536` held-out test emails), auditing out-of-bag (`OOB`) error, Wager-Hastie-Efron jackknife standard errors, and permutation variable importance.
+
+### Exercise 1
+
+Download `spam.csv` from `https://github.com/learnr2-tutorials/efron.inference/raw/refs/heads/main/inst/tutorials/glms-and-trees/data/spam.csv` into your `data/` directory.
+
+In the bash Terminal, run `ls data`. CP/CR.
+
+```{r}
+#| label: random-forests-out-of-bag-error-and-jackknife-variance-on-spam-1
+#| echo: false
+learnr2::question(
+  "Download spam.csv from https://github.com/learnr2-tutorials/efron.inference/raw/refs/heads/main/inst/tutorials/glms-and-trees/data/spam.csv into your data/ directory. In the bash Terminal, run ls data. CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+random-forests-and-boosting $ ls data
+spam.csv
+```
+
+###
+
+Assembled at Hewlett-Packard Labs from researcher George Forman's inbox, `spam.csv` pairs binary `spam` labels (`TRUE` for spam, `FALSE` for legitimate `"ham"`) and the official `testid` split indicator with `48` keyword percentages, `6` punctuation percentages (`ch;` through `ch#`), and `3` capital-letter run-length summaries (`crl.ave`, `crl.long`, `crl.tot`).
+
+### Exercise 2
+
+Add a new chunk to `analysis.qmd` that reads `data/spam.csv` without column-type messages and prints the tibble. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: random-forests-out-of-bag-error-and-jackknife-variance-on-spam-2
+#| echo: false
+learnr2::question(
+  "Add a new chunk to analysis.qmd that reads data/spam.csv without column-type messages and prints the tibble. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: random-forests-out-of-bag-error-and-jackknife-variance-on-spam-2-answer
+#| echo: true
+read_csv("data/spam.csv", show_col_types = FALSE)
+```
+
+###
+
+Notice non-syntactic column names such as `3d`, `000`, `ch!`, and `ch$` alongside standard words like `make` and `remove`. Passing `dependent.variable.name = "spam"` to `ranger()` handles punctuation and leading-digit predictor names directly without renaming columns.
+
+### Exercise 3
+
+Replace the code in that chunk to read `data/spam.csv` and summarize `n_emails`, `n_predictors` (`ncol` minus `2`), `n_train` (`!testid`), `n_test` (`testid`), `spam_prop_train`, and `spam_prop_test`, rounding both proportions to `3` decimal places. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: random-forests-out-of-bag-error-and-jackknife-variance-on-spam-3
+#| echo: false
+learnr2::question(
+  "Replace the code in that chunk to read data/spam.csv and summarize n_emails, n_predictors (ncol minus 2), n_train (!testid), n_test (testid), spam_prop_train, and spam_prop_test, rounding both proportions to 3 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: random-forests-out-of-bag-error-and-jackknife-variance-on-spam-3-answer
+#| echo: true
+spam_raw <- read_csv("data/spam.csv", show_col_types = FALSE)
+spam_raw |>
+  summarize(
+    n_emails = n(),
+    n_predictors = ncol(spam_raw) - 2L,
+    n_train = sum(!testid),
+    n_test = sum(testid),
+    spam_prop_train = round(mean(spam[!testid]), 3),
+    spam_prop_test = round(mean(spam[testid]), 3)
+  )
+```
+
+###
+
+The `4,601` emails split into `3,065` training messages (`39.7%` spam) and `1,536` test messages (`38.7%` spam) across $p = 57$ candidate predictors. For classification, Leo Breiman's rule of thumb restricts each random-forest node split to $m = \lfloor\sqrt{p}\rfloor = \lfloor\sqrt{57}\rfloor = 7$ randomly drawn predictors, whereas pure bootstrap aggregation (*bagging*) searches all $m = 57$ predictors at every split.
+
+### Exercise 4
+
+Replace the code in that chunk to recode `spam` as a factor with levels `c("ham", "spam")`, split `data/spam.csv` into `spam_train` (`!testid`) and `spam_test` (`testid`) after dropping `testid`, and fit three classifiers on `spam_train`:
+
+1. `tree_fit`: a `10`-fold cross-validation-pruned **rpart** tree (`set.seed(1)`, `rpart(spam ~ ., method = "class", cp = 0.002)` pruned at `which.min(cptable[, "xerror"])`).
+2. `bag_fit`: `200` bagged trees via `ranger(dependent.variable.name = "spam", data = spam_train, mtry = 57, num.trees = 200, seed = 1)`.
+3. `rf_fit`: a `200`-tree random forest via `ranger(dependent.variable.name = "spam", data = spam_train, mtry = 7, num.trees = 200, importance = "permutation", keep.inbag = TRUE, seed = 1)`.
+
+Print a three-row comparison tibble with `model`, `mtry`, `trees`, `oob_error` (`NA` for the single tree), and `test_error` rounded to `4` decimal places. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: random-forests-out-of-bag-error-and-jackknife-variance-on-spam-4
+#| echo: false
+learnr2::question(
+  "Replace the code in that chunk to recode spam as a factor with levels c(\"ham\", \"spam\"), split data/spam.csv into spam_train (!testid) and spam_test (testid) after dropping testid, and fit three classifiers on spam_train: tree_fit (a 10-fold CV-pruned rpart tree with set.seed(1) and cp = 0.002), bag_fit (ranger with mtry = 57, num.trees = 200, seed = 1), and rf_fit (ranger with mtry = 7, num.trees = 200, importance = \"permutation\", keep.inbag = TRUE, seed = 1). Print a three-row comparison tibble with model, mtry, trees, oob_error, and test_error rounded to 4 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: random-forests-out-of-bag-error-and-jackknife-variance-on-spam-4-answer
+#| echo: true
+spam_df <- read_csv("data/spam.csv", show_col_types = FALSE) |>
+  mutate(spam = factor(if_else(spam, "spam", "ham"), levels = c("ham", "spam")))
+spam_train <- spam_df |> filter(!testid) |> select(-testid)
+spam_test <- spam_df |> filter(testid) |> select(-testid)
+
+set.seed(1)
+tree_raw <- rpart(spam ~ ., data = spam_train, method = "class", cp = 0.002)
+best_cp <- tree_raw$cptable[which.min(tree_raw$cptable[, "xerror"]), "CP"]
+tree_fit <- prune(tree_raw, cp = best_cp)
+
+bag_fit <- ranger(
+  dependent.variable.name = "spam",
+  data = spam_train,
+  mtry = 57,
+  num.trees = 200,
+  seed = 1
+)
+rf_fit <- ranger(
+  dependent.variable.name = "spam",
+  data = spam_train,
+  mtry = 7,
+  num.trees = 200,
+  importance = "permutation",
+  keep.inbag = TRUE,
+  seed = 1
+)
+
+tibble(
+  model = c("Single pruned tree (rpart)", "Bagging (mtry = 57)", "Random forest (mtry = 7)"),
+  mtry = c(57L, 57L, 7L),
+  trees = c(1L, 200L, 200L),
+  oob_error = round(c(NA_real_, bag_fit$prediction.error, rf_fit$prediction.error), 4),
+  test_error = round(c(
+    mean(predict(tree_fit, spam_test, type = "class") != spam_test$spam),
+    mean(predict(bag_fit, spam_test)$predictions != spam_test$spam),
+    mean(predict(rf_fit, spam_test)$predictions != spam_test$spam)
+  ), 4)
+)
+```
+
+###
+
+Even after cross-validated pruning to `24` leaves, a single tree misclassifies `8.85%` of the `1,536` test emails—worse than both linear Lasso (`7.1%`) and quadratic-interaction Lasso (`5.7%`) from Chapter 16. Averaging `200` bootstrap trees cuts test error to `5.34%` under bagging (`oob_error = 0.0587`) and down to `4.69%` under the `mtry = 7` random forest (`oob_error = 0.0525`), cutting the single tree's errors nearly in half.
+
+### Exercise 5
+
+Record a spoken explanation describing what that three-model comparison table shows for `mtry`, out-of-bag error, and held-out test misclassification error.
+
+```{r}
+#| label: random-forests-out-of-bag-error-and-jackknife-variance-on-spam-5
+#| echo: false
+learnr2::question(
+  "Record a spoken explanation describing what that three-model comparison table shows for mtry, out-of-bag error, and held-out test misclassification error.",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+A single pruned `rpart()` tree checking all `57` predictors misclassifies `8.85%` of the `1,536` test emails. Averaging `200` unpruned bootstrap trees lowers out-of-bag error to `5.87%` and test error to `5.34%` under bagging (`mtry = 57`), and restricting splits to `mtry = 7` random predictors lowers out-of-bag error further to `5.25%` and test error to `4.69%`.
+
+###
+
+Deep unpruned trees have low bias because each leaf isolates a tiny, adaptive neighborhood of training emails around $x_0$, yet any single tree has high variance because one early split shift alters the entire subtree below it. Averaging $B$ identically distributed trees with variance $\sigma^2$ and pairwise correlation $\rho$ yields ensemble variance $\rho\sigma^2 + \frac{1 - \rho}{B}\sigma^2$, so as $B$ grows large the second term vanishes and pairwise tree correlation $\rho$ sets the variance floor.
+
+### Exercise 6
+
+Keep that model-fitting chunk in `analysis.qmd` and start a new working chunk below it. Extract all `200` individual tree predictions on `spam_test` (`predict(..., data = spam_test, predict.all = TRUE)$predictions == 2L`) for `bag_fit` and `rf_fit`, and print a two-row tibble comparing `ensemble`, `one_tree_test_err` (mean single-tree misclassification rate), `one_tree_var` ($\hat{\sigma}^2$, mean across-tree variance), `tree_cor_rho` ($\hat{\rho}$, mean off-diagonal correlation across the `200` trees, rounded to `3` decimal places), and `avg_vote_var` ($\hat{\rho}\hat{\sigma}^2 + \frac{1-\hat{\rho}}{200}\hat{\sigma}^2$), rounding errors and variances to `4` decimal places. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: random-forests-out-of-bag-error-and-jackknife-variance-on-spam-6
+#| echo: false
+learnr2::question(
+  "Keep that model-fitting chunk in analysis.qmd and start a new working chunk below it. Extract all 200 individual tree predictions on spam_test (predict(..., data = spam_test, predict.all = TRUE)$predictions == 2L) for bag_fit and rf_fit, and print a two-row tibble comparing ensemble, one_tree_test_err (mean single-tree misclassification rate), one_tree_var (mean across-tree variance), tree_cor_rho (mean off-diagonal correlation across the 200 trees, rounded to 3 decimal places), and avg_vote_var (rho * sigma^2 + (1 - rho) * sigma^2 / 200), rounding errors and variances to 4 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: random-forests-out-of-bag-error-and-jackknife-variance-on-spam-6-answer
+#| echo: true
+bag_votes <- predict(bag_fit, data = spam_test, predict.all = TRUE)$predictions == 2L
+rf_votes <- predict(rf_fit, data = spam_test, predict.all = TRUE)$predictions == 2L
+cor_bag <- cor(bag_votes)
+cor_rf <- cor(rf_votes)
+rho_bag <- mean(cor_bag[upper.tri(cor_bag)])
+rho_rf <- mean(cor_rf[upper.tri(cor_rf)])
+var_bag <- mean(apply(bag_votes, 2, var))
+var_rf <- mean(apply(rf_votes, 2, var))
+
+tibble(
+  ensemble = c("Bagging (mtry = 57)", "Random forest (mtry = 7)"),
+  one_tree_test_err = round(c(
+    mean(bag_votes != (spam_test$spam == "spam")),
+    mean(rf_votes != (spam_test$spam == "spam"))
+  ), 4),
+  one_tree_var = round(c(var_bag, var_rf), 4),
+  tree_cor_rho = round(c(rho_bag, rho_rf), 3),
+  avg_vote_var = round(c(
+    rho_bag * var_bag + (1 - rho_bag) * var_bag / 200,
+    rho_rf * var_rf + (1 - rho_rf) * var_rf / 200
+  ), 4)
+)
+```
+
+###
+
+Each individual `mtry = 7` tree is slightly weaker on its own than an `mtry = 57` bagged tree (`11.30%` vs `10.00%` single-tree test error), because `50` of the `57` features are withheld at every split. Yet withholding dominant features like `ch$` and `remove` from `88%` of root splits drops inter-tree correlation $\hat{\rho}$ from `0.764` to `0.700`, lowering ensemble vote variance from `0.1834` (`0.183` at `3` digits) to `0.1680` (`0.168`) and producing a sharper majority vote.
+
+### Exercise 7
+
+In your own words, restate from the recent knowledge drops why restricting candidate split variables (`mtry = 7` instead of `57`) enables a random forest to outperform pure bagging through inter-tree correlation $\rho$.
+
+```{r}
+#| label: random-forests-out-of-bag-error-and-jackknife-variance-on-spam-7
+#| echo: false
+learnr2::question(
+  "In your own words, restate from the recent knowledge drops why restricting candidate split variables (mtry = 7 instead of 57) enables a random forest to outperform pure bagging through inter-tree correlation rho.",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+When averaging $B$ trees with variance $\sigma^2$ and pairwise correlation $\rho$, ensemble variance equals $\rho\sigma^2 + \frac{1-\rho}{B}\sigma^2$, so once $B$ is large, correlation $\rho$ limits how much averaging can reduce variance. Under pure bagging (`mtry = 57`), nearly every bootstrap tree splits at the top on the same dominant predictors (`ch$` and `remove`), keeping $\hat{\rho} = 0.764$, whereas sampling only `mtry = 7` candidate predictors at each node decorrelates the trees down to $\hat{\rho} = 0.700$ and lowers ensemble variance despite slightly noisier individual trees.
+
+###
+
+Unlike boosting, increasing the number of trees $B$ in a random forest cannot cause overfitting: $B$ simply drives the Monte Carlo term $\frac{1 - \rho}{B}\sigma^2$ toward zero until predictions stabilize around the $B = \infty$ bootstrap expectation.
+
+### Exercise 8
+
+Each bootstrap sample draws $n$ rows with replacement, leaving any training email $(x_i, y_i)$ unsampled with probability $(1 - 1/n)^n \to e^{-1} \approx 0.3679$. Averaging only the trees $b$ with $w_{bi}^* = 0$ defines the out-of-bag predictor $\hat{r}_{\text{rf}}^{(i)}(x_i)$ with zero extra model refitting.
+
+Replace the code in your working chunk to combine `rf_fit$inbag.counts` with `predict(rf_fit, data = spam_train, predict.all = TRUE)` and `predict(rf_fit, data = spam_test, predict.all = TRUE)` across tree milestones `c(5, 10, 25, 50, 100, 200)`, printing `trees`, `mean_oob_frac` (empirical fraction of zero in-bag counts), `valid_emails` (training emails out-of-bag at least once by tree `b`), `oob_error`, and `test_error` rounded to `4` decimal places. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: random-forests-out-of-bag-error-and-jackknife-variance-on-spam-8
+#| echo: false
+learnr2::question(
+  "Replace the code in your working chunk to combine rf_fit$inbag.counts with predict(rf_fit, data = spam_train, predict.all = TRUE) and predict(rf_fit, data = spam_test, predict.all = TRUE) across tree milestones c(5, 10, 25, 50, 100, 200), printing trees, mean_oob_frac (empirical fraction of zero in-bag counts), valid_emails (training emails out-of-bag at least once by tree b), oob_error, and test_error rounded to 4 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: random-forests-out-of-bag-error-and-jackknife-variance-on-spam-8-answer
+#| echo: true
+inbag_mat <- do.call(cbind, rf_fit$inbag.counts)
+oob_mask <- inbag_mat == 0L
+train_votes <- (predict(rf_fit, data = spam_train, predict.all = TRUE)$predictions == 2L) * oob_mask
+rf_test_votes <- predict(rf_fit, data = spam_test, predict.all = TRUE)$predictions == 2L
+
+cum_oob_votes <- train_votes
+cum_oob_cnt <- oob_mask * 1L
+cum_test_votes <- rf_test_votes * 1L
+for (b in 2:200) {
+  cum_oob_votes[, b] <- cum_oob_votes[, b - 1L] + cum_oob_votes[, b]
+  cum_oob_cnt[, b] <- cum_oob_cnt[, b - 1L] + cum_oob_cnt[, b]
+  cum_test_votes[, b] <- cum_test_votes[, b - 1L] + cum_test_votes[, b]
+}
+y_tr <- spam_train$spam == "spam"
+y_te <- spam_test$spam == "spam"
+
+tibble(trees = c(5L, 10L, 25L, 50L, 100L, 200L)) |>
+  mutate(
+    mean_oob_frac = round(mean(oob_mask[, seq_len(max(trees))]), 4),
+    valid_emails = map_int(trees, ~ sum(cum_oob_cnt[, .x] > 0L)),
+    oob_error = map_dbl(trees, function(b) {
+      ok <- cum_oob_cnt[, b] > 0L
+      round(mean((cum_oob_votes[ok, b] / cum_oob_cnt[ok, b] > 0.5) != y_tr[ok]), 4)
+    }),
+    test_error = map_dbl(trees, ~ round(mean((cum_test_votes[, .x] / .x > 0.5) != y_te), 4))
+  )
+```
+
+###
+
+Across all `3,065` training emails and `200` trees, the empirical unsampled rate `0.3678` matches $e^{-1} = 0.3679$ to `4` decimal places (`73.6` out-of-bag trees per email at `B = 200`). By `25` trees every training email has at least one out-of-bag prediction, and `oob_error` falls from `10.30%` at `5` trees to `5.12%`–`5.32%` at `100`–`200` trees—closely tracking held-out `test_error` (`4.62%` at `200` trees) as an automatic leave-one-out cross-validation substitute.
+
+### Exercise 9
+
+Those same in-bag frequency vectors $w_b^*$ also measure sampling uncertainty for every individual probability forecast $\hat{r}_{\text{rf}}(x_0)$ without refitting the forest. Replace the code in your working chunk to fit `rf_prob` (`ranger(..., mtry = 7, num.trees = 200, probability = TRUE, keep.inbag = TRUE, seed = 1)`), call `predict(rf_prob, data = spam_test, type = "se")`, and compare test emails in `"Decision boundary [0.25, 0.75]"` against `"Confident (<0.25 or >0.75)"` by printing `zone`, `n_emails`, `mean_ij_se` and `max_ij_se` (rounded to `3` decimal places), and `error_rate` (rounded to `4` decimal places). Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: random-forests-out-of-bag-error-and-jackknife-variance-on-spam-9
+#| echo: false
+learnr2::question(
+  "Replace the code in your working chunk to fit rf_prob (ranger(..., mtry = 7, num.trees = 200, probability = TRUE, keep.inbag = TRUE, seed = 1)), call predict(rf_prob, data = spam_test, type = \"se\"), and compare test emails in \"Decision boundary [0.25, 0.75]\" against \"Confident (<0.25 or >0.75)\" by printing zone, n_emails, mean_ij_se and max_ij_se (rounded to 3 decimal places), and error_rate (rounded to 4 decimal places). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: random-forests-out-of-bag-error-and-jackknife-variance-on-spam-9-answer
+#| echo: true
+rf_prob <- ranger(
+  dependent.variable.name = "spam",
+  data = spam_train,
+  mtry = 7,
+  num.trees = 200,
+  probability = TRUE,
+  keep.inbag = TRUE,
+  seed = 1
+)
+ij_out <- predict(rf_prob, data = spam_test, type = "se")
+
+tibble(
+  actual = spam_test$spam,
+  prob_spam = ij_out$predictions[, "spam"],
+  ij_se = ij_out$se[, "spam"],
+  misclassified = (prob_spam > 0.5) != (actual == "spam")
+) |>
+  mutate(
+    zone = if_else(
+      between(prob_spam, 0.25, 0.75),
+      "Decision boundary [0.25, 0.75]",
+      "Confident (<0.25 or >0.75)"
+    )
+  ) |>
+  summarize(
+    n_emails = n(),
+    mean_ij_se = round(mean(ij_se), 3),
+    max_ij_se = round(max(ij_se), 3),
+    error_rate = round(mean(misclassified), 4),
+    .by = zone
+  )
+```
+
+###
+
+Developed by Stefan Wager, Trevor Hastie, and Bradley Efron in [*Confidence Intervals for Random Forests: The Jackknife and the Infinitesimal Jackknife*](https://jmlr.org/papers/v15/wager14a.html), `type = "se"` computes $\widehat{V}_{\text{uIJ}} = \sum_{i=1}^n \widehat{\text{cov}}_i^2 - \frac{n}{B}\hat{v}(x_0)$, where $\widehat{\text{cov}}_i = \frac{1}{B}\sum_{b=1}^B (w_{bi}^* - 1)\{\hat{r}_b(x_0) - \hat{r}_{\text{rf}}(x_0)\}$ and subtracting $\frac{n}{B}\hat{v}(x_0)$ removes upward finite-$B$ Jensen bias. Across the `214` ambiguous boundary emails (`[0.25, 0.75]`), average standard error nearly doubles (`0.147` vs `0.079`, peaking at `0.414`) and misclassification jumps `18`-fold from `1.51%` to `27.10%`.
+
+### Exercise 10
+
+Open the black box by inspecting permutation variable importance stored in `rf_fit$variable.importance`, which measures how much out-of-bag classification accuracy drops when each predictor's values are randomly shuffled across out-of-bag emails. Replace the code in your working chunk to rank all `57` predictors, label `feature_type` (`"Capital-Run Metric"` for `crl.*`, `"Character Frequency"` for `ch*`, and `"Word Frequency"` otherwise), and print the top `12` rows with `predictor`, `feature_type`, `oob_acc_drop` (rounded to `4` decimal places), and `rel_importance` (`100 * oob_acc_drop / max(oob_acc_drop)`, rounded to `1` decimal place). Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: random-forests-out-of-bag-error-and-jackknife-variance-on-spam-10
+#| echo: false
+learnr2::question(
+  "Replace the code in your working chunk to rank all 57 predictors in rf_fit$variable.importance, label feature_type (\"Capital-Run Metric\" for crl.*, \"Character Frequency\" for ch*, and \"Word Frequency\" otherwise), and print the top 12 rows with predictor, feature_type, oob_acc_drop (rounded to 4 decimal places), and rel_importance (100 * oob_acc_drop / max(oob_acc_drop), rounded to 1 decimal place). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: random-forests-out-of-bag-error-and-jackknife-variance-on-spam-10-answer
+#| echo: true
+enframe(rf_fit$variable.importance, name = "predictor", value = "oob_acc_drop") |>
+  arrange(desc(oob_acc_drop)) |>
+  mutate(
+    feature_type = case_when(
+      str_starts(predictor, "crl\\.") ~ "Capital-Run Metric",
+      str_starts(predictor, "ch") ~ "Character Frequency",
+      TRUE ~ "Word Frequency"
+    ),
+    rel_importance = round(100 * oob_acc_drop / max(oob_acc_drop), 1),
+    oob_acc_drop = round(oob_acc_drop, 4)
+  ) |>
+  slice_head(n = 12) |>
+  select(predictor, feature_type, oob_acc_drop, rel_importance)
+```
+
+###
+
+Shuffling longest capital run `crl.long` alone raises out-of-bag error by `4.11` percentage points (`0.0411`, relative importance `100.0`), closely trailed by exclamation marks `ch!` (`0.0392`, `95.2`), workplace keyword `hp` (`0.0380`, `92.5`), `remove` (`0.0358`, `87.1`), and dollar signs `ch$` (`0.0347`, `84.3`). Because `mtry = 7` withholds top splitters at most nodes, correlated capital-run features (`crl.tot` at `69.5` and `crl.ave` at `67.5`) share substantial importance—analogous to how ridge regression shares weight across correlated predictors.
+
+### Exercise 11
+
+Make a rough horizontal lollipop chart (`geom_segment()` from `0` plus `geom_point()`) of the top `20` random-forest predictors from `rf_fit$variable.importance`, mapping `oob_acc_drop` to `x` and `reorder(predictor, oob_acc_drop)` to `y`. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: random-forests-out-of-bag-error-and-jackknife-variance-on-spam-11
+#| echo: false
+learnr2::question(
+  "Make a rough horizontal lollipop chart (geom_segment() from 0 plus geom_point()) of the top 20 random-forest predictors from rf_fit$variable.importance, mapping oob_acc_drop to x and reorder(predictor, oob_acc_drop) to y. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: random-forests-out-of-bag-error-and-jackknife-variance-on-spam-11-answer
+#| echo: true
+#| fig-alt: "Horizontal lollipop plot of random-forest out-of-bag accuracy drop (0.005 to 0.041) for the top 20 email predictors across 3,065 training emails. Five features lead tightly between 0.035 and 0.041 (crl.long, ch!, hp, remove, ch$), followed by a middle tier from crl.tot (0.029) to your (0.021) and a gradual tail down to internet (0.005)."
+enframe(rf_fit$variable.importance, name = "predictor", value = "oob_acc_drop") |>
+  slice_max(oob_acc_drop, n = 20) |>
+  ggplot(aes(x = oob_acc_drop, y = reorder(predictor, oob_acc_drop))) +
+  geom_segment(aes(x = 0, xend = oob_acc_drop, yend = predictor), color = "gray55") +
+  geom_point(size = 2.4)
+```
+
+###
+
+Notice the three distinct tiers across the `20` predictors: a five-feature lead pack (`0.035` to `0.041`), a five-feature secondary cluster (`crl.tot`, `crl.ave`, `free`, `george`, `your` between `0.021` and `0.029`), and a ten-word tail (`edu` down to `internet` below `0.012`).
+
+### Exercise 12
+
+Polish that `20`-predictor permutation-importance chart into a finished graphic. Color segments and points by `feature_type` (`"Capital-Run Metric"`, `"Character Frequency"`, `"Word Frequency"`), format the x-axis with `label_percent(accuracy = 0.1)`, apply `theme_minimal()` with the legend on top, and include a clear title, a takeaway subtitle citing the `4.69%` random-forest test error (`mtry = 7`) and the top five features (`crl.long` at `+4.1%` through `ch$` at `+3.5%`), readable axis labels, and a source caption. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: random-forests-out-of-bag-error-and-jackknife-variance-on-spam-12
+#| echo: false
+learnr2::question(
+  "Polish that 20-predictor permutation-importance chart into a finished graphic. Color segments and points by feature_type (\"Capital-Run Metric\", \"Character Frequency\", \"Word Frequency\"), format the x-axis with label_percent(accuracy = 0.1), apply theme_minimal() with the legend on top, and include a clear title, a takeaway subtitle citing the 4.69% random-forest test error (mtry = 7) and the top five features (crl.long at +4.1% through ch$ at +3.5%), readable axis labels, and a source caption. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: random-forests-out-of-bag-error-and-jackknife-variance-on-spam-12-answer
+#| echo: true
+#| fig-alt: "Polished horizontal lollipop chart of out-of-bag classification accuracy drop (0.5% to 4.1%) for the top 20 predictors in the 200-tree spam random forest (mtry = 7), color-coded into Capital-Run Metrics, Character Frequencies, and Word Frequencies. Longest capital run crl.long (+4.1%), exclamation marks ch! (+3.9%), hp (+3.8%), remove (+3.6%), and dollar signs ch$ (+3.5%) drive the ensemble's 4.69% held-out test error."
+enframe(rf_fit$variable.importance, name = "predictor", value = "oob_acc_drop") |>
+  slice_max(oob_acc_drop, n = 20) |>
+  mutate(
+    feature_type = case_when(
+      str_starts(predictor, "crl\\.") ~ "Capital-Run Metric",
+      str_starts(predictor, "ch") ~ "Character Frequency",
+      TRUE ~ "Word Frequency"
+    ),
+    predictor = reorder(predictor, oob_acc_drop)
+  ) |>
+  ggplot(aes(x = oob_acc_drop, y = predictor, color = feature_type)) +
+  geom_segment(aes(x = 0, xend = oob_acc_drop, yend = predictor), linewidth = 0.75) +
+  geom_point(size = 2.7) +
+  scale_x_continuous(labels = label_percent(accuracy = 0.1)) +
+  scale_color_manual(
+    values = c(
+      "Capital-Run Metric" = "#b83280",
+      "Character Frequency" = "#d97706",
+      "Word Frequency" = "#2b6cb0"
+    )
+  ) +
+  theme_minimal() +
+  theme(legend.position = "top") +
+  labs(
+    title = "Top 20 Random-Forest Permutation Predictors for Email Spam",
+    subtitle = "Split-randomized trees (mtry = 7, 4.69% test error) share top signal across\ncrl.long (+4.1% OOB drop), ch! (+3.9%), hp (+3.8%), remove (+3.6%), and ch$ (+3.5%)",
+    x = "Out-of-Bag Classification Accuracy Drop Under Random Permutation",
+    y = "Email Predictor",
+    color = NULL,
+    caption = "Source: Hopkins et al. (1999) Hewlett-Packard Labs spam corpus (3,065 training and 1,536 test emails, 200 trees; Efron and Hastie, 2016)"
+  )
+```
+
+###
+
+All three capital-run metrics (`crl.long`, `crl.tot`, `crl.ave`) land in the top `7` predictors alongside two punctuation markers (`ch!`, `ch$`) and `15` promotional or workplace keywords (`hp`, `remove`, `free`, `george`, `your`, `edu`), showing how random forests synthesize lexical, typographic, and recipient-specific evidence without manual feature scaling.
+
+### Exercise 13
+
+Describe out loud what your finished `20`-predictor random-forest permutation-importance graphic shows.
+
+```{r}
+#| label: random-forests-out-of-bag-error-and-jackknife-variance-on-spam-13
+#| echo: false
+learnr2::question(
+  "Describe out loud what your finished 20-predictor random-forest permutation-importance graphic shows.",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+The horizontal lollipop chart ranks the `20` strongest predictors in the `200`-tree `mtry = 7` spam random forest by how much out-of-bag classification accuracy drops when each column is randomly permuted, color-coded by predictor type. Five features lead between `3.5%` and `4.1%`—longest capital run `crl.long` (`4.1%`), exclamation marks `ch!` (`3.9%`), `hp` (`3.8%`), `remove` (`3.6%`), and dollar signs `ch$` (`3.5%`)—helping drive held-out test error down to `4.69%`.
+
+###
+
+Random forests need almost no tuning beyond choosing $m \approx \sqrt{p}$ (or $p/3$ in regression) and making $B$ large enough for out-of-bag error to settle. Gradient boosting trades that automatic behavior for slightly sharper accuracy when tree depth $d$, shrinkage $\epsilon$, and stopping step $B$ are tuned together.
+
+### Exercise 14
+
+Commit `analysis.qmd` with the message below, and push.
+
+```default
+Compare spam trees, bagging, and random forest
+```
+
+In the bash Terminal, run `git log --oneline -3`. CP/CR.
+
+```{r}
+#| label: random-forests-out-of-bag-error-and-jackknife-variance-on-spam-14
+#| echo: false
+learnr2::question(
+  "Commit analysis.qmd with the message below, and push. Compare spam trees, bagging, and random forest In the bash Terminal, run git log --oneline -3. CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+c94b217 (HEAD -> main, origin/main) Compare spam trees, bagging, and random forest
+3e10a82 Initial commit
+```
+
+###
+
+Where random forests grow independent maximal-depth trees in parallel to attack variance, gradient boosting grows shallow trees sequentially—each new tree fitting the negative loss gradient of the ensemble built so far.
+
+## Gradient boosting and slow learning on ALS progression
+
+Amyotrophic lateral sclerosis (`ALS`, Lou Gehrig's disease) erodes motor function at widely varying speeds across patients. Using the `1,822`-patient DREAM clinical challenge cohort (`als` in **CASIdata**), this section predicts functional rating slope `dFRS` from `369` clinical and longitudinal predictors via squared-error gradient boosting, contrasting additive stumps (`d = 1`) against interaction trees (`d = 3`) and aggressive updates (`shrinkage = 0.20`) against slow-learning regularization (`shrinkage = 0.05`).
+
+### Exercise 1
+
+Start a new chunk in `analysis.qmd` that loads `data(als, package = "CASIdata")` and prints `as_tibble(als)`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: gradient-boosting-and-slow-learning-on-als-progression-1
+#| echo: false
+learnr2::question(
+  "Start a new chunk in analysis.qmd that loads data(als, package = \"CASIdata\") and prints as_tibble(als). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: gradient-boosting-and-slow-learning-on-als-progression-1-answer
+#| echo: true
+data(als, package = "CASIdata")
+as_tibble(als)
+```
+
+###
+
+Curated by Lester Mackey and Lilly Fang for the 2012 DREAM prize challenge, `als` records a logical `testset` split flag, functional rating progression slope `dFRS` (where less negative values indicate slower decline and better prognosis), `Onset.Delta` (days between symptom onset and baseline, stored as negative integers), binary symptom and family-history indicators, and longitudinal vital-sign slopes.
+
+### Exercise 2
+
+Replace the code in that chunk to summarize `als` with `n_patients`, `n_predictors` (`ncol(als) - 2L`), `n_train` (`!testset`), `n_test` (`testset`), `mean_dFRS` and `sd_dFRS` (rounded to `3` decimal places), and `null_test_mse` (mean squared error on `testset` when predicting the training mean `mean(dFRS[!testset])`, rounded to `4` decimal places). Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: gradient-boosting-and-slow-learning-on-als-progression-2
+#| echo: false
+learnr2::question(
+  "Replace the code in that chunk to summarize als with n_patients, n_predictors (ncol(als) - 2L), n_train (!testset), n_test (testset), mean_dFRS and sd_dFRS (rounded to 3 decimal places), and null_test_mse (mean squared error on testset when predicting the training mean mean(dFRS[!testset]), rounded to 4 decimal places). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: gradient-boosting-and-slow-learning-on-als-progression-2-answer
+#| echo: true
+data(als, package = "CASIdata")
+als_df <- as_tibble(als)
+als_df |>
+  summarize(
+    n_patients = n(),
+    n_predictors = ncol(als_df) - 2L,
+    n_train = sum(!testset),
+    n_test = sum(testset),
+    mean_dFRS = round(mean(dFRS), 3),
+    sd_dFRS = round(sd(dFRS), 3),
+    null_test_mse = round(mean((dFRS[testset] - mean(dFRS[!testset]))^2), 4)
+  )
+```
+
+###
+
+Across `1,822` patients (`1,197` training and `625` test) and `369` predictors, `dFRS` averages `-0.686` (`SD = 0.565`), and predicting the constant training mean yields a baseline test mean squared error of `0.3200`. Under squared-error loss $L(y_i, G) = \frac{1}{2}(y_i - G)^2$, the negative functional gradient $-\partial L / \partial G_{b-1}(x_i)$ equals the ordinary residual $r_i = y_i - \widehat{G}_{b-1}(x_i)$, so each boosting step fits a depth-$d$ regression tree $\tilde{g}_b$ to current residuals and updates $\widehat{G}_b(x) = \widehat{G}_{b-1}(x) + \epsilon\,\tilde{g}_b(x)$.
+
+### Exercise 3
+
+Replace the code in that chunk to split `als` into `als_train` (`!testset`) and `als_test` (`testset`) after dropping `testset`, and fit three `150`-tree squared-error `gbm()` models on `als_train` (`distribution = "gaussian"`, `n.trees = 150`, `keep.data = FALSE`, setting `set.seed(1)` immediately before each fit, using **gbm**'s default `bag.fraction = 0.5` stochastic subsampling):
+
+1. `gbm_stump`: `"Additive stumps (d = 1, eps = 0.05)"` (`interaction.depth = 1, shrinkage = 0.05`).
+2. `gbm_slow`: `"Interaction slow (d = 3, eps = 0.05)"` (`interaction.depth = 3, shrinkage = 0.05`).
+3. `gbm_fast`: `"Interaction fast (d = 3, eps = 0.20)"` (`interaction.depth = 3, shrinkage = 0.20`).
+
+Evaluate `predict(..., newdata = als_test, n.trees = 1:150)` across all three models into `als_curves` and summarize `model`, `depth`, `shrinkage`, `train_mse_150`, `min_test_mse`, `best_tree`, and `test_mse_150`, rounding all MSE columns to `4` decimal places. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: gradient-boosting-and-slow-learning-on-als-progression-3
+#| echo: false
+learnr2::question(
+  "Replace the code in that chunk to split als into als_train (!testset) and als_test (testset) after dropping testset, and fit three 150-tree squared-error gbm() models on als_train (distribution = \"gaussian\", n.trees = 150, keep.data = FALSE, setting set.seed(1) immediately before each fit): gbm_stump (interaction.depth = 1, shrinkage = 0.05), gbm_slow (interaction.depth = 3, shrinkage = 0.05), and gbm_fast (interaction.depth = 3, shrinkage = 0.20). Evaluate predict(..., newdata = als_test, n.trees = 1:150) across all three models into als_curves and summarize model, depth, shrinkage, train_mse_150, min_test_mse, best_tree, and test_mse_150, rounding all MSE columns to 4 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: gradient-boosting-and-slow-learning-on-als-progression-3-answer
+#| echo: true
+data(als, package = "CASIdata")
+als_train <- as_tibble(als) |> filter(!testset) |> select(-testset)
+als_test <- as_tibble(als) |> filter(testset) |> select(-testset)
+
+set.seed(1)
+gbm_stump <- gbm(
+  dFRS ~ .,
+  data = als_train,
+  distribution = "gaussian",
+  n.trees = 150,
+  interaction.depth = 1,
+  shrinkage = 0.05,
+  keep.data = FALSE
+)
+set.seed(1)
+gbm_slow <- gbm(
+  dFRS ~ .,
+  data = als_train,
+  distribution = "gaussian",
+  n.trees = 150,
+  interaction.depth = 3,
+  shrinkage = 0.05,
+  keep.data = FALSE
+)
+set.seed(1)
+gbm_fast <- gbm(
+  dFRS ~ .,
+  data = als_train,
+  distribution = "gaussian",
+  n.trees = 150,
+  interaction.depth = 3,
+  shrinkage = 0.20,
+  keep.data = FALSE
+)
+
+gbm_list <- list(
+  "Additive stumps (d = 1, eps = 0.05)" = gbm_stump,
+  "Interaction slow (d = 3, eps = 0.05)" = gbm_slow,
+  "Interaction fast (d = 3, eps = 0.20)" = gbm_fast
+)
+
+als_curves <- imap_dfr(gbm_list, function(m, nm) {
+  pr <- predict(m, newdata = als_test, n.trees = 1:150)
+  tibble(
+    model = nm,
+    depth = m$interaction.depth,
+    shrinkage = m$shrinkage,
+    trees = 1:150,
+    train_mse = m$train.error,
+    test_mse = colMeans((als_test$dFRS - pr)^2)
+  )
+})
+
+als_curves |>
+  summarize(
+    train_mse_150 = round(train_mse[150], 4),
+    min_test_mse = round(min(test_mse), 4),
+    best_tree = trees[which.min(test_mse)],
+    test_mse_150 = round(test_mse[150], 4),
+    .by = c(model, depth, shrinkage)
+  )
+```
+
+###
+
+Look at both tuning trade-offs at once: allowing three-split interaction trees under slow shrinkage (`d = 3, eps = 0.05`) beats additive stumps (`min_test_mse = 0.2601` at tree `84` vs `0.2649` at tree `147`), cutting `18.7%` off the `0.3200` null MSE. Quadrupling the step size to `eps = 0.20` slashes apparent `train_mse_150` down to `0.0891` yet peaks early at tree `9` (`0.2687`) before overfitting badly to `0.3057` by tree `150`.
+
+### Exercise 4
+
+Record a spoken explanation describing what that three-model `gbm()` table shows for training MSE, minimum test MSE, `best_tree`, and final `150`-tree test MSE across depth and shrinkage settings.
+
+```{r}
+#| label: gradient-boosting-and-slow-learning-on-als-progression-4
+#| echo: false
+learnr2::question(
+  "Record a spoken explanation describing what that three-model gbm() table shows for training MSE, minimum test MSE, best_tree, and final 150-tree test MSE across depth and shrinkage settings.",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+Slow-learning interaction trees (`d = 3, eps = 0.05`) achieve the lowest held-out error at `min_test_mse = 0.2601` (`best_tree = 84`, `test_mse_150 = 0.2639`), edging out slow-learning additive stumps (`d = 1, eps = 0.05`, `min_test_mse = 0.2649` at tree `147`). Fast shrinkage (`d = 3, eps = 0.20`) drives `train_mse_150` down to `0.0891` but reaches a worse best test MSE of `0.2687` at tree `9` and climbs to `0.3057` by tree `150` due to severe overfitting.
+
+###
+
+Unlike random forests—where trees are independent and $B$ never overfits—every boosted tree chases residuals left by earlier trees, so $B$, depth $d$, and shrinkage $\epsilon$ must balance bias reduction against overfitting.
+
+### Exercise 5
+
+Keep that `gbm()` model-fitting chunk in `analysis.qmd` and start a new working chunk below it. Extract variable relative influence from `gbm_slow` (`summary(gbm_slow, plotit = FALSE)`), which accumulates squared-error reductions across all splits and scales them to sum to `100`, and print the top `10` clinical predictors with `predictor`, `rel_influence` (rounded to `2` decimal places), and `active_predictors` (`sum(rel.inf > 0)` across all `369` columns). Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: gradient-boosting-and-slow-learning-on-als-progression-5
+#| echo: false
+learnr2::question(
+  "Keep that gbm() model-fitting chunk in analysis.qmd and start a new working chunk below it. Extract variable relative influence from gbm_slow (summary(gbm_slow, plotit = FALSE)), and print the top 10 clinical predictors with predictor, rel_influence (rounded to 2 decimal places), and active_predictors (sum(rel.inf > 0) across all 369 columns). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: gradient-boosting-and-slow-learning-on-als-progression-5-answer
+#| echo: true
+als_inf <- summary(gbm_slow, plotit = FALSE) |> as_tibble()
+als_inf |>
+  slice_head(n = 10) |>
+  transmute(
+    predictor = var,
+    rel_influence = round(rel.inf, 2),
+    active_predictors = sum(als_inf$rel.inf > 0)
+  )
+```
+
+###
+
+Across `150` depth-`3` trees, boosting automatically selects `153` of the `369` clinical predictors and ignores the remaining `216`. Diagnostic elapsed time `Onset.Delta` dominates at `21.40%` of total squared-error reduction—more than four times second-ranked early rating trajectory `alsfrs.score.slope` (`4.76%`) and six times recent weight change `last.slope.weight` (`3.28%`)—followed by respiratory (`last.slope.fvc.liters`), blood-pressure, and speech slopes.
+
+### Exercise 6
+
+With single-split stumps ($d = 1$), each tree splits on only one variable $x_j$, so grouping trees by split variable expresses the boosted ensemble as an adaptive generalized additive model $\widehat{G}_B(x) = \sum_{j=1}^p \hat{f}_j(x_j)$ without backfitting. Replace the code in your working chunk to evaluate `plot.gbm(gbm_stump, i.var = v, n.trees = 150, return.grid = TRUE)` across `c("Onset.Delta", "alsfrs.score.slope", "last.slope.weight")`, printing `predictor`, `low_x`, `fit_at_low_x`, `high_x`, `fit_at_high_x`, and `effect_span` (`max(y) - min(y)`), with `x` rounded to `2` decimals and fitted `dFRS` values rounded to `3` decimals. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: gradient-boosting-and-slow-learning-on-als-progression-6
+#| echo: false
+learnr2::question(
+  "Replace the code in your working chunk to evaluate plot.gbm(gbm_stump, i.var = v, n.trees = 150, return.grid = TRUE) across c(\"Onset.Delta\", \"alsfrs.score.slope\", \"last.slope.weight\"), printing predictor, low_x, fit_at_low_x, high_x, fit_at_high_x, and effect_span (max(y) - min(y)), with x rounded to 2 decimals and fitted dFRS values rounded to 3 decimals. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: gradient-boosting-and-slow-learning-on-als-progression-6-answer
+#| echo: true
+map_dfr(c("Onset.Delta", "alsfrs.score.slope", "last.slope.weight"), function(v) {
+  grid_v <- plot.gbm(gbm_stump, i.var = v, n.trees = 150, return.grid = TRUE)
+  tibble(
+    predictor = v,
+    low_x = round(grid_v[[1]][1], 2),
+    fit_at_low_x = round(grid_v$y[1], 3),
+    high_x = round(grid_v[[1]][nrow(grid_v)], 2),
+    fit_at_high_x = round(grid_v$y[nrow(grid_v)], 3),
+    effect_span = round(max(grid_v$y) - min(grid_v$y), 3)
+  )
+})
+```
+
+###
+
+Patients diagnosed years before study entry (`Onset.Delta = -2366` days) have a predicted progression slope of `-0.465`, whereas recently diagnosed patients (`Onset.Delta = -16` days) drop steeply at `-1.015` (`effect_span = 0.550` FRS units)—reflecting survivorship selection toward slower-progressing disease among long-surviving enrollees. Positive early rating slopes (`alsfrs.score.slope`) and recent weight gains (`last.slope.weight`) likewise lift predicted `dFRS` toward slower decline (`-0.744` to `-0.641`, and `-0.738` to `-0.671`).
+
+### Exercise 7
+
+In general, depth-$d$ trees permit up to $d$-way variable interactions (order $d - 1$), while small shrinkage $\epsilon \to 0$ turns forward-stagewise boosting into a nonparametric cousin of the Lasso regularization path (Chapter 16). Replace the code in your working chunk to filter `als_curves` at `trees = c(1, 10, 25, 50, 100, 150)`, pivoting wider to display `model` alongside `tree_1` through `tree_150` rounded to `4` decimal places. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: gradient-boosting-and-slow-learning-on-als-progression-7
+#| echo: false
+learnr2::question(
+  "Replace the code in your working chunk to filter als_curves at trees = c(1, 10, 25, 50, 100, 150), pivoting wider to display model alongside tree_1 through tree_150 rounded to 4 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: gradient-boosting-and-slow-learning-on-als-progression-7-answer
+#| echo: true
+als_curves |>
+  select(model, trees, test_mse) |>
+  filter(trees %in% c(1L, 10L, 25L, 50L, 100L, 150L)) |>
+  mutate(test_mse = round(test_mse, 4)) |>
+  pivot_wider(names_from = trees, values_from = test_mse, names_prefix = "tree_")
+```
+
+###
+
+At `tree_10`, fast shrinkage (`0.2690`) is ahead of both slow-learning ensembles (`0.3000` and `0.2920`), tempting an impatient analyst. By `tree_50`, slow depth-`3` boosting overtakes it (`0.2633` vs `0.2843`) and stays flat across `50` to `150` trees (`0.2618` at `tree_100`, `0.2639` at `tree_150`), making slow learning both more accurate and far less sensitive to the exact stopping iteration $B$.
+
+### Exercise 8
+
+Build a rough line plot of `test_mse` (`y`) against `trees` from `1` to `150` (`x`) from `als_curves`, colored by `model`. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: gradient-boosting-and-slow-learning-on-als-progression-8
+#| echo: false
+learnr2::question(
+  "Build a rough line plot of test_mse (y) against trees from 1 to 150 (x) from als_curves, colored by model. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: gradient-boosting-and-slow-learning-on-als-progression-8-answer
+#| echo: true
+#| fig-alt: "Line plot of held-out ALS test mean squared error (0.260 to 0.318) across 1 to 150 boosting trees for three gbm ensembles. Fast shrinkage (d = 3, eps = 0.20) plunges to 0.269 near tree 9 and then climbs steadily above 0.305, whereas both slow-learning curves (eps = 0.05) descend smoothly below 0.265, with depth-3 interaction trees reaching 0.260 near tree 84."
+ggplot(als_curves, aes(x = trees, y = test_mse, color = model)) +
+  geom_line(linewidth = 0.9)
+```
+
+###
+
+The V-shaped bounce of the `eps = 0.20` curve versus the broad flat valley of `d = 3, eps = 0.05` visualizes why shrinkage is a regularization parameter rather than merely a computational step size: smaller steps prevent early greedy splits from memorizing training noise.
+
+### Exercise 9
+
+Polish that ALS boosting trajectory graphic into a finished chart. Plot all three `1:150` test-MSE curves, mark each ensemble's minimum-MSE point (`slice_min(test_mse, n = 1, by = model)`), add a horizontal dotted baseline at the null test MSE (`0.3200`), apply `theme_minimal()` with the legend on top, and include a clear title, a takeaway subtitle citing slow depth-`3` boosting's `0.2601` minimum MSE at tree `84` versus fast shrinkage's rebound to `0.3057`, readable axis labels, and a source caption. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: gradient-boosting-and-slow-learning-on-als-progression-9
+#| echo: false
+learnr2::question(
+  "Polish that ALS boosting trajectory graphic into a finished chart. Plot all three 1:150 test-MSE curves, mark each ensemble's minimum-MSE point (slice_min(test_mse, n = 1, by = model)), add a horizontal dotted baseline at the null test MSE (0.3200), apply theme_minimal() with the legend on top, and include a clear title, a takeaway subtitle citing slow depth-3 boosting's 0.2601 minimum MSE at tree 84 versus fast shrinkage's rebound to 0.3057, readable axis labels, and a source caption. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: gradient-boosting-and-slow-learning-on-als-progression-9-answer
+#| echo: true
+#| fig-alt: "Polished line chart of held-out test mean squared error (0.26 to 0.32) across 1 to 150 gradient-boosted regression trees on 625 ALS test patients, with point markers at each model's minimum MSE and a dotted baseline at the 0.3200 null MSE. Slow-learning depth-3 trees (eps = 0.05) reach the lowest test MSE of 0.2601 at tree 84, beating additive stumps (0.2649 at tree 147), while fast-learning depth-3 trees (eps = 0.20) bottom out at 0.2687 on tree 9 and overfit to 0.3057 by tree 150."
+als_opt <- slice_min(als_curves, test_mse, n = 1, by = model)
+null_mse <- mean((als_test$dFRS - mean(als_train$dFRS))^2)
+
+ggplot(als_curves, aes(x = trees, y = test_mse, color = model)) +
+  geom_hline(yintercept = null_mse, linetype = "dotted", color = "gray40", linewidth = 0.7) +
+  geom_line(linewidth = 0.95) +
+  geom_point(data = als_opt, size = 3) +
+  scale_color_manual(
+    values = c(
+      "Additive stumps (d = 1, eps = 0.05)" = "#d97706",
+      "Interaction slow (d = 3, eps = 0.05)" = "#2b6cb0",
+      "Interaction fast (d = 3, eps = 0.20)" = "#c53030"
+    )
+  ) +
+  theme_minimal() +
+  theme(legend.position = "top") +
+  labs(
+    title = "ALS Progression Test Error Across Gradient-Boosting Depth and Shrinkage",
+    subtitle = "Slow interaction trees (d = 3, eps = 0.05) reach 0.2601 MSE at tree 84,\nwhereas fast shrinkage (eps = 0.20) peaks at tree 9 (0.2687) and overfits to 0.3057",
+    x = "Number of Boosted Regression Trees (B)",
+    y = "Held-Out Test Mean Squared Error (dFRS)",
+    color = NULL,
+    caption = "Source: DREAM ALS progression challenge cohort (1,197 training and 625 test patients, 369 predictors; Kuffner et al., 2015)"
+  )
+```
+
+###
+
+Notice that because vertical axes cropped near `[0.26, 0.32]` magnify small MSE differences, anchoring the top of the frame with the `0.3200` null baseline keeps the `18.7%` variance reduction (`0.3200` down to `0.2601`) and the `0.0048` gain from multi-way interactions (`d = 3` vs `d = 1`) in honest clinical perspective. Beyond Gaussian regression, gradient boosting extends directly to logistic deviance, Cox proportional-hazards partial likelihood, and Freund and Schapire's original AdaBoost algorithm, which minimizes exponential margin loss $L_E(y, f) = \exp[-y f(x)]$ toward half the log-odds $\frac{1}{2}\log[\Pr(y = +1 \mid x)/\Pr(y = -1 \mid x)]$.
+
+### Exercise 10
+
+Describe out loud what your finished ALS gradient-boosting learning-curve graphic shows.
+
+```{r}
+#| label: gradient-boosting-and-slow-learning-on-als-progression-10
+#| echo: false
+learnr2::question(
+  "Describe out loud what your finished ALS gradient-boosting learning-curve graphic shows.",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+The line chart tracks held-out test mean squared error on `625` ALS patients across `1` to `150` boosted regression trees below the `0.3200` null baseline, marking each model's minimum-MSE point. Slow-learning depth-`3` interaction trees (`eps = 0.05`) achieve the lowest error of `0.2601` at tree `84` and remain stable through tree `150`, edging out slow additive stumps (`0.2649` at tree `147`), while fast-shrunk depth-`3` trees (`eps = 0.20`) drop quickly to `0.2687` at tree `9` and then rebound to `0.3057` from overfitting.
+
+###
+
+Post-processing a boosted ensemble with nonnegative Lasso weights $\hat{\beta}_b \ge 0$ (Friedman and Popescu's importance-sampled learning ensembles) can prune a `500`-tree sequence back to roughly one-third as many active trees with comparable test accuracy, directly uniting Chapter 16's $\ell_1$ sparsity with Chapter 17's tree ensembles.
+
+## Summary
+
+This tutorial covered Chapter 17: Random Forests and Boosting from [*Computer Age Statistical Inference: Algorithms, Evidence, and Data Science*](https://hastie.su.domains/CASI/) by Bradley Efron and Trevor Hastie. You have learned how random forests average deep, split-randomized trees to slash prediction variance—supplying out-of-bag error rates, permutation variable importance, and infinitesimal-jackknife standard errors across `4,601` emails—and how gradient boosting sums shallow, shrunken residual trees to forecast disease progression across `1,822` ALS patients and `369` clinical predictors.
+
+For the foundational papers behind these two ensemble methods, read Leo Breiman's [*Random Forests*](https://doi.org/10.1023/A:1010933404324) in *Machine Learning* and Jerome H. Friedman's [*Greedy Function Approximation: A Gradient Boosting Machine*](https://doi.org/10.1214/aos/1013203451) in *The Annals of Statistics*.
+
+### Exercise 1
+
+Render one last time. Commit and push.
+
+Open your repo on GitHub, click `analysis.qmd`, and paste the URL of that page below.
+
+```{r}
+#| label: summary-1
+#| echo: false
+learnr2::question(
+  "Render one last time. Commit and push. Open your repo on GitHub, click analysis.qmd, and paste the URL of that page below.",
+  type = "reflection_editable",
+  show_text = FALSE
+)
+```
+
+###
+
+Your answer should look like `https://github.com/your-github-username/random-forests-and-boosting/blob/main/analysis.qmd`.
+
+###
+
+Your completed page pairs two contrasting routes from weak single trees to modern prediction benchmarks: variance reduction via split-randomized bootstrap averaging (`4.69%` spam test error) and bias reduction via slow forward-stagewise functional gradient descent (`0.2601` ALS test MSE).
+
+### Exercise 2
+
+Publish your analysis to GitHub Pages. In a bash Terminal, run:
+
+```bash
+quarto publish gh-pages analysis.qmd
+```
+
+Paste the URL of your published page.
+
+```{r}
+#| label: summary-2
+#| echo: false
+learnr2::question(
+  "Publish your analysis to GitHub Pages. In a bash Terminal, run: quarto publish gh-pages analysis.qmd Paste the URL of your published page.",
+  type = "reflection_editable",
+  show_text = FALSE
+)
+```
+
+###
+
+Your answer should look like `https://your-github-username.github.io/random-forests-and-boosting/`.
+
+###
+
+Even when a scientist ultimately prefers a compact parametric generalized linear model, comparing its test error against an out-of-the-box random forest or slow-shrunk gradient booster immediately diagnoses whether important nonlinearities or interactions remain unmodeled.
+
+## Your Answers
+
+```{r}
+#| label: your-answers-1
+#| echo: false
+learnr2::question(
+  "How many minutes, approximately, did it take you to complete this
+  tutorial? For example, an hour and a half would be 90 minutes.",
+  type = "reflection_editable",
+  validate = "integer"
+)
+```
+
+```{r}
+#| label: your-answers-2
+#| echo: false
+learnr2::download_answers_button(filename_prefix = "random-forests-and-boosting")
+```

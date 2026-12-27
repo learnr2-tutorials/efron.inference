@@ -1,0 +1,1559 @@
+---
+title: "Objective Bayes Inference and Markov Chain Monte Carlo"
+subtitle: "Correcting flat-prior logistic skew with Jeffreys' prior, weighing nested supernova models with Schwarz's BIC, and deconvolving 197 human genomes via admixture MCMC."
+format: live-html
+engine: knitr
+toc: true
+toc-depth: 2
+learnr2:
+  ordering: 13
+---
+
+{{< include _extensions/r-wasm/live/_knitr.qmd >}}
+
+```{r}
+#| label: setup
+#| include: false
+knitr::opts_chunk$set(out.width = "90%")
+library(tidyverse)
+library(CASIdata)
+library(broom)
+library(scales)
+```
+
+## Student Information
+
+```{r}
+#| label: student-information-1
+#| echo: false
+learnr2::student_info()
+```
+
+## Introduction
+
+This tutorial covers "Chapter 13: Objective Bayes Inference and Markov Chain Monte Carlo" from [*Computer Age Statistical Inference: Algorithms, Evidence, and Data Science*](https://hastie.su.domains/CASI/) by Bradley Efron and Trevor Hastie. You will learn how Jeffreys' prior and conjugate exponential-family updates tame small-sample logistic skew on `39` inhalation trials, why Schwarz's `BIC` selects smaller nested `supernova` models than `AIC`, and how Markov chain Monte Carlo estimates ancestral admixture across `197` human genomes typed at `100` genetic markers.
+
+Open this tutorial in Chrome or Edge so voice recording works.
+
+### Exercise 1
+
+You should be doing this tutorial in a repo named `objective-bayes-and-mcmc`. If you are not, create one and then connect to it.
+
+Create a new file, `analysis.qmd`, with the title `"Objective Bayes Inference and Markov Chain Monte Carlo"` and your name as the author. In a bash Terminal, render it:
+
+```bash
+quarto render analysis.qmd
+```
+
+Open `analysis.html` with Live Server (right-click it in the Explorer → **Open with Live Server**) and keep the tab open. It refreshes on every render. Going forward, we will just tell you to "Render" when we want you to take these steps.
+
+Create a `.gitignore` with `analysis_files` followed by a blank line. Commit and push. Use AI however you like.
+
+If `show_file()` fails, it is probably because you have not yet loaded `library(learnr2)` in the R Terminal.
+
+In the R Terminal, run `show_file(".gitignore")`. CP/CR.
+
+```{r}
+#| label: introduction-1
+#| echo: false
+learnr2::question(
+  "You should be doing this tutorial in a repo named objective-bayes-and-mcmc. If you are not, create one and then connect to it. Create a new file, analysis.qmd, with the title \"Objective Bayes Inference and Markov Chain Monte Carlo\" and your name as the author. In a bash Terminal, render it: quarto render analysis.qmd Open analysis.html with Live Server (right-click it in the Explorer -> Open with Live Server) and keep the tab open. It refreshes on every render. Going forward, we will just tell you to \"Render\" when we want you to take these steps. Create a .gitignore with analysis_files followed by a blank line. Commit and push. Use AI however you like. If show_file() fails, it is probably because you have not yet loaded library(learnr2) in the R Terminal. In the R Terminal, run show_file(\".gitignore\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+analysis_files
+```
+
+###
+
+Two obstacles long kept Bayes' rule out of routine scientific work: specifying a defensible prior distribution without personal guesswork (an inferential hurdle) and integrating high-dimensional posteriors numerically (an algorithmic hurdle). Objective priors paired with Markov chain Monte Carlo (`MCMC`) algorithms turned those two obstacles into a practical modern workflow.
+
+### Exercise 2
+
+Add a chunk to `analysis.qmd` that loads **[tidyverse](https://www.tidyverse.org/)**, **[CASIdata](https://friendly.github.io/CASIdata/)**, **[broom](https://broom.tidymodels.org/)**, and **[scales](https://scales.r-lib.org/)**, with `#| message: false` so startup messages stay out of the rendered page. Add `execute: echo: false` to the YAML header. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: introduction-2
+#| echo: false
+learnr2::question(
+  "Add a chunk to analysis.qmd that loads tidyverse, CASIdata, broom, and scales, with #| message: false so startup messages stay out of the rendered page. Add execute: echo: false to the YAML header. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+#| message: false
+library(tidyverse)
+library(CASIdata)
+library(broom)
+library(scales)
+```
+
+###
+
+Loading **tidyverse** attaches **[dplyr](https://dplyr.tidyverse.org/)**, **[tidyr](https://tidyr.tidyverse.org/)**, **[purrr](https://purrr.tidyverse.org/)**, and **[ggplot2](https://ggplot2.tidyverse.org/)**, while **broom** tidies model fits from base **[stats](https://stat.ethz.ch/R-manual/R-devel/library/stats/html/00Index.html)** and **scales** formats plot tick labels cleanly. Because **CASIdata** does not lazy-load its datasets, we load `vasoconstriction`, `supernova`, and `haplotype` explicitly with `data(..., package = "CASIdata")`.
+
+## Objective priors, conjugate families, and BIC model selection
+
+Laplace's flat uniform prior $g_{\text{flat}}(\mu) = \text{constant}$ sets posterior density directly proportional to the likelihood, yet nonlinear parameter transformations and small binary samples expose sharp tail distortions. This section evaluates exact two-dimensional logistic posteriors on `39` physiological inhalation trials in `vasoconstriction` and then contrasts Schwarz's Bayesian Information Criterion (`BIC`) against Akaike's `AIC` across `39` Type Ia supernovae in `supernova`.
+
+### Exercise 1
+
+Add a new chunk to `analysis.qmd` that loads `vasoconstriction` with `data(vasoconstriction, package = "CASIdata")` and prints it as a tibble. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: objective-priors-conjugate-families-and-bic-model-selection-1
+#| echo: false
+learnr2::question(
+  "Add a new chunk to analysis.qmd that loads vasoconstriction with data(vasoconstriction, package = \"CASIdata\") and prints it as a tibble. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: objective-priors-conjugate-families-and-bic-model-selection-1-answer
+#| echo: true
+data(vasoconstriction, package = "CASIdata")
+as_tibble(vasoconstriction)
+```
+
+###
+
+Adapted from D. J. Finney's (1947) respiratory study, `vasoconstriction` records inspired air `volume` alongside a logical indicator `constriction` (`FALSE` or `TRUE`) for reflex blood-vessel narrowing in the skin across `39` human inhalation trials.
+
+### Exercise 2
+
+Replace the code in that chunk to summarize `vasoconstriction` by `constriction`, printing `n_cases`, `min_vol`, `mean_vol` (rounded to `1` decimal), `sd_vol` (rounded to `1` decimal), `median_vol`, and `max_vol`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: objective-priors-conjugate-families-and-bic-model-selection-2
+#| echo: false
+learnr2::question(
+  "Replace the code in that chunk to summarize vasoconstriction by constriction, printing n_cases, min_vol, mean_vol (rounded to 1 decimal), sd_vol (rounded to 1 decimal), median_vol, and max_vol. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: objective-priors-conjugate-families-and-bic-model-selection-2-answer
+#| echo: true
+data(vasoconstriction, package = "CASIdata")
+as_tibble(vasoconstriction) |>
+  summarize(
+    n_cases = n(),
+    min_vol = min(volume),
+    mean_vol = round(mean(volume), 1),
+    sd_vol = round(sd(volume), 1),
+    median_vol = median(volume),
+    max_vol = max(volume),
+    .by = constriction
+  )
+```
+
+###
+
+The `19` non-constriction trials average `97.3` volume units (`SD = 19.3`, range `60` to `137`), whereas the `20` constriction trials average `116.0` units (`SD = 23.5`, range `85` to `157`). Under exponential-family conjugate updating, combining $s = 20$ constrictions in $n = 39$ trials with $n_0$ prior pseudo-trials of rate $x_0$ yields a $\text{Beta}(n_0 x_0 + s, n_0(1 - x_0) + n - s)$ posterior with expectation $(n_0 x_0 + s)/(n_0 + n)$.
+
+### Exercise 3
+
+Fit a logistic regression of `constriction` on `volume` using `glm(..., family = binomial)` and display a tidy table (`conf.int = TRUE`) with `term`, `estimate`, `std.error`, `statistic`, `p.value`, `conf.low`, and `conf.high`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: objective-priors-conjugate-families-and-bic-model-selection-3
+#| echo: false
+learnr2::question(
+  "Fit a logistic regression of constriction on volume using glm(..., family = binomial) and display a tidy table (conf.int = TRUE) with term, estimate, std.error, statistic, p.value, conf.low, and conf.high. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: objective-priors-conjugate-families-and-bic-model-selection-3-answer
+#| echo: true
+data(vasoconstriction, package = "CASIdata")
+glm(constriction ~ volume, family = binomial, data = vasoconstriction) |>
+  tidy(conf.int = TRUE) |>
+  select(term, estimate, std.error, statistic, p.value, conf.low, conf.high)
+```
+
+###
+
+Maximum likelihood estimates $\hat{\beta}_0 = -4.41$ (`SE = 1.91`) and $\hat{\beta}_1 = 0.0420$ log-odds per volume unit (`SE = 0.0178`, Wald $z = 2.36$, $p = 0.0184$). Notice how asymmetric the profile-likelihood `95%` confidence interval `[0.0103, 0.0815]` already is around `0.0420`: steeper positive slopes drive fitted probabilities toward `0` and `1` while barely penalizing the log-likelihood.
+
+### Exercise 4
+
+Unlike a flat prior, Harold Jeffreys' multiparameter objective prior $g_{\text{Jeff}}(\beta) = \sqrt{\det I(\beta)}$ scales by the square root of the Fisher information determinant, where $I(\beta) = X^\top W(\beta) X$ with weights $w_i(\beta) = \pi_i(\beta)\{1 - \pi_i(\beta)\}$ stays invariant under smooth reparameterizations.
+
+Evaluate the exact two-dimensional posterior over a `201 x 201` grid (`b0` from `-16` to `3`, `b1` from `-0.03` to `0.14`) under both `"Flat Prior"` ($g(\beta) = 1$) and `"Jeffreys Prior"` ($g(\beta) = \sqrt{\det I(\beta)}$), integrate out `b0` numerically to obtain the marginal density of `b1`, and compare both against the `"Laplace Normal"` approximation $N(\hat{\beta}_1, \widehat{\text{SE}}_1^2)$ by printing `approximation`, `post_mean`, `post_sd`, `q025`, `median`, and `q975` rounded to `4` decimal places. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: objective-priors-conjugate-families-and-bic-model-selection-4
+#| echo: false
+learnr2::question(
+  "Evaluate the exact two-dimensional posterior over a 201 x 201 grid (b0 from -16 to 3, b1 from -0.03 to 0.14) under both \"Flat Prior\" (g(beta) = 1) and \"Jeffreys Prior\" (g(beta) = sqrt(det(I(beta)))), integrate out b0 numerically to obtain the marginal density of b1, and compare both against the \"Laplace Normal\" approximation N(beta1_hat, SE1_hat^2) by printing approximation, post_mean, post_sd, q025, median, and q975 rounded to 4 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: objective-priors-conjugate-families-and-bic-model-selection-4-answer
+#| echo: true
+data(vasoconstriction, package = "CASIdata")
+vaso_glm <- glm(constriction ~ volume, family = binomial, data = vasoconstriction)
+y <- as.numeric(vasoconstriction$constriction)
+x <- vasoconstriction$volume
+b_hat <- coef(vaso_glm)
+se_hat <- sqrt(diag(vcov(vaso_glm)))
+
+b0_seq <- seq(-16, 3, length.out = 201)
+b1_seq <- seq(-0.03, 0.14, length.out = 201)
+db0 <- b0_seq[2] - b0_seq[1]
+db1 <- b1_seq[2] - b1_seq[1]
+
+grid_df <- expand_grid(b0 = b0_seq, b1 = b1_seq)
+eta <- outer(grid_df$b0, rep(1, length(y))) + outer(grid_df$b1, x)
+p_mat <- plogis(eta)
+log_lik <- as.vector(eta %*% y - rowSums(log1p(exp(eta))))
+w_mat <- p_mat * (1 - p_mat)
+det_I <- pmax(rowSums(w_mat) * as.vector(w_mat %*% (x^2)) - as.vector(w_mat %*% x)^2, 0)
+
+post_flat <- exp(log_lik - max(log_lik))
+post_flat <- post_flat / (sum(post_flat) * db0 * db1)
+post_jeff <- exp(log_lik + 0.5 * log(det_I) - max(log_lik + 0.5 * log(det_I)))
+post_jeff <- post_jeff / (sum(post_jeff) * db0 * db1)
+
+marg_b1 <- grid_df |>
+  mutate(flat = post_flat, jeffreys = post_jeff) |>
+  summarize(flat = sum(flat) * db0, jeffreys = sum(jeffreys) * db0, .by = b1) |>
+  mutate(laplace = dnorm(b1, mean = b_hat[2], sd = se_hat[2]))
+
+grid_stats <- function(vals, dens, dx) {
+  mn <- sum(vals * dens) * dx
+  sd_v <- sqrt(sum((vals - mn)^2 * dens) * dx)
+  cdf <- (cumsum(dens) - 0.5 * dens) / sum(dens)
+  qs <- approx(cdf, vals, xout = c(0.025, 0.50, 0.975), ties = "ordered")$y
+  tibble(
+    post_mean = round(mn, 4),
+    post_sd = round(sd_v, 4),
+    q025 = round(qs[1], 4),
+    median = round(qs[2], 4),
+    q975 = round(qs[3], 4)
+  )
+}
+
+bind_rows(
+  `Laplace Normal` = grid_stats(marg_b1$b1, marg_b1$laplace, db1),
+  `Flat Prior` = grid_stats(marg_b1$b1, marg_b1$flat, db1),
+  `Jeffreys Prior` = grid_stats(marg_b1$b1, marg_b1$jeffreys, db1),
+  .id = "approximation"
+)
+```
+
+###
+
+Under `"Flat Prior"`, small-sample logistic skew inflates `post_mean` by `10%` above the MLE (`0.0462` vs `0.0420`) and pushes the upper `97.5%` bound out to `0.0861` (`0.0769` under `"Laplace Normal"`). Multiplying by $\sqrt{\det I(\beta)}$ vanishes as probabilities saturate near `0` or `1`, pulling `"Jeffreys Prior"` back to `post_mean = 0.0421` (`95%` credible interval `[0.0099, 0.0799]`), which underpins David Firth's bias-reduced logistic regression.
+
+### Exercise 5
+
+Bayesian model selection compares a larger model $M_1$ against a null submodel $M_0$ via the Bayes factor $B(x) = f_1(x)/f_0(x)$, which Schwarz's `BIC` approximates without explicit prior densities as $\log B_{\text{BIC}}(x) = \frac{1}{2}\{W(x) - d\log n\}$, where $W(x) = 2(\ell_1 - \ell_0)$ is Wilks' likelihood-ratio statistic and $d = p_1 - p_0$.
+
+Compare `constriction ~ volume` ($M_1$) against `constriction ~ 1` ($M_0$) on `vasoconstriction` ($n = 39$, $d = 1$), displaying `n`, `wilks_W`, frequentist likelihood-ratio `lrt_p` (rounded to `4` decimals), `aic_diff` ($\text{AIC}_0 - \text{AIC}_1$), `bic_diff` ($\text{BIC}_0 - \text{BIC}_1$), and `bf_bic` ($B_{\text{BIC}}$, rounded to `2` decimals). Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: objective-priors-conjugate-families-and-bic-model-selection-5
+#| echo: false
+learnr2::question(
+  "Compare constriction ~ volume (M1) against constriction ~ 1 (M0) on vasoconstriction (n = 39, d = 1), displaying n, wilks_W, frequentist likelihood-ratio lrt_p (rounded to 4 decimals), aic_diff (AIC0 - AIC1), bic_diff (BIC0 - BIC1), and bf_bic (B_BIC, rounded to 2 decimals). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: objective-priors-conjugate-families-and-bic-model-selection-5-answer
+#| echo: true
+data(vasoconstriction, package = "CASIdata")
+m1 <- glm(constriction ~ volume, family = binomial, data = vasoconstriction)
+m0 <- glm(constriction ~ 1, family = binomial, data = vasoconstriction)
+W <- 2 * as.numeric(logLik(m1) - logLik(m0))
+
+tibble(
+  n = nrow(vasoconstriction),
+  wilks_W = round(W, 2),
+  lrt_p = round(pchisq(W, df = 1, lower.tail = FALSE), 4),
+  aic_diff = round(AIC(m0) - AIC(m1), 2),
+  bic_diff = round(BIC(m0) - BIC(m1), 2),
+  bf_bic = round(exp(0.5 * (W - log(nrow(vasoconstriction)))), 2)
+)
+```
+
+###
+
+Note that R's `AIC()` and `BIC()` sit on the deviance scale ($-2\ell + 2p$ and $-2\ell + p\log n$), where lower values win by `aic_diff = 5.07` and `bic_diff = 3.41`. While frequentist testing reports strong significance (`wilks_W = 7.07`, `lrt_p = 0.0078`), `bf_bic = 5.49` falls in the modest `"positive"` band (`3` to `20`) on Jeffreys' Bayes-factor scale (`< 1` negative, `1-3` barely worthwhile, `3-20` positive, `20-150` strong, `> 150` very strong).
+
+### Exercise 6
+
+Now examine multiparameter model selection on `supernova` (`n = 39` Type Ia supernovae measured across `10` spectral energy bands `E1` through `E10` and centered absolute brightness `Magnitude`). Replace the code in your working chunk to load `supernova` with `data(supernova, package = "CASIdata")` and summarize `n_supernovae`, `mean_mag` (rounded to `3` decimals), `sd_mag`, `min_mag`, `max_mag` (rounded to `2` decimals), and `min_abs_cor` and `max_abs_cor` across the `10` spectral correlations with `Magnitude` (rounded to `3` decimals). Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: objective-priors-conjugate-families-and-bic-model-selection-6
+#| echo: false
+learnr2::question(
+  "Replace the code in your working chunk to load supernova with data(supernova, package = \"CASIdata\") and summarize n_supernovae, mean_mag (rounded to 3 decimals), sd_mag, min_mag, max_mag (rounded to 2 decimals), and min_abs_cor and max_abs_cor across the 10 spectral correlations with Magnitude (rounded to 3 decimals). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: objective-priors-conjugate-families-and-bic-model-selection-6-answer
+#| echo: true
+data(supernova, package = "CASIdata")
+sn_cors <- map_dbl(select(supernova, E1:E10), ~ cor(.x, supernova$Magnitude))
+
+as_tibble(supernova) |>
+  summarize(
+    n_supernovae = n(),
+    mean_mag = round(mean(Magnitude), 3),
+    sd_mag = round(sd(Magnitude), 2),
+    min_mag = round(min(Magnitude), 2),
+    max_mag = round(max(Magnitude), 2),
+    min_abs_cor = round(min(abs(sn_cors)), 3),
+    max_abs_cor = round(max(abs(sn_cors)), 3)
+  )
+```
+
+###
+
+Centered `Magnitude` spans `-3.75` to `4.99` (`SD = 2.00`) across the `39` nearby supernovae, while individual spectral correlations range widely from `0.093` (`E5`) up to `0.828` (`E7`). With `10` candidate bands and only `39` observations, each extra parameter costs $\log(39) = 3.66$ deviance units under `BIC` versus `2.00` under `AIC`.
+
+### Exercise 7
+
+Fit the `11` nested linear regression models for `Magnitude` on `supernova` from `k = 0` (`Magnitude ~ 1`) through `k = 10` (`Magnitude ~ E1 + ... + E10`), displaying `k`, `r_sq` (rounded to `3` decimals), `log_lik`, `aic`, `bic` (each rounded to `1` decimal), `bf_best_vs_k` ($\exp\{\frac{1}{2}(\text{BIC}_k - \min \text{BIC})\}$, rounded to `2` decimals), and equal-prior posterior model weight `bic_weight` (rounded to `3` decimals). Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: objective-priors-conjugate-families-and-bic-model-selection-7
+#| echo: false
+learnr2::question(
+  "Fit the 11 nested linear regression models for Magnitude on supernova from k = 0 (Magnitude ~ 1) through k = 10 (Magnitude ~ E1 + ... + E10), displaying k, r_sq (rounded to 3 decimals), log_lik, aic, bic (each rounded to 1 decimal), bf_best_vs_k (exp(0.5 * (BIC_k - min(BIC))), rounded to 2 decimals), and equal-prior posterior model weight bic_weight (rounded to 3 decimals). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: objective-priors-conjugate-families-and-bic-model-selection-7-answer
+#| echo: true
+data(supernova, package = "CASIdata")
+map_dfr(0:10, function(k) {
+  form <- if (k == 0) Magnitude ~ 1 else reformulate(paste0("E", 1:k), response = "Magnitude")
+  fit <- lm(form, data = supernova)
+  tibble(
+    k = k,
+    r_sq = summary(fit)$r.squared,
+    log_lik = as.numeric(logLik(fit)),
+    aic = AIC(fit),
+    bic = BIC(fit)
+  )
+}) |>
+  mutate(
+    delta_bic = bic - min(bic),
+    bf_best_vs_k = round(exp(0.5 * delta_bic), 2),
+    bic_weight = round(exp(-0.5 * delta_bic) / sum(exp(-0.5 * delta_bic)), 3),
+    r_sq = round(r_sq, 3),
+    log_lik = round(log_lik, 1),
+    aic = round(aic, 1),
+    bic = round(bic, 1)
+  ) |>
+  select(-delta_bic)
+```
+
+###
+
+`AIC` and `BIC` split cleanly on model complexity: `AIC` reaches its minimum at `k = 7` (`117.7`, `r_sq = 0.808`), whereas `BIC` reaches its minimum at `k = 2` (`131.9`, `r_sq = 0.700`, `bic_weight = 0.349`). On Jeffreys' scale, `k = 2` holds only `"barely worthwhile"` evidence over `k = 7` (`bf_best_vs_k = 1.61`, `bic_weight = 0.217`), `"positive"` evidence over `k = 5` (`18.80`), `"strong"` evidence over `k = 9` (`25.60`), and `"very strong"` evidence over the full `10`-band model `k = 10` (`160.20`).
+
+### Exercise 8
+
+Record a spoken explanation describing what that `supernova` table shows for `r_sq`, `aic`, `bic`, and the `BIC` Bayes factors across model sizes `0` through `10`.
+
+```{r}
+#| label: objective-priors-conjugate-families-and-bic-model-selection-8
+#| echo: false
+learnr2::question(
+  "Record a spoken explanation describing what that supernova table shows for r_sq, aic, bic, and the BIC Bayes factors across model sizes 0 through 10.",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+As spectral predictors grow from `k = 0` to `k = 10`, $R^2$ climbs from `0` to `0.816`, jumping sharply to `0.700` at `k = 2` and `0.808` at `k = 7` before flattening out. `AIC` picks the `7`-band model (`117.7`), whereas `BIC` picks the `2`-band model (`131.9`, posterior weight `0.349`), rating `k = 2` nearly tied with `k = 7` (`BF = 1.61`) but `160` times more plausible than the `10`-band model.
+
+###
+
+Notice why `BIC` rebounds briefly at `k = 6` and `k = 7`: bands `E3` through `E6` barely move `log_lik` (`-58.5` to `-55.9`), then `E7` (`cor = 0.828`) triggers a second jump in fit (`log_lik = -51.7` at `k = 6` and `-49.8` at `k = 7`) before `E8` through `E10` add pure complexity penalty.
+
+### Exercise 9
+
+Under a unit-information conjugate prior $g_1(\mu) \sim N(0, 1)$ whose variance matches one observation, Laplace integration of the marginal likelihood $f_k(x) = \int f_\mu(x) g_k(\mu)\,d\mu$ introduces an Occam factor proportional to $n^{-d/2}$, producing the `d * log(n)` deviance penalty inside `BIC` rather than `AIC`'s out-of-sample prediction penalty `2d`.
+
+In your own words, restate why `BIC` penalizes each extra parameter by `log(n)` instead of `2`, and how its inferential target differs from `AIC`'s.
+
+```{r}
+#| label: objective-priors-conjugate-families-and-bic-model-selection-9
+#| echo: false
+learnr2::question(
+  "In your own words, restate why BIC penalizes each extra parameter by log(n) instead of 2, and how its inferential target differs from AIC's.",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+`AIC` estimates out-of-sample prediction error, which adds a constant covariance penalty of `2` deviance units per parameter regardless of sample size. `BIC` instead approximates the log Bayes factor via Laplace integration of the marginal likelihood under a unit-information prior, which shrinks each extra dimension by $n^{-1/2}$ on the likelihood scale—or $\log(n)$ on the deviance scale—to estimate posterior model probabilities consistently as $n$ grows.
+
+###
+
+Because $\log(n)$ grows without bound as sample size increases, `BIC` satisfies model-selection consistency when a small true model $M_0$ generates the data, whereas `AIC` retains a `15.7%` asymptotic chance ($\Pr(\chi_1^2 > 2)$) of adding one noisy variable.
+
+### Exercise 10
+
+Check how strongly sample-size coherency pulls `BIC` Bayes factors away from fixed frequentist *p*-values as $n$ grows (Lindley's paradox). Replace the code in your working chunk to evaluate $B_{\text{BIC}}(z, n) = \exp\{\frac{1}{2}(z^2 - \log n)\}$ for one added covariate ($d = 1$) across $n \in \{15, 39, 250, 1000, 10000\}$ at three familiar two-sided *z*-thresholds: `z = 1.96` ($p = 0.05$), `z = 2.58` ($p = 0.01$), and `z = 3.29` ($p = 0.001$), rounding `log_n` and all Bayes factors to `2` decimals. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: objective-priors-conjugate-families-and-bic-model-selection-10
+#| echo: false
+learnr2::question(
+  "Replace the code in your working chunk to evaluate B_BIC(z, n) = exp(0.5 * (z^2 - log(n))) for one added covariate (d = 1) across n in c(15, 39, 250, 1000, 10000) at three familiar two-sided z-thresholds: z = 1.96 (p = 0.05), z = 2.58 (p = 0.01), and z = 3.29 (p = 0.001), rounding log_n and all Bayes factors to 2 decimals. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: objective-priors-conjugate-families-and-bic-model-selection-10-answer
+#| echo: true
+tibble(n = c(15, 39, 250, 1000, 10000)) |>
+  mutate(
+    log_n = round(log(n), 2),
+    bf_z_196 = round(exp(0.5 * (1.96^2 - log(n))), 2),
+    bf_z_258 = round(exp(0.5 * (2.58^2 - log(n))), 2),
+    bf_z_329 = round(exp(0.5 * (3.29^2 - log(n))), 2)
+  )
+```
+
+###
+
+At $n = 15$, $z = 3.29$ ($p = 0.001$) yields strong Bayesian support (`bf_z_329 = 57.90`), yet at $n = 10,000$ the exact same $z = 3.29$ drops to `2.24` (`"barely worthwhile"`), and $z = 2.58$ ($p = 0.01$) actually favors the null model (`bf_z_258 = 0.28 < 1`). Spreading the alternative prior width at rate $1/\sqrt{n}$ relative to the data shrinks the Bayes factor at rate $1/\sqrt{n}$ for any fixed $z$.
+
+### Exercise 11
+
+Make a rough line-and-point plot comparing `AIC` and `BIC` across nested spectral model sizes `k = 1` through `10` on `supernova`. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: objective-priors-conjugate-families-and-bic-model-selection-11
+#| echo: false
+learnr2::question(
+  "Make a rough line-and-point plot comparing AIC and BIC across nested spectral model sizes k = 1 through 10 on supernova. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: objective-priors-conjugate-families-and-bic-model-selection-11-answer
+#| echo: true
+#| fig-alt: "Line-and-point plot of AIC and BIC values (118 to 164) across nested spectral predictor counts k from 1 to 10 for 39 Type Ia supernovae. Both curves drop steeply from k = 1 to k = 2, after which BIC rises across k = 3 to 5, dips slightly at k = 6 and 7, and climbs to 142 at k = 10, while the lower AIC curve drops further to its minimum of 117.7 at k = 7."
+data(supernova, package = "CASIdata")
+map_dfr(1:10, function(k) {
+  fit <- lm(reformulate(paste0("E", 1:k), response = "Magnitude"), data = supernova)
+  tibble(k = k, AIC = AIC(fit), BIC = BIC(fit))
+}) |>
+  pivot_longer(c(AIC, BIC), names_to = "criterion", values_to = "score") |>
+  ggplot(aes(x = k, y = score, color = criterion)) +
+  geom_line() +
+  geom_point()
+```
+
+###
+
+Notice how the vertical gap between the two curves widens steadily by $\log(39) - 2 = 1.66$ units with every added spectral band: that accumulating wedge tilts `BIC` upward fast enough that `k = 2` stays below `k = 7`, whereas `AIC`'s gentler slope rewards adding bands through `E7`.
+
+### Exercise 12
+
+Polish that `supernova` `AIC`-versus-`BIC` chart (`k = 1` through `10`) into a finished graphic. Mark the two selected optima (`k = 2, BIC = 131.9` and `k = 7, AIC = 117.7`) with enlarged points or text labels, add a dotted horizontal line at `min(BIC) + 2 * log(20)` (`137.9`, marking Jeffreys' `BF = 20` strong-evidence threshold above `k = 2`), set integer breaks `1:10` on the horizontal axis, apply `theme_minimal()` with the legend on top, and include a clear title, a takeaway subtitle citing the `k = 2` (`BIC`) versus `k = 7` (`AIC`) split, readable axis labels, and a source caption. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: objective-priors-conjugate-families-and-bic-model-selection-12
+#| echo: false
+learnr2::question(
+  "Polish that supernova AIC-versus-BIC chart (k = 1 through 10) into a finished graphic. Mark the two selected optima (k = 2, BIC = 131.9 and k = 7, AIC = 117.7) with enlarged points or text labels, add a dotted horizontal line at min(BIC) + 2 * log(20) (137.9, marking Jeffreys' BF = 20 strong-evidence threshold above k = 2), set integer breaks 1:10 on the horizontal axis, apply theme_minimal() with the legend on top, and include a clear title, a takeaway subtitle citing the k = 2 (BIC) versus k = 7 (AIC) split, readable axis labels, and a source caption. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: objective-priors-conjugate-families-and-bic-model-selection-12-answer
+#| echo: true
+#| fig-alt: "Polished line-and-point chart comparing Akaike's AIC (2 per parameter) and Schwarz's BIC (log(39) = 3.66 per parameter) across k = 1 to 10 nested spectral bands on 39 Type Ia supernovae. Highlighted optima show BIC minimizing at k = 2 (131.9) and AIC minimizing at k = 7 (117.7), with a dotted horizontal threshold at 137.9 showing that models of size k = 9 and k = 10 face strong Bayes-factor evidence (BF > 20) relative to k = 2."
+data(supernova, package = "CASIdata")
+crit_df <- map_dfr(1:10, function(k) {
+  fit <- lm(reformulate(paste0("E", 1:k), response = "Magnitude"), data = supernova)
+  tibble(
+    k = k,
+    `AIC (Penalty = 2 per Parameter)` = AIC(fit),
+    `BIC (Penalty = log(39) = 3.66 per Parameter)` = BIC(fit)
+  )
+}) |>
+  pivot_longer(-k, names_to = "criterion", values_to = "score")
+
+min_pts <- crit_df |>
+  slice_min(score, n = 1, by = criterion)
+
+bic_strong_cut <- min(crit_df$score[str_starts(crit_df$criterion, "BIC")]) + 2 * log(20)
+
+ggplot(crit_df, aes(x = k, y = score, color = criterion)) +
+  geom_hline(yintercept = bic_strong_cut, linetype = "dotted", color = "gray40", linewidth = 0.7) +
+  geom_line(linewidth = 0.95) +
+  geom_point(size = 2.2) +
+  geom_point(data = min_pts, size = 4.2, shape = 21, fill = "white", stroke = 1.4) +
+  annotate("text", x = 2.25, y = 129.2, label = "BIC min: k = 2 (131.9)", hjust = 0, size = 3.2, color = "#00bfc4") +
+  annotate("text", x = 7, y = 114.2, label = "AIC min: k = 7 (117.7)", hjust = 0.5, size = 3.2, color = "#f8766d") +
+  annotate("text", x = 1.1, y = bic_strong_cut + 1.8, label = "Jeffreys Strong-Evidence Cutoff vs k = 2 (BF = 20)", hjust = 0, size = 3.0, color = "gray35") +
+  scale_x_continuous(breaks = 1:10) +
+  theme_minimal() +
+  theme(legend.position = "top") +
+  labs(
+    title = "Nested Spectral Model Selection by AIC and BIC Across Type Ia Supernovae",
+    subtitle = "Schwarz's log(n) = 3.66 penalty selects k = 2 bands (BIC = 131.9),\nwhereas Akaike's penalty of 2 selects k = 7 bands (AIC = 117.7)",
+    x = "Number of Spectral Energy Predictors Included (E1 Through Ek)",
+    y = "Penalized Deviance Criterion (-2 log L + Penalty)",
+    color = NULL,
+    caption = "Source: Nearby Type Ia supernova spectral dataset (n = 39; CASIdata / Efron and Hastie, 2016)"
+  )
+```
+
+###
+
+Even though `BIC` crowns `k = 2` (`131.9`), notice that `k = 6` (`133.0`) and `k = 7` (`132.9`) sit well underneath the dotted `BF = 20` cutoff (`137.9`), showing that objective Bayes evidence leaves both `2`-band and `7`-band physical models alive while decisively ruling out `k = 9` and `k = 10`.
+
+### Exercise 13
+
+Describe out loud what your finished `supernova` `AIC`-versus-`BIC` graphic shows.
+
+```{r}
+#| label: objective-priors-conjugate-families-and-bic-model-selection-13
+#| echo: false
+learnr2::question(
+  "Describe out loud what your finished supernova AIC-versus-BIC graphic shows.",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+The line chart compares penalized deviance under `AIC` (`2` per parameter) and `BIC` (`log(39) = 3.66` per parameter) across nested supernova models from `1` to `10` spectral bands. Both criteria drop steeply at `k = 2`, where `BIC` reaches its overall minimum of `131.9`, whereas `AIC` continues downward to its minimum of `117.7` at `k = 7`, and models beyond `8` predictors rise above Jeffreys' `BF = 20` strong-evidence threshold against overparameterization.
+
+###
+
+Two-dimensional grid integration worked cleanly on `vasoconstriction`, and closed-form Laplace approximations sufficed for `BIC` on `supernova`. Once hierarchical models introduce hundreds of latent parameters, grid integration collapses exponentially and Markov chain simulation takes over.
+
+### Exercise 14
+
+Commit `analysis.qmd` with the message below, and push.
+
+```default
+Compare objective priors and supernova BIC selection
+```
+
+In the bash Terminal, run `git log --oneline -3`. CP/CR.
+
+```{r}
+#| label: objective-priors-conjugate-families-and-bic-model-selection-14
+#| echo: false
+learnr2::question(
+  "Commit analysis.qmd with the message below, and push. Compare objective priors and supernova BIC selection In the bash Terminal, run git log --oneline -3. CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+c94e21a (HEAD -> main, origin/main) Compare objective priors and supernova BIC selection
+5b12d08 Initial commit
+```
+
+###
+
+Moving from two parameters on a `201 x 201` grid (`40,401` evaluations) to `300` parameters at just `10` grid points per axis would demand $10^{300}$ evaluations—more than the atoms in the observable universe—motivating sequential Markov chain sampling.
+
+## Gibbs sampling and population admixture MCMC
+
+Instead of integrating a high-dimensional posterior $g(\theta \mid x) = g(\theta)f_\theta(x)/f(x)$ directly, Markov chain Monte Carlo constructs a random walk $\theta^{(1)}, \theta^{(2)}, \dots, \theta^{(B)}$ whose stationary distribution equals $g(\theta \mid x)$ without ever computing the normalizing integral $f(x)$. This section applies unsupervised hierarchical `MCMC` to `haplotype` in **CASIdata**—`197` individuals typed across `100` unlinked single-nucleotide polymorphisms (`Snp1` through `Snp100`)—to infer individual ancestral admixture proportions.
+
+### Exercise 1
+
+Start a new chunk in `analysis.qmd` that loads `haplotype` with `data(haplotype, package = "CASIdata")` and prints its first `8` columns (`X`, `race`, and `Snp1` through `Snp6`) as a tibble. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: gibbs-sampling-and-population-admixture-mcmc-1
+#| echo: false
+learnr2::question(
+  "Start a new chunk in analysis.qmd that loads haplotype with data(haplotype, package = \"CASIdata\") and prints its first 8 columns (X, race, and Snp1 through Snp6) as a tibble. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: gibbs-sampling-and-population-admixture-mcmc-1-answer
+#| echo: true
+data(haplotype, package = "CASIdata")
+as_tibble(haplotype) |>
+  select(1:8)
+```
+
+###
+
+Each row records a subject identifier `X` (such as `NA19919`), self-reported ethnicity `race` (held out as a ground-truth label during unsupervised modeling), and genotypes coded `0` (`AA`, two reference alleles), `1` (`Aa`, heterozygous), or `2` (`aa`, two variant alleles) across `100` well-spaced markers.
+
+### Exercise 2
+
+Audit group sample sizes, missing genotype entries (`NA`), average minor-allele frequency (`mean_maf`, mean of genotype divided by `2`), and average heterozygosity (`mean_het`, share of non-missing loci equal to `1`) across the `4` self-reported `race` groups, rounding frequencies to `3` decimals. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: gibbs-sampling-and-population-admixture-mcmc-2
+#| echo: false
+learnr2::question(
+  "Audit group sample sizes, missing genotype entries (NA), average minor-allele frequency (mean_maf, mean of genotype divided by 2), and average heterozygosity (mean_het, share of non-missing loci equal to 1) across the 4 self-reported race groups, rounding frequencies to 3 decimals. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: gibbs-sampling-and-population-admixture-mcmc-2-answer
+#| echo: true
+data(haplotype, package = "CASIdata")
+as_tibble(haplotype) |>
+  mutate(
+    na_snps = rowSums(is.na(pick(starts_with("Snp")))),
+    subj_maf = rowMeans(pick(starts_with("Snp")), na.rm = TRUE) / 2,
+    subj_het = rowMeans(pick(starts_with("Snp")) == 1, na.rm = TRUE)
+  ) |>
+  summarize(
+    n_subjects = n(),
+    subjects_with_na = sum(na_snps > 0),
+    missing_cells = sum(na_snps),
+    mean_maf = round(mean(subj_maf), 3),
+    mean_het = round(mean(subj_het), 3),
+    .by = race
+  )
+```
+
+###
+
+Across `19,700` subject-by-marker cells (`47` `African American` and `50` each in `European`, `Japanese`, and `African`), `42` cells (`0.21%`) are missing across `29` subjects—an incomplete-data detail that Bayesian likelihoods handle naturally by conditioning only on observed alleles without dropping rows. Notice too that `African American` subjects display the highest `mean_het` (`0.312` vs `0.273` to `0.282`), a classic genetic signature of chromosomal admixture between divergent parent populations.
+
+### Exercise 3
+
+Check which individual markers carry the sharpest geographic signal by computing each SNP's group-specific variant frequency across all `4` `race` groups, ranking SNPs by `continental_range` (maximum minus minimum frequency across `African`, `European`, and `Japanese`), and printing the top `6` rows (`snp`, `missing_n`, `maf_afr`, `maf_afram`, `maf_eur`, `maf_jpn`, `continental_range`) rounded to `3` decimals. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: gibbs-sampling-and-population-admixture-mcmc-3
+#| echo: false
+learnr2::question(
+  "Check which individual markers carry the sharpest geographic signal by computing each SNP's group-specific variant frequency across all 4 race groups, ranking SNPs by continental_range (maximum minus minimum frequency across African, European, and Japanese), and printing the top 6 rows (snp, missing_n, maf_afr, maf_afram, maf_eur, maf_jpn, continental_range) rounded to 3 decimals. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: gibbs-sampling-and-population-admixture-mcmc-3-answer
+#| echo: true
+data(haplotype, package = "CASIdata")
+as_tibble(haplotype) |>
+  pivot_longer(starts_with("Snp"), names_to = "snp", values_to = "geno") |>
+  summarize(
+    n_na = sum(is.na(geno)),
+    maf = mean(geno, na.rm = TRUE) / 2,
+    .by = c(snp, race)
+  ) |>
+  pivot_wider(id_cols = snp, names_from = race, values_from = c(maf, n_na)) |>
+  transmute(
+    snp,
+    missing_n = `n_na_African` + `n_na_African American` + `n_na_European` + `n_na_Japanese`,
+    maf_afr = round(maf_African, 3),
+    maf_afram = round(`maf_African American`, 3),
+    maf_eur = round(maf_European, 3),
+    maf_jpn = round(maf_Japanese, 3),
+    continental_range = round(
+      pmax(maf_African, maf_European, maf_Japanese) -
+        pmin(maf_African, maf_European, maf_Japanese),
+      3
+    )
+  ) |>
+  arrange(desc(continental_range)) |>
+  slice_head(n = 6)
+```
+
+###
+
+Look at `Snp60` (`continental_range = 0.740`, `0` missing genotypes): variant frequency sits at `0.860` in `African` and `0.120` in `European`, while `African American` lands at `0.681`—matching a `75.8%` `African` plus `24.2%` `European` mixture (`0.758 * 0.860 + 0.242 * 0.120 = 0.681`) on a single marker alone.
+
+### Exercise 4
+
+In the full admixture model, once allele origins are assigned to ancestral population $k$, each marker's allele frequency $P_{km}$ updates by Beta–Binomial conjugacy from a flat $\text{Beta}(1, 1)$ prior to $\text{Beta}(1 + n_{km}^{(1)}, 1 + n_{km}^{(0)})$. Verify that single-marker conjugate update directly on `Snp60` across the `4` `race` groups, displaying `race`, `n_typed`, `alt_alleles`, `ref_alleles`, `mle_maf`, `post_mean`, `ci_low`, and `ci_high` (`95%` equal-tailed `qbeta()` bounds) rounded to `3` decimals. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: gibbs-sampling-and-population-admixture-mcmc-4
+#| echo: false
+learnr2::question(
+  "Verify that single-marker Beta(1, 1) conjugate update directly on Snp60 across the 4 race groups, displaying race, n_typed, alt_alleles, ref_alleles, mle_maf, post_mean, ci_low, and ci_high (95% equal-tailed qbeta() bounds) rounded to 3 decimals. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: gibbs-sampling-and-population-admixture-mcmc-4-answer
+#| echo: true
+data(haplotype, package = "CASIdata")
+as_tibble(haplotype) |>
+  select(race, geno = Snp60) |>
+  filter(!is.na(geno)) |>
+  summarize(
+    n_typed = n(),
+    alt_alleles = sum(geno),
+    ref_alleles = sum(2L - geno),
+    mle_maf = round(alt_alleles / (2 * n_typed), 3),
+    post_mean = round((1 + alt_alleles) / (2 + 2 * n_typed), 3),
+    ci_low = round(qbeta(0.025, 1 + alt_alleles, 1 + ref_alleles), 3),
+    ci_high = round(qbeta(0.975, 1 + alt_alleles, 1 + ref_alleles), 3),
+    .by = race
+  )
+```
+
+###
+
+With `100` observed chromosome copies per `50`-person group, the `2` pseudo-counts in $\text{Beta}(1, 1)$ pull `mle_maf` gently toward `0.500` (`0.860` to `0.853` in `African`, `0.120` to `0.127` in `European`), while `African American` (`[0.581, 0.766]`) sits cleanly disjoint from both `European` (`[0.070, 0.198]`) and `African` (`[0.778, 0.914]`).
+
+### Exercise 5
+
+In real demographic studies, ancestral populations are unobserved, so Pritchard, Stephens, and Donnelly's (2000) `STRUCTURE` framework models each subject $i$'s genome as an unsupervised mixture $Q_i = (Q_{i1}, Q_{i2}, Q_{i3}) \sim \text{Dirichlet}(\alpha, \alpha, \alpha)$ across $K = 3$ latent populations with SNP frequencies $P_{km} \sim \text{Beta}(1, 1)$, implying marginal allele probability $F_{im} = \sum_{k=1}^3 Q_{ik} P_{km}$. Metropolis-within-Gibbs updates each subject's softmax coordinates $U_i$ (`SD = 0.35`) and SNP logit coordinates $V_{\cdot m}$ (`SD = 0.30`), accepting moves with probability $\min\{1, p(\theta^{\text{prop}})/p(\theta^{\text{cur}})\}$ so detailed balance holds without normalizing constants.
+
+Run `600` unsupervised `K = 3` Metropolis-within-Gibbs iterations on `haplotype` (`set.seed(1)`, flat `alpha = 1`, `burn_in = 150`, updating `P` every iteration through step `60` and every `10`th step thereafter, with `NA` genotypes contributing `0` allele counts and `race` unused during fitting), and print `lp_1`, `lp_50`, `lp_150`, `lp_600` (log-posterior rounded to whole numbers), mean acceptance rates `acc_q` and `acc_p`, and post-burn-in autocorrelations `acf_lag1`, `acf_lag5`, and `acf_lag20` of subject `1`'s African-cluster trace rounded to `3` decimals. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: gibbs-sampling-and-population-admixture-mcmc-5
+#| echo: false
+learnr2::question(
+  "Run 600 unsupervised K = 3 Metropolis-within-Gibbs iterations on haplotype (set.seed(1), flat alpha = 1, burn_in = 150, updating P every iteration through step 60 and every 10th step thereafter, with NA genotypes contributing 0 allele counts and race unused during fitting), and print lp_1, lp_50, lp_150, lp_600 (log-posterior rounded to whole numbers), mean acceptance rates acc_q and acc_p, and post-burn-in autocorrelations acf_lag1, acf_lag5, and acf_lag20 of subject 1's African-cluster trace rounded to 3 decimals. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: gibbs-sampling-and-population-admixture-mcmc-5-answer
+#| echo: true
+data(haplotype, package = "CASIdata")
+snp_mat <- as.matrix(select(haplotype, starts_with("Snp")))
+n_ind <- nrow(snp_mat)
+n_snp <- ncol(snp_mat)
+c1 <- ifelse(is.na(snp_mat), 0, snp_mat)
+c0 <- ifelse(is.na(snp_mat), 0, 2 - snp_mat)
+
+set.seed(1)
+U <- cbind(rnorm(n_ind, 0, 0.3), rnorm(n_ind, 0, 0.3), 0)
+V <- matrix(rnorm(3L * n_snp, 0, 0.3), 3L, n_snp)
+E <- exp(U - pmax(U[, 1L], U[, 2L], U[, 3L]))
+Q <- E / rowSums(E)
+P <- plogis(V)
+L_mat <- c1 * log(Q %*% P) + c0 * log(1 - Q %*% P)
+
+Q_sum <- matrix(0, n_ind, 3L)
+log_post <- numeric(600L)
+q1_trace <- matrix(0, 600L, 3L)
+acc_q <- 0
+acc_p <- 0
+n_p <- 0L
+
+for (b in 1:600) {
+  U_prp <- cbind(U[, 1L] + rnorm(n_ind, 0, 0.35), U[, 2L] + rnorm(n_ind, 0, 0.35), 0)
+  E_prp <- exp(U_prp - pmax(U_prp[, 1L], U_prp[, 2L], U_prp[, 3L]))
+  Q_prp <- E_prp / rowSums(E_prp)
+  F_prp <- Q_prp %*% P
+  L_prp <- c1 * log(F_prp) + c0 * log(1 - F_prp)
+  keep_i <- log(runif(n_ind)) < (rowSums(L_prp - L_mat) + rowSums(log(Q_prp / Q)))
+  if (any(keep_i)) {
+    U[keep_i, ] <- U_prp[keep_i, ]
+    Q[keep_i, ] <- Q_prp[keep_i, ]
+    L_mat[keep_i, ] <- L_prp[keep_i, ]
+  }
+  acc_q <- acc_q + mean(keep_i)
+
+  if (b <= 60L || b %% 10L == 0L) {
+    n_p <- n_p + 1L
+    V_prp <- V + matrix(rnorm(3L * n_snp, 0, 0.30), 3L, n_snp)
+    P_prp <- plogis(V_prp)
+    F_prp2 <- Q %*% P_prp
+    L_prp2 <- c1 * log(F_prp2) + c0 * log(1 - F_prp2)
+    keep_m <- log(runif(n_snp)) < (colSums(L_prp2 - L_mat) + colSums(log((P_prp * (1 - P_prp)) / (P * (1 - P)))))
+    if (any(keep_m)) {
+      V[, keep_m] <- V_prp[, keep_m]
+      P[, keep_m] <- P_prp[, keep_m]
+      L_mat[, keep_m] <- L_prp2[, keep_m]
+    }
+    acc_p <- acc_p + mean(keep_m)
+  }
+
+  log_post[b] <- sum(L_mat) + sum(log(Q)) + sum(log(P * (1 - P)))
+  q1_trace[b, ] <- Q[1L, ]
+  if (b > 150L) Q_sum <- Q_sum + Q
+}
+
+Q_hat <- Q_sum / 450
+afr_col <- which.max(colMeans(Q_hat[haplotype$race == "African", ]))
+q1_acf <- acf(q1_trace[151:600, afr_col], lag.max = 20, plot = FALSE)$acf
+
+tibble(
+  lp_1 = round(log_post[1], 0),
+  lp_50 = round(log_post[50], 0),
+  lp_150 = round(log_post[150], 0),
+  lp_600 = round(log_post[600], 0),
+  acc_q = round(acc_q / 600, 3),
+  acc_p = round(acc_p / n_p, 3),
+  acf_lag1 = round(q1_acf[2], 3),
+  acf_lag5 = round(q1_acf[6], 3),
+  acf_lag20 = round(q1_acf[21], 3)
+)
+```
+
+###
+
+Starting from random noise at `lp_1 = -27811`, the Markov chain climbs nearly `8,900` log-posterior units during the `150`-step burn-in before fluctuating near `-18794` (`acc_q = 0.757`, `acc_p = 0.499`). Because each step modifies the previous state locally, consecutive post-burn-in draws are strongly correlated (`acf_lag1 = 0.772`), decaying to `0.243` by lag `5` and `0.084` by lag `20`.
+
+### Exercise 6
+
+Using those `450` post-burn-in draws (`b = 151..600`, flat `Dirichlet(1, 1, 1)` prior), align the `3` unsupervised clusters post-hoc to the `African`, `European`, and `Japanese` peaks and summarize `n_subjects`, `mean_afr`, `mean_eur`, `mean_asn`, and `mean_sd_afr` (average within-subject posterior standard deviation of `q_afr`) for each self-reported `race` group rounded to `3` decimals. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: gibbs-sampling-and-population-admixture-mcmc-6
+#| echo: false
+learnr2::question(
+  "Using those 450 post-burn-in draws (b = 151..600, flat Dirichlet(1, 1, 1) prior), align the 3 unsupervised clusters post-hoc to the African, European, and Japanese peaks and summarize n_subjects, mean_afr, mean_eur, mean_asn, and mean_sd_afr (average within-subject posterior standard deviation of q_afr) for each self-reported race group rounded to 3 decimals. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: gibbs-sampling-and-population-admixture-mcmc-6-answer
+#| echo: true
+data(haplotype, package = "CASIdata")
+snp_mat <- as.matrix(select(haplotype, starts_with("Snp")))
+n_ind <- nrow(snp_mat)
+n_snp <- ncol(snp_mat)
+c1 <- ifelse(is.na(snp_mat), 0, snp_mat)
+c0 <- ifelse(is.na(snp_mat), 0, 2 - snp_mat)
+
+set.seed(1)
+U <- cbind(rnorm(n_ind, 0, 0.3), rnorm(n_ind, 0, 0.3), 0)
+V <- matrix(rnorm(3L * n_snp, 0, 0.3), 3L, n_snp)
+E <- exp(U - pmax(U[, 1L], U[, 2L], U[, 3L]))
+Q <- E / rowSums(E)
+P <- plogis(V)
+L_mat <- c1 * log(Q %*% P) + c0 * log(1 - Q %*% P)
+Q_sum <- matrix(0, n_ind, 3L)
+Q_sq <- matrix(0, n_ind, 3L)
+
+for (b in 1:600) {
+  U_prp <- cbind(U[, 1L] + rnorm(n_ind, 0, 0.35), U[, 2L] + rnorm(n_ind, 0, 0.35), 0)
+  E_prp <- exp(U_prp - pmax(U_prp[, 1L], U_prp[, 2L], U_prp[, 3L]))
+  Q_prp <- E_prp / rowSums(E_prp)
+  L_prp <- c1 * log(Q_prp %*% P) + c0 * log(1 - Q_prp %*% P)
+  keep_i <- log(runif(n_ind)) < (rowSums(L_prp - L_mat) + rowSums(log(Q_prp / Q)))
+  if (any(keep_i)) {
+    U[keep_i, ] <- U_prp[keep_i, ]
+    Q[keep_i, ] <- Q_prp[keep_i, ]
+    L_mat[keep_i, ] <- L_prp[keep_i, ]
+  }
+  if (b <= 60L || b %% 10L == 0L) {
+    V_prp <- V + matrix(rnorm(3L * n_snp, 0, 0.30), 3L, n_snp)
+    P_prp <- plogis(V_prp)
+    L_prp2 <- c1 * log(Q %*% P_prp) + c0 * log(1 - Q %*% P_prp)
+    keep_m <- log(runif(n_snp)) < (colSums(L_prp2 - L_mat) + colSums(log((P_prp * (1 - P_prp)) / (P * (1 - P)))))
+    if (any(keep_m)) {
+      V[, keep_m] <- V_prp[, keep_m]
+      P[, keep_m] <- P_prp[, keep_m]
+      L_mat[, keep_m] <- L_prp2[, keep_m]
+    }
+  }
+  if (b > 150L) {
+    Q_sum <- Q_sum + Q
+    Q_sq <- Q_sq + Q * Q
+  }
+}
+
+Q_hat <- Q_sum / 450
+Q_sd <- sqrt(pmax(Q_sq / 450 - Q_hat * Q_hat, 0))
+ord <- c(
+  which.max(colMeans(Q_hat[haplotype$race == "African", ])),
+  which.max(colMeans(Q_hat[haplotype$race == "European", ])),
+  which.max(colMeans(Q_hat[haplotype$race == "Japanese", ]))
+)
+Q_hat <- Q_hat[, ord]
+Q_sd <- Q_sd[, ord]
+
+tibble(
+  race = haplotype$race,
+  q_afr = Q_hat[, 1],
+  q_eur = Q_hat[, 2],
+  q_asn = Q_hat[, 3],
+  sd_afr = Q_sd[, 1]
+) |>
+  summarize(
+    n_subjects = n(),
+    mean_afr = round(mean(q_afr), 3),
+    mean_eur = round(mean(q_eur), 3),
+    mean_asn = round(mean(q_asn), 3),
+    mean_sd_afr = round(mean(sd_afr), 3),
+    .by = race
+  )
+```
+
+###
+
+Without seeing `race` during estimation, the `3`-cluster chain isolates each continental group around `0.71` to `0.79` on its dominant axis (`African = 0.773`, `European = 0.714`, `Japanese = 0.787`), while placing `African American` subjects between the `African` (`0.613`) and `European` (`0.235`) clusters with slightly larger individual posterior uncertainty (`mean_sd_afr = 0.097` vs `0.059` to `0.087`).
+
+### Exercise 7
+
+Record a spoken explanation describing what that `4`-group posterior admixture summary table shows across `African`, `European`, `Japanese`, and `African American` subjects.
+
+```{r}
+#| label: gibbs-sampling-and-population-admixture-mcmc-7
+#| echo: false
+learnr2::question(
+  "Record a spoken explanation describing what that 4-group posterior admixture summary table shows across African, European, Japanese, and African American subjects.",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+Even though the `MCMC` algorithm never saw self-reported ethnicity, the three continental groups concentrate strongly in separate ancestral clusters: `0.773` `African`, `0.714` `European`, and `0.787` `Japanese`. By contrast, the `47` `African American` genomes average `0.613` `African` and `0.235` `European` ancestry with a mean subject-level posterior standard deviation of `0.097`.
+
+###
+
+Notice why even unadmixed continental groups sit near `0.75` rather than `0.95` under a flat $\text{Dirichlet}(1, 1, 1)$ prior: with only `100` markers of moderate allele-frequency separation, uniform simplex priors pull vertices noticeably toward the center $(1/3, 1/3, 1/3)$.
+
+### Exercise 8
+
+Audit how strongly that "uninformative" simplex prior shrinks corner estimates by rerunning the exact same `600`-iteration sampler under Jeffreys' multinomial prior $\text{Dirichlet}(0.5, 0.5, 0.5)$ (`alpha = 0.5`, multiplying `rowSums(log(Q_prp / Q))` by `0.5`) and displaying `race`, `n_subjects`, `jeff_afr`, `jeff_eur`, `jeff_asn`, `min_afr`, and `max_afr` rounded to `3` decimals. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: gibbs-sampling-and-population-admixture-mcmc-8
+#| echo: false
+learnr2::question(
+  "Audit how strongly that \"uninformative\" simplex prior shrinks corner estimates by rerunning the exact same 600-iteration sampler under Jeffreys' multinomial prior Dirichlet(0.5, 0.5, 0.5) (alpha = 0.5, multiplying rowSums(log(Q_prp / Q)) by 0.5) and displaying race, n_subjects, jeff_afr, jeff_eur, jeff_asn, min_afr, and max_afr rounded to 3 decimals. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: gibbs-sampling-and-population-admixture-mcmc-8-answer
+#| echo: true
+data(haplotype, package = "CASIdata")
+snp_mat <- as.matrix(select(haplotype, starts_with("Snp")))
+n_ind <- nrow(snp_mat)
+n_snp <- ncol(snp_mat)
+c1 <- ifelse(is.na(snp_mat), 0, snp_mat)
+c0 <- ifelse(is.na(snp_mat), 0, 2 - snp_mat)
+
+set.seed(1)
+U <- cbind(rnorm(n_ind, 0, 0.3), rnorm(n_ind, 0, 0.3), 0)
+V <- matrix(rnorm(3L * n_snp, 0, 0.3), 3L, n_snp)
+E <- exp(U - pmax(U[, 1L], U[, 2L], U[, 3L]))
+Q <- E / rowSums(E)
+P <- plogis(V)
+L_mat <- c1 * log(Q %*% P) + c0 * log(1 - Q %*% P)
+Q_sum <- matrix(0, n_ind, 3L)
+
+for (b in 1:600) {
+  U_prp <- cbind(U[, 1L] + rnorm(n_ind, 0, 0.35), U[, 2L] + rnorm(n_ind, 0, 0.35), 0)
+  E_prp <- exp(U_prp - pmax(U_prp[, 1L], U_prp[, 2L], U_prp[, 3L]))
+  Q_prp <- E_prp / rowSums(E_prp)
+  L_prp <- c1 * log(Q_prp %*% P) + c0 * log(1 - Q_prp %*% P)
+  keep_i <- log(runif(n_ind)) < (rowSums(L_prp - L_mat) + 0.5 * rowSums(log(Q_prp / Q)))
+  if (any(keep_i)) {
+    U[keep_i, ] <- U_prp[keep_i, ]
+    Q[keep_i, ] <- Q_prp[keep_i, ]
+    L_mat[keep_i, ] <- L_prp[keep_i, ]
+  }
+  if (b <= 60L || b %% 10L == 0L) {
+    V_prp <- V + matrix(rnorm(3L * n_snp, 0, 0.30), 3L, n_snp)
+    P_prp <- plogis(V_prp)
+    L_prp2 <- c1 * log(Q %*% P_prp) + c0 * log(1 - Q %*% P_prp)
+    keep_m <- log(runif(n_snp)) < (colSums(L_prp2 - L_mat) + colSums(log((P_prp * (1 - P_prp)) / (P * (1 - P)))))
+    if (any(keep_m)) {
+      V[, keep_m] <- V_prp[, keep_m]
+      P[, keep_m] <- P_prp[, keep_m]
+      L_mat[, keep_m] <- L_prp2[, keep_m]
+    }
+  }
+  if (b > 150L) Q_sum <- Q_sum + Q
+}
+
+Q_hat <- Q_sum / 450
+ord <- c(
+  which.max(colMeans(Q_hat[haplotype$race == "African", ])),
+  which.max(colMeans(Q_hat[haplotype$race == "European", ])),
+  which.max(colMeans(Q_hat[haplotype$race == "Japanese", ]))
+)
+Q_hat <- Q_hat[, ord]
+
+tibble(
+  race = haplotype$race,
+  q_afr = Q_hat[, 1],
+  q_eur = Q_hat[, 2],
+  q_asn = Q_hat[, 3]
+) |>
+  summarize(
+    n_subjects = n(),
+    jeff_afr = round(mean(q_afr), 3),
+    jeff_eur = round(mean(q_eur), 3),
+    jeff_asn = round(mean(q_asn), 3),
+    min_afr = round(min(q_afr), 3),
+    max_afr = round(max(q_afr), 3),
+    .by = race
+  )
+```
+
+###
+
+Switching from flat $\text{Dirichlet}(1, 1, 1)$ to Jeffreys' $\text{Dirichlet}(0.5, 0.5, 0.5)$ lifts continental purity by `5` to `7` percentage points (`African = 0.841`, `European = 0.782`, `Japanese = 0.837`) and shifts `African American` averages to `0.669` `African` and `0.211` `European`—spanning a wide individual spectrum from `min_afr = 0.231` to `max_afr = 0.930`. Objective priors still regularize finite data, so checking sensitivity across candidate priors remains essential.
+
+### Exercise 9
+
+Check whether that unsupervised `Dirichlet(0.5, 0.5, 0.5)` chain also recovered the ancestry-informative markers we found by supervised group stratification in Exercise 3. Accumulate the posterior mean ancestral frequency matrix `P_hat` (`b = 151..600`), align its `3` rows with the same `ord` index, rank all `100` SNPs by `mcmc_range` ($\max_k \hat{P}_{km} - \min_k \hat{P}_{km}$), and print the top `6` rows (`snp`, `p_afr`, `p_eur`, `p_asn`, `mcmc_range`) rounded to `3` decimals. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: gibbs-sampling-and-population-admixture-mcmc-9
+#| echo: false
+learnr2::question(
+  "Accumulate the posterior mean ancestral frequency matrix P_hat (b = 151..600) from that Dirichlet(0.5, 0.5, 0.5) chain, align its 3 rows with the same ord index, rank all 100 SNPs by mcmc_range (max(P_hat) - min(P_hat)), and print the top 6 rows (snp, p_afr, p_eur, p_asn, mcmc_range) rounded to 3 decimals. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: gibbs-sampling-and-population-admixture-mcmc-9-answer
+#| echo: true
+data(haplotype, package = "CASIdata")
+snp_mat <- as.matrix(select(haplotype, starts_with("Snp")))
+n_ind <- nrow(snp_mat)
+n_snp <- ncol(snp_mat)
+c1 <- ifelse(is.na(snp_mat), 0, snp_mat)
+c0 <- ifelse(is.na(snp_mat), 0, 2 - snp_mat)
+
+set.seed(1)
+U <- cbind(rnorm(n_ind, 0, 0.3), rnorm(n_ind, 0, 0.3), 0)
+V <- matrix(rnorm(3L * n_snp, 0, 0.3), 3L, n_snp)
+E <- exp(U - pmax(U[, 1L], U[, 2L], U[, 3L]))
+Q <- E / rowSums(E)
+P <- plogis(V)
+L_mat <- c1 * log(Q %*% P) + c0 * log(1 - Q %*% P)
+Q_sum <- matrix(0, n_ind, 3L)
+P_sum <- matrix(0, 3L, n_snp)
+
+for (b in 1:600) {
+  U_prp <- cbind(U[, 1L] + rnorm(n_ind, 0, 0.35), U[, 2L] + rnorm(n_ind, 0, 0.35), 0)
+  E_prp <- exp(U_prp - pmax(U_prp[, 1L], U_prp[, 2L], U_prp[, 3L]))
+  Q_prp <- E_prp / rowSums(E_prp)
+  L_prp <- c1 * log(Q_prp %*% P) + c0 * log(1 - Q_prp %*% P)
+  keep_i <- log(runif(n_ind)) < (rowSums(L_prp - L_mat) + 0.5 * rowSums(log(Q_prp / Q)))
+  if (any(keep_i)) {
+    U[keep_i, ] <- U_prp[keep_i, ]
+    Q[keep_i, ] <- Q_prp[keep_i, ]
+    L_mat[keep_i, ] <- L_prp[keep_i, ]
+  }
+  if (b <= 60L || b %% 10L == 0L) {
+    V_prp <- V + matrix(rnorm(3L * n_snp, 0, 0.30), 3L, n_snp)
+    P_prp <- plogis(V_prp)
+    L_prp2 <- c1 * log(Q %*% P_prp) + c0 * log(1 - Q %*% P_prp)
+    keep_m <- log(runif(n_snp)) < (colSums(L_prp2 - L_mat) + colSums(log((P_prp * (1 - P_prp)) / (P * (1 - P)))))
+    if (any(keep_m)) {
+      V[, keep_m] <- V_prp[, keep_m]
+      P[, keep_m] <- P_prp[, keep_m]
+      L_mat[, keep_m] <- L_prp2[, keep_m]
+    }
+  }
+  if (b > 150L) {
+    Q_sum <- Q_sum + Q
+    P_sum <- P_sum + P
+  }
+}
+
+Q_hat <- Q_sum / 450
+ord <- c(
+  which.max(colMeans(Q_hat[haplotype$race == "African", ])),
+  which.max(colMeans(Q_hat[haplotype$race == "European", ])),
+  which.max(colMeans(Q_hat[haplotype$race == "Japanese", ]))
+)
+P_hat <- (P_sum / 450)[ord, ]
+
+tibble(
+  snp = colnames(snp_mat),
+  p_afr = round(P_hat[1, ], 3),
+  p_eur = round(P_hat[2, ], 3),
+  p_asn = round(P_hat[3, ], 3)
+) |>
+  mutate(mcmc_range = round(pmax(p_afr, p_eur, p_asn) - pmin(p_afr, p_eur, p_asn), 3)) |>
+  arrange(desc(mcmc_range)) |>
+  slice_head(n = 6)
+```
+
+###
+
+Five of the six top supervised markers from Exercise 3 (`Snp60`, `Snp10`, `Snp25`, `Snp65`, and `Snp12`) resurface automatically at the top of the unsupervised posterior! On `Snp60`, deconvolving admixed chromosomes sharpens the inferred ancestral contrast (`p_afr = 0.920` vs `p_eur = 0.063`, `mcmc_range = 0.857`) beyond the raw sample difference (`0.860` vs `0.120`).
+
+### Exercise 10
+
+Make a rough faceted stacked bar plot (`geom_col(width = 1)`) showing each of the `197` subjects' `3` posterior mean admixture proportions (`Dirichlet(0.5, 0.5, 0.5)` `MCMC` run) faceted by `race` (`scales = "free_x"`). Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: gibbs-sampling-and-population-admixture-mcmc-10
+#| echo: false
+learnr2::question(
+  "Make a rough faceted stacked bar plot (geom_col(width = 1)) showing each of the 197 subjects' 3 posterior mean admixture proportions (Dirichlet(0.5, 0.5, 0.5) MCMC run) faceted by race (scales = \"free_x\"). Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: gibbs-sampling-and-population-admixture-mcmc-10-answer
+#| echo: true
+#| fig-alt: "Rough four-panel stacked bar chart of posterior mean ancestry shares (0 to 1) across 197 individuals faceted by African, African American, European, and Japanese groups. African, European, and Japanese panels are each dominated by a single color near 0.78 to 0.84 on average, while the African American panel shows jagged unsorted mixtures of African and European segments across the 47 subjects."
+data(haplotype, package = "CASIdata")
+snp_mat <- as.matrix(select(haplotype, starts_with("Snp")))
+n_ind <- nrow(snp_mat)
+n_snp <- ncol(snp_mat)
+c1 <- ifelse(is.na(snp_mat), 0, snp_mat)
+c0 <- ifelse(is.na(snp_mat), 0, 2 - snp_mat)
+
+set.seed(1)
+U <- cbind(rnorm(n_ind, 0, 0.3), rnorm(n_ind, 0, 0.3), 0)
+V <- matrix(rnorm(3L * n_snp, 0, 0.3), 3L, n_snp)
+E <- exp(U - pmax(U[, 1L], U[, 2L], U[, 3L]))
+Q <- E / rowSums(E)
+P <- plogis(V)
+L_mat <- c1 * log(Q %*% P) + c0 * log(1 - Q %*% P)
+Q_sum <- matrix(0, n_ind, 3L)
+
+for (b in 1:600) {
+  U_prp <- cbind(U[, 1L] + rnorm(n_ind, 0, 0.35), U[, 2L] + rnorm(n_ind, 0, 0.35), 0)
+  E_prp <- exp(U_prp - pmax(U_prp[, 1L], U_prp[, 2L], U_prp[, 3L]))
+  Q_prp <- E_prp / rowSums(E_prp)
+  L_prp <- c1 * log(Q_prp %*% P) + c0 * log(1 - Q_prp %*% P)
+  keep_i <- log(runif(n_ind)) < (rowSums(L_prp - L_mat) + 0.5 * rowSums(log(Q_prp / Q)))
+  if (any(keep_i)) {
+    U[keep_i, ] <- U_prp[keep_i, ]
+    Q[keep_i, ] <- Q_prp[keep_i, ]
+    L_mat[keep_i, ] <- L_prp[keep_i, ]
+  }
+  if (b <= 60L || b %% 10L == 0L) {
+    V_prp <- V + matrix(rnorm(3L * n_snp, 0, 0.30), 3L, n_snp)
+    P_prp <- plogis(V_prp)
+    L_prp2 <- c1 * log(Q %*% P_prp) + c0 * log(1 - Q %*% P_prp)
+    keep_m <- log(runif(n_snp)) < (colSums(L_prp2 - L_mat) + colSums(log((P_prp * (1 - P_prp)) / (P * (1 - P)))))
+    if (any(keep_m)) {
+      V[, keep_m] <- V_prp[, keep_m]
+      P[, keep_m] <- P_prp[, keep_m]
+      L_mat[, keep_m] <- L_prp2[, keep_m]
+    }
+  }
+  if (b > 150L) Q_sum <- Q_sum + Q
+}
+
+Q_hat <- Q_sum / 450
+ord <- c(
+  which.max(colMeans(Q_hat[haplotype$race == "African", ])),
+  which.max(colMeans(Q_hat[haplotype$race == "European", ])),
+  which.max(colMeans(Q_hat[haplotype$race == "Japanese", ]))
+)
+Q_hat <- Q_hat[, ord]
+
+tibble(
+  subj = seq_len(n_ind),
+  race = haplotype$race,
+  African = Q_hat[, 1],
+  European = Q_hat[, 2],
+  `East Asian` = Q_hat[, 3]
+) |>
+  pivot_longer(c(African, European, `East Asian`), names_to = "cluster", values_to = "share") |>
+  ggplot(aes(x = factor(subj), y = share, fill = cluster)) +
+  geom_col(width = 1) +
+  facet_wrap(~ race, nrow = 1, scales = "free_x")
+```
+
+###
+
+Leaving individuals in arbitrary spreadsheet order produces a sawtooth profile inside `African American` and unreadable crowded `subj` labels along the horizontal axis. Sorting subjects within each panel by primary cluster share turns those `197` bars into a clean population-genetics `STRUCTURE` diagram.
+
+### Exercise 11
+
+Polish that `197`-subject `STRUCTURE` admixture graphic (`Dirichlet(0.5, 0.5, 0.5)` `MCMC` run). Order panels as `African (n = 50)`, `African American (n = 47)`, `European (n = 50)`, and `Japanese (n = 50)`, sort subjects within each panel by descending primary cluster share (`African` share for `African` and `African American`, `European` share for `European`, `East Asian` share for `Japanese`), format the vertical axis with `label_percent()`, hide cluttered individual x-axis tick labels (`axis.text.x = element_blank()`, `axis.ticks.x = element_blank()`), apply `theme_minimal()` with the legend on top, and add a clear title, a takeaway subtitle citing the `78%` to `84%` continental cluster averages and `67%` African / `21%` European `African American` gradient, readable axis labels, and a source caption. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: gibbs-sampling-and-population-admixture-mcmc-11
+#| echo: false
+learnr2::question(
+  "Polish that 197-subject STRUCTURE admixture graphic (Dirichlet(0.5, 0.5, 0.5) MCMC run). Order panels as African (n = 50), African American (n = 47), European (n = 50), and Japanese (n = 50), sort subjects within each panel by descending primary cluster share (African share for African and African American, European share for European, East Asian share for Japanese), format the vertical axis with label_percent(), hide cluttered individual x-axis tick labels, apply theme_minimal() with the legend on top, and add a clear title, a takeaway subtitle citing the 78% to 84% continental cluster averages and 67% African / 21% European African American gradient, readable axis labels, and a source caption. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: gibbs-sampling-and-population-admixture-mcmc-11-answer
+#| echo: true
+#| fig-alt: "Polished four-panel STRUCTURE stacked bar chart of unsupervised K = 3 MCMC posterior ancestry proportions (0% to 100%) across 197 individuals sorted within African (n = 50), African American (n = 47), European (n = 50), and Japanese (n = 50) panels. Unadmixed continental groups average 78% to 84% in their respective clusters, whereas sorted African American bars trace a smooth admixture ramp from 93% down to 23% African-cluster ancestry (67% African and 21% European on average)."
+data(haplotype, package = "CASIdata")
+snp_mat <- as.matrix(select(haplotype, starts_with("Snp")))
+n_ind <- nrow(snp_mat)
+n_snp <- ncol(snp_mat)
+c1 <- ifelse(is.na(snp_mat), 0, snp_mat)
+c0 <- ifelse(is.na(snp_mat), 0, 2 - snp_mat)
+
+set.seed(1)
+U <- cbind(rnorm(n_ind, 0, 0.3), rnorm(n_ind, 0, 0.3), 0)
+V <- matrix(rnorm(3L * n_snp, 0, 0.3), 3L, n_snp)
+E <- exp(U - pmax(U[, 1L], U[, 2L], U[, 3L]))
+Q <- E / rowSums(E)
+P <- plogis(V)
+L_mat <- c1 * log(Q %*% P) + c0 * log(1 - Q %*% P)
+Q_sum <- matrix(0, n_ind, 3L)
+
+for (b in 1:600) {
+  U_prp <- cbind(U[, 1L] + rnorm(n_ind, 0, 0.35), U[, 2L] + rnorm(n_ind, 0, 0.35), 0)
+  E_prp <- exp(U_prp - pmax(U_prp[, 1L], U_prp[, 2L], U_prp[, 3L]))
+  Q_prp <- E_prp / rowSums(E_prp)
+  L_prp <- c1 * log(Q_prp %*% P) + c0 * log(1 - Q_prp %*% P)
+  keep_i <- log(runif(n_ind)) < (rowSums(L_prp - L_mat) + 0.5 * rowSums(log(Q_prp / Q)))
+  if (any(keep_i)) {
+    U[keep_i, ] <- U_prp[keep_i, ]
+    Q[keep_i, ] <- Q_prp[keep_i, ]
+    L_mat[keep_i, ] <- L_prp[keep_i, ]
+  }
+  if (b <= 60L || b %% 10L == 0L) {
+    V_prp <- V + matrix(rnorm(3L * n_snp, 0, 0.30), 3L, n_snp)
+    P_prp <- plogis(V_prp)
+    L_prp2 <- c1 * log(Q %*% P_prp) + c0 * log(1 - Q %*% P_prp)
+    keep_m <- log(runif(n_snp)) < (colSums(L_prp2 - L_mat) + colSums(log((P_prp * (1 - P_prp)) / (P * (1 - P)))))
+    if (any(keep_m)) {
+      V[, keep_m] <- V_prp[, keep_m]
+      P[, keep_m] <- P_prp[, keep_m]
+      L_mat[, keep_m] <- L_prp2[, keep_m]
+    }
+  }
+  if (b > 150L) Q_sum <- Q_sum + Q
+}
+
+Q_hat <- Q_sum / 450
+ord <- c(
+  which.max(colMeans(Q_hat[haplotype$race == "African", ])),
+  which.max(colMeans(Q_hat[haplotype$race == "European", ])),
+  which.max(colMeans(Q_hat[haplotype$race == "Japanese", ]))
+)
+Q_hat <- Q_hat[, ord]
+
+panel_levels <- c(
+  "African (n = 50)",
+  "African American (n = 47)",
+  "European (n = 50)",
+  "Japanese (n = 50)"
+)
+
+tibble(
+  id = haplotype$X,
+  race = haplotype$race,
+  `African Cluster` = Q_hat[, 1],
+  `European Cluster` = Q_hat[, 2],
+  `East Asian Cluster` = Q_hat[, 3]
+) |>
+  mutate(
+    panel = factor(
+      case_when(
+        race == "African" ~ "African (n = 50)",
+        race == "African American" ~ "African American (n = 47)",
+        race == "European" ~ "European (n = 50)",
+        TRUE ~ "Japanese (n = 50)"
+      ),
+      levels = panel_levels
+    ),
+    sort_key = case_when(
+      race %in% c("African", "African American") ~ `African Cluster`,
+      race == "European" ~ `European Cluster`,
+      TRUE ~ `East Asian Cluster`
+    )
+  ) |>
+  arrange(panel, desc(sort_key)) |>
+  mutate(rank_in_panel = row_number(), .by = panel) |>
+  pivot_longer(
+    ends_with("Cluster"),
+    names_to = "cluster",
+    values_to = "share"
+  ) |>
+  mutate(cluster = factor(cluster, levels = c("African Cluster", "European Cluster", "East Asian Cluster"))) |>
+  ggplot(aes(x = factor(rank_in_panel), y = share, fill = cluster)) +
+  geom_col(width = 1) +
+  facet_wrap(~ panel, nrow = 1, scales = "free_x") +
+  scale_y_continuous(labels = label_percent(), expand = expansion(mult = c(0, 0.02))) +
+  theme_minimal() +
+  theme(
+    legend.position = "top",
+    axis.text.x = element_blank(),
+    axis.ticks.x = element_blank(),
+    panel.grid.major.x = element_blank()
+  ) +
+  labs(
+    title = "Unsupervised Three-Population Admixture Proportions Across 197 Human Genomes",
+    subtitle = "Continental groups average 78%-84% in single clusters, while African American genomes\ntrace a continuous admixture gradient averaging 67% African and 21% European heritage",
+    x = "Individuals Ordered by Primary Ancestral Cluster Share Within Self-Reported Group",
+    y = "Posterior Mean Ancestral Share",
+    fill = NULL,
+    caption = "Source: 100-SNP human genotype dataset (n = 197; Pritchard lab / Tang, Golan, Efron, and Hastie, 2016)"
+  )
+```
+
+###
+
+Sorting within each panel reveals person-by-person demographic history at a glance: `African`, `European`, and `Japanese` panels form nearly solid blocks of `78%` to `84%` single-cluster ancestry, whereas `African American` bars step smoothly from `93%` down to `23%` `African Cluster` share paired primarily with `European Cluster` segments.
+
+### Exercise 12
+
+Describe out loud what your finished `197`-individual population admixture graphic shows.
+
+```{r}
+#| label: gibbs-sampling-and-population-admixture-mcmc-12
+#| echo: false
+learnr2::question(
+  "Describe out loud what your finished 197-individual population admixture graphic shows.",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+The four-panel stacked bar chart displays unsupervised `K = 3` `MCMC` posterior ancestry shares from `0%` to `100%` across `197` individuals typed at `100` SNPs, sorted within self-reported `African`, `African American`, `European`, and `Japanese` groups. Each continental reference group averages `78%` to `84%` in its own ancestral cluster, while the `47` `African American` genomes trace a smooth gradient averaging `67%` `African` and `21%` `European` ancestry across individuals.
+
+###
+
+Objective Bayes and `MCMC` exemplify how computing reshaped statistical philosophy: algorithms built around conjugate Beta–Dirichlet blocks and Metropolis proposals unlocked complex hierarchical models in genetics and astronomy, elevating objective priors over classical subjective elicitation while demanding careful checks on prior shrinkage and Markov chain mixing.
+
+## Summary
+
+This tutorial covered "Chapter 13: Objective Bayes Inference and Markov Chain Monte Carlo" from [*Computer Age Statistical Inference: Algorithms, Evidence, and Data Science*](https://hastie.su.domains/CASI/) by Bradley Efron and Trevor Hastie. You have learned how Jeffreys' prior and conjugate exponential-family updates tame small-sample logistic skew on `39` inhalation trials, why Schwarz's `BIC` selects smaller nested `supernova` models than `AIC`, and how Markov chain Monte Carlo estimates ancestral admixture across `197` human genomes typed at `100` genetic markers.
+
+For deeper background on the methods introduced in this chapter, read Gideon Schwarz's [*Estimating the Dimension of a Model*](https://doi.org/10.1214/aos/1176344136) in the *Annals of Statistics* and Jonathan K. Pritchard, Matthew Stephens, and Peter Donnelly's [*Inference of Population Structure Using Multilocus Genotype Data*](https://doi.org/10.1093/genetics/155.2.945) in *Genetics*.
+
+### Exercise 1
+
+Render one last time. Commit and push.
+
+Open your repo on GitHub, click `analysis.qmd`, and paste the URL of that page below.
+
+```{r}
+#| label: summary-1
+#| echo: false
+learnr2::question(
+  "Render one last time. Commit and push. Open your repo on GitHub, click analysis.qmd, and paste the URL of that page below.",
+  type = "reflection_editable",
+  show_text = FALSE
+)
+```
+
+###
+
+Your answer should look like `https://github.com/your-github-username/objective-bayes-and-mcmc/blob/main/analysis.qmd`.
+
+###
+
+Your completed page brings together two pillars of modern Bayesian practice: Laplace `BIC` penalties selecting parsimonious `2`-band versus `7`-band `supernova` models, and `600`-step Metropolis-within-Gibbs chains deconvolving `197` multi-locus human genotypes without training labels.
+
+### Exercise 2
+
+Publish your analysis to GitHub Pages. In a bash Terminal, run:
+
+```bash
+quarto publish gh-pages analysis.qmd
+```
+
+Paste the URL of your published page.
+
+```{r}
+#| label: summary-2
+#| echo: false
+learnr2::question(
+  "Publish your analysis to GitHub Pages. In a bash Terminal, run: quarto publish gh-pages analysis.qmd Paste the URL of your published page.",
+  type = "reflection_editable",
+  show_text = FALSE
+)
+```
+
+###
+
+Your answer should look like `https://your-github-username.github.io/objective-bayes-and-mcmc/`.
+
+###
+
+Whenever objective priors and `MCMC` make complex inference look automatic, auditing prior sensitivity—as between $\text{Dirichlet}(1, 1, 1)$ and $\text{Dirichlet}(0.5, 0.5, 0.5)$—and checking post-burn-in autocorrelation keep Bayesian conclusions honest.
+
+## Your Answers
+
+```{r}
+#| label: your-answers-1
+#| echo: false
+learnr2::question(
+  "How many minutes, approximately, did it take you to complete this
+  tutorial? For example, an hour and a half would be 90 minutes.",
+  type = "reflection_editable",
+  validate = "integer"
+)
+```
+
+```{r}
+#| label: your-answers-2
+#| echo: false
+learnr2::download_answers_button(filename_prefix = "objective-bayes-and-mcmc")
+```

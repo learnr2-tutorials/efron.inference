@@ -1,0 +1,1 @@
+postwar_methods.csv: Barycentric inferential weights (fisherian + bayesian + frequentist = 1) and 5-level electronic computation ratings (1 = Negligible to 5 = Crucial) for the 15 postwar methodologies surveyed in Part II, digitized from Figure 14.1 and the accompanying text of Efron and Hastie (2016, Chapter 14, pp. 264-268).

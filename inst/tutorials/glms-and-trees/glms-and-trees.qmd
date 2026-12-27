@@ -1,0 +1,1290 @@
+---
+title: "Generalized Linear Models and Regression Trees"
+subtitle: "Extending least squares through exponential-family deviance and recursive partitioning on spam classification and galaxy surveys."
+format: live-html
+engine: knitr
+toc: true
+toc-depth: 2
+learnr2:
+  ordering: 8
+---
+
+{{< include _extensions/r-wasm/live/_knitr.qmd >}}
+
+```{r}
+#| label: setup
+#| include: false
+knitr::opts_chunk$set(out.width = "90%")
+library(tidyverse)
+library(CASIdata)
+library(rpart)
+library(broom)
+library(scales)
+```
+
+## Student Information
+
+```{r}
+#| label: student-information-1
+#| echo: false
+learnr2::student_info()
+```
+
+## Introduction
+
+This tutorial covers Chapter 8: Generalized Linear Models and Regression Trees from [*Computer Age Statistical Inference: Algorithms, Evidence, and Data Science*](https://hastie.su.domains/CASI/) by Bradley Efron and Trevor Hastie. You will learn how exponential-family deviance extends least-squares regression to binomial proportions and Poisson counts, and how recursive classification trees trade smooth parametric structure for assumption-free prediction across cell-colony bioassays, `4,601` emails, and `270` galaxy survey bins.
+
+Open this tutorial in Chrome or Edge so voice recording works.
+
+### Exercise 1
+
+You should be doing this tutorial in a repo named `glms-and-trees`. If you are not, create one and then connect to it.
+
+Create a new file, `analysis.qmd`, with the title `"Generalized Linear Models and Regression Trees"` and your name as the author. In a bash Terminal, render it:
+
+```bash
+quarto render analysis.qmd
+```
+
+Open `analysis.html` with Live Server (right-click it in the Explorer → **Open with Live Server**) and keep the tab open. It refreshes on every render. Going forward, we will just tell you to "Render" when we want you to take these steps.
+
+Create a `.gitignore` with `analysis_files` followed by a blank line. Commit and push. Use AI however you like.
+
+If `show_file()` fails, it is probably because you have not yet loaded `library(learnr2)` in the R Terminal.
+
+In the R Terminal, run `show_file(".gitignore")`. CP/CR.
+
+```{r}
+#| label: introduction-1
+#| echo: false
+learnr2::question(
+  "You should be doing this tutorial in a repo named glms-and-trees. If you are not, create one and then connect to it. Create a new file, analysis.qmd, with the title \"Generalized Linear Models and Regression Trees\" and your name as the author. In a bash Terminal, render it: quarto render analysis.qmd Open analysis.html with Live Server (right-click it in the Explorer -> Open with Live Server) and keep the tab open. It refreshes on every render. Going forward, we will just tell you to \"Render\" when we want you to take these steps. Create a .gitignore with analysis_files followed by a blank line. Commit and push. Use AI however you like. If show_file() fails, it is probably because you have not yet loaded library(learnr2) in the R Terminal. In the R Terminal, run show_file(\".gitignore\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+analysis_files
+```
+
+###
+
+Regression is the primary frequentist tool for bringing indirect evidence from other observations to bear on a target case using shared covariates. Generalized linear models and regression trees extend that borrowing of strength far beyond Gaussian responses, pushing into binary outcomes, truncated count tables, and dozens of predictors.
+
+### Exercise 2
+
+Add a chunk to `analysis.qmd` that loads **[tidyverse](https://www.tidyverse.org/)**, **[CASIdata](https://friendly.github.io/CASIdata/)**, **[rpart](https://cran.r-project.org/package=rpart)**, **[broom](https://broom.tidymodels.org/)**, and **[scales](https://scales.r-lib.org/)**, with `#| message: false` so startup messages stay out of the rendered page. Add `execute: echo: false` to the YAML header. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: introduction-2
+#| echo: false
+learnr2::question(
+  "Add a chunk to analysis.qmd that loads tidyverse, CASIdata, rpart, broom, and scales, with #| message: false so startup messages stay out of the rendered page. Add execute: echo: false to the YAML header. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+#| message: false
+library(tidyverse)
+library(CASIdata)
+library(rpart)
+library(broom)
+library(scales)
+```
+
+###
+
+Loading **tidyverse** attaches **[readr](https://readr.tidyverse.org/)**, **[dplyr](https://dplyr.tidyverse.org/)**, **[purrr](https://purrr.tidyverse.org/)**, and **[ggplot2](https://ggplot2.tidyverse.org/)**, while base **[stats](https://stat.ethz.ch/R-manual/R-devel/library/stats/html/00Index.html)** fits generalized linear models via `glm()` and **rpart** builds and prunes recursive classification and regression trees. Note that **CASIdata** requires explicit `data(..., package = "CASIdata")` calls for its bundled tables.
+
+### Exercise 3
+
+Create a `data` directory at the top level of the `glms-and-trees` repo.
+
+In the bash Terminal, run `ls`. CP/CR.
+
+```{r}
+#| label: introduction-3
+#| echo: false
+learnr2::question(
+  "Create a data directory at the top level of the glms-and-trees repo. In the bash Terminal, run ls. CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+glms-and-trees $ ls
+analysis.html  analysis.qmd  data
+```
+
+###
+
+Ordinary linear regression assumes constant Gaussian noise around a straight line or hyperplane, which breaks down when responses are bounded proportions in `[0, 1]` or nonnegative integer counts. Generalized linear models keep the linear predictor $X\alpha$ while mapping it onto the natural parameter of an exponential family.
+
+## Binomial deviance and 57-predictor spam logistic regression
+
+Bioassays and email filters both model binary or binomial outcomes, scaling from `2` parameters on `11` mouse dosage groups to `9` parameters on `25` cell-infusion combinations and `58` parameters across `4,601` emails. This section traces how binomial deviance unifies those fits and exposes where unpenalized maximum likelihood becomes unstable in `57` dimensions.
+
+### Exercise 1
+
+Start a new chunk in `analysis.qmd` that loads `data(doseresponse, package = "CASIdata")`, converts `Dose` (`0` to `10`) into `dose = Dose + 1` (`1` to `11`) with `died = as.integer(round(10 * Proportion))` and `survived = 10 - died` (`10` mice per group), fits both `binomial(link = "logit")` and `binomial(link = "probit")` models with `glm()`, and prints a two-row comparison tibble containing `link`, `intercept`, `slope`, `ld50` (`-intercept / slope`), `deviance`, `mean_glm_se` (average `se.fit` on the probability scale), and `mean_sep_se` (average `sqrt(p_hat * (1 - p_hat) / 10)`). Round `intercept`, `ld50`, and `deviance` to `2` decimal places and `slope`, `mean_glm_se`, and `mean_sep_se` to `3` decimal places. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: binomial-deviance-and-57-predictor-spam-logistic-regression-1
+#| echo: false
+learnr2::question(
+  "Start a new chunk in analysis.qmd that loads data(doseresponse, package = \"CASIdata\"), converts Dose (0 to 10) into dose = Dose + 1 (1 to 11) with died = as.integer(round(10 * Proportion)) and survived = 10 - died (10 mice per group), fits both binomial(link = \"logit\") and binomial(link = \"probit\") models with glm(), and prints a two-row comparison tibble containing link, intercept, slope, ld50 (-intercept / slope), deviance, mean_glm_se (average se.fit on the probability scale), and mean_sep_se (average sqrt(p_hat * (1 - p_hat) / 10)). Round intercept, ld50, and deviance to 2 decimal places and slope, mean_glm_se, and mean_sep_se to 3 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: binomial-deviance-and-57-predictor-spam-logistic-regression-1-answer
+#| echo: true
+data(doseresponse, package = "CASIdata")
+dr <- as_tibble(doseresponse) |>
+  transmute(
+    dose = Dose + 1L,
+    died = as.integer(round(10 * Proportion)),
+    survived = 10L - died
+  )
+
+list(
+  Logit = glm(cbind(died, survived) ~ dose, family = binomial(link = "logit"), data = dr),
+  Probit = glm(cbind(died, survived) ~ dose, family = binomial(link = "probit"), data = dr)
+) |>
+  imap_dfr(function(fit, link_name) {
+    pr <- predict(fit, type = "response", se.fit = TRUE)
+    tibble(
+      link = link_name,
+      intercept = round(coef(fit)[1], 2),
+      slope = round(coef(fit)[2], 3),
+      ld50 = round(-coef(fit)[1] / coef(fit)[2], 2),
+      deviance = round(deviance(fit), 2),
+      mean_glm_se = round(mean(pr$se.fit), 3),
+      mean_sep_se = round(mean(sqrt(pr$fit * (1 - pr$fit) / 10)), 3)
+    )
+  })
+```
+
+###
+
+Logit (`LD50 = 5.69`, deviance `10.29` on `9` df) and probit (`LD50 = 5.73`, deviance `9.17`) produce nearly identical mortality curves while cutting average standard errors by more than half compared with separate per-dose proportions (`0.042` vs `0.095`). Logistic regression displaced probit largely because the logit $\lambda = \log[\pi / (1 - \pi)]$ is the binomial canonical natural parameter, compressing all `11` groups into the two-number sufficient statistic $(\sum y_i, \sum x_i y_i)$.
+
+### Exercise 2
+
+Replace the code in your working chunk to load `data(cellinfusion, package = "CASIdata")` and summarize `n_cells`, `total_colonies` (`sum(N)`), `total_thrived` (`sum(thrived)`), `overall_prop`, `min_cell_prop`, and `max_cell_prop`, rounding the three proportions to `3` decimal places. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: binomial-deviance-and-57-predictor-spam-logistic-regression-2
+#| echo: false
+learnr2::question(
+  "Replace the code in your working chunk to load data(cellinfusion, package = \"CASIdata\") and summarize n_cells, total_colonies (sum(N)), total_thrived (sum(thrived)), overall_prop, min_cell_prop, and max_cell_prop, rounding the three proportions to 3 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: binomial-deviance-and-57-predictor-spam-logistic-regression-2-answer
+#| echo: true
+data(cellinfusion, package = "CASIdata")
+as_tibble(cellinfusion) |>
+  summarize(
+    n_cells = n(),
+    total_colonies = sum(N),
+    total_thrived = sum(thrived),
+    overall_prop = round(sum(thrived) / sum(N), 3),
+    min_cell_prop = round(min(thrived / N), 3),
+    max_cell_prop = round(max(thrived / N), 3)
+  )
+```
+
+###
+
+Across `25` experimental combinations (`5` mouse-nuclei infusion ratios crossed with `1` to `5` culture days), `1,144` of `1,843` human muscle cell colonies thrived (`62.1%` overall), ranging from `10.7%` (`3/28`) up to `93.5%` (`72/77`).
+
+### Exercise 3
+
+Fit four nested binomial GLMs (`family = binomial`) to `cellinfusion` with response `cbind(thrived, N - thrived)`: intercept-only (`~ 1`), numeric linear (`~ ratio + time`), two-way additive factors (`~ factor(ratio) + factor(time)`), and saturated interaction (`~ factor(ratio) * factor(time)`). Print `model`, `params`, `df_resid`, `deviance` (rounded to `2` decimal places), and `p_chisq` (`pchisq(deviance, df_resid, lower.tail = FALSE)` rounded to `4` decimal places when `df_resid > 0`). Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: binomial-deviance-and-57-predictor-spam-logistic-regression-3
+#| echo: false
+learnr2::question(
+  "Fit four nested binomial GLMs (family = binomial) to cellinfusion with response cbind(thrived, N - thrived): intercept-only (~ 1), numeric linear (~ ratio + time), two-way additive factors (~ factor(ratio) + factor(time)), and saturated interaction (~ factor(ratio) * factor(time)). Print model, params, df_resid, deviance (rounded to 2 decimal places), and p_chisq (pchisq(deviance, df_resid, lower.tail = FALSE) rounded to 4 decimal places when df_resid > 0). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: binomial-deviance-and-57-predictor-spam-logistic-regression-3-answer
+#| echo: true
+data(cellinfusion, package = "CASIdata")
+ci <- as_tibble(cellinfusion)
+
+list(
+  "Null (intercept only)" = glm(cbind(thrived, N - thrived) ~ 1, family = binomial, data = ci),
+  "Linear (ratio + time)" = glm(cbind(thrived, N - thrived) ~ ratio + time, family = binomial, data = ci),
+  "Additive factors" = glm(cbind(thrived, N - thrived) ~ factor(ratio) + factor(time), family = binomial, data = ci),
+  "Saturated (ratio * time)" = glm(cbind(thrived, N - thrived) ~ factor(ratio) * factor(time), family = binomial, data = ci)
+) |>
+  imap_dfr(function(fit, nm) {
+    df_r <- df.residual(fit)
+    dev <- deviance(fit)
+    tibble(
+      model = nm,
+      params = length(coef(fit)),
+      df_resid = df_r,
+      deviance = round(dev, 2),
+      p_chisq = if_else(df_r > 0, round(pchisq(dev, df = df_r, lower.tail = FALSE), 4), NA_real_)
+    )
+  })
+```
+
+###
+
+By Hoeffding's lemma, $f_{\mu}(y) = f_y(y)\exp[-D(y, \mu)/2]$, maximizing any exponential-family GLM likelihood is identical to minimizing total deviance $\sum_{i=1}^N D(y_i, \mu_i(\alpha))$—making GLM fitting "least total deviance" in exact analogy to ordinary least-squares residual sum of squares. Allowing curved factor effects (`9` parameters) cuts residual deviance from `119.37` (under straight lines because thriving peaks at intermediate `ratio = 3` before dropping at `ratio = 5`) down to `29.83` on `16` degrees of freedom (`p = 0.0189`).
+
+### Exercise 4
+
+In your own words, restate from the recent knowledge drops how exponential-family deviance generalizes the residual sum of squares from ordinary linear regression when fitting a generalized linear model.
+
+```{r}
+#| label: binomial-deviance-and-57-predictor-spam-logistic-regression-4
+#| echo: false
+learnr2::question(
+  "In your own words, restate from the recent knowledge drops how exponential-family deviance generalizes the residual sum of squares from ordinary linear regression when fitting a generalized linear model.",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+Deviance measures twice the Kullback-Leibler discrepancy between each observed outcome $y_i$ and its model-predicted mean $\mu_i(\alpha)$, reducing to ordinary squared error in the Gaussian case. By Hoeffding's lemma, the log-likelihood drops below its saturated maximum by half the total deviance, so finding the maximum likelihood estimate in any exponential-family GLM is equivalent to minimizing total deviance across all observations.
+
+###
+
+Alongside least-total-deviance geometry, canonical exponential-family GLMs guarantee a concave log-likelihood surface whose score equation $X^\top[y - \mu(\hat{\alpha})] = 0$ converges reliably by Newton-Raphson iteration, provided predictors do not perfectly separate `0`s from `1`s.
+
+### Exercise 5
+
+Download `spam.csv` from `https://github.com/learnr2-tutorials/efron.inference/raw/refs/heads/main/inst/tutorials/glms-and-trees/data/spam.csv` into your `data/` directory.
+
+In the bash Terminal, run `ls data`. CP/CR.
+
+```{r}
+#| label: binomial-deviance-and-57-predictor-spam-logistic-regression-5
+#| echo: false
+learnr2::question(
+  "Download spam.csv from https://github.com/learnr2-tutorials/efron.inference/raw/refs/heads/main/inst/tutorials/glms-and-trees/data/spam.csv into your data/ directory. In the bash Terminal, run ls data. CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+glms-and-trees $ ls data
+spam.csv
+```
+
+###
+
+Compiled at Hewlett-Packard Labs from researcher George Forman's inbox, `spam.csv` records binary `spam` labels (`TRUE` for spam, `FALSE` for legitimate "ham"), an official train/test split flag `testid`, `48` word-frequency percentages (`make` through `conference`), `6` character-frequency percentages (`ch;` through `ch#`), and `3` capital-letter run-length metrics (`crl.ave`, `crl.long`, `crl.tot`).
+
+### Exercise 6
+
+Replace the code in your working chunk to read `data/spam.csv` without column-type messages and summarize `n_predictors` (excluding `spam` and `testid`), `n_emails`, `n_spam`, `prop_spam` (rounded to `3` decimal places), `n_train` (`!testid`), `n_test` (`testid`), and `zero_george_prop` (proportion of emails where `george == 0`, rounded to `3` decimal places). Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: binomial-deviance-and-57-predictor-spam-logistic-regression-6
+#| echo: false
+learnr2::question(
+  "Replace the code in your working chunk to read data/spam.csv without column-type messages and summarize n_predictors (excluding spam and testid), n_emails, n_spam, prop_spam (rounded to 3 decimal places), n_train (!testid), n_test (testid), and zero_george_prop (proportion of emails where george == 0, rounded to 3 decimal places). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: binomial-deviance-and-57-predictor-spam-logistic-regression-6-answer
+#| echo: true
+read_csv("data/spam.csv", show_col_types = FALSE) |>
+  summarize(
+    n_predictors = ncol(pick(everything())) - 2L,
+    n_emails = n(),
+    n_spam = sum(spam),
+    prop_spam = round(mean(spam), 3),
+    n_train = sum(!testid),
+    n_test = sum(testid),
+    zero_george_prop = round(mean(george == 0), 3)
+  )
+```
+
+###
+
+Out of `4,601` messages (`3,065` training and `1,536` test), `1,813` (`39.4%`) are spam. Keyword columns are heavily zero-inflated: `83.0%` of emails never mention `george` (and `75.8%` contain no `$` sign in `ch$`), creating sparse pockets where a single word almost exclusively marks ham.
+
+### Exercise 7
+
+Drop `testid`, standardize all `57` predictors to mean `0` and standard deviation `1` (`mutate(across(-spam, ~ as.numeric(scale(.x))))`), and fit `glm(spam ~ ., family = binomial)` wrapped in `suppressWarnings()`. Summarize `null_deviance` and `resid_deviance` (rounded to `1` decimal place), `df_resid`, `extreme_probs` (emails with fitted probability `<= 1e-6` or `>= 1 - 1e-6`), `most_extreme_term`, `most_extreme_est`, and `most_extreme_se` (rounded to `2` decimal places). Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: binomial-deviance-and-57-predictor-spam-logistic-regression-7
+#| echo: false
+learnr2::question(
+  "Drop testid, standardize all 57 predictors to mean 0 and standard deviation 1 (mutate(across(-spam, ~ as.numeric(scale(.x))))), and fit glm(spam ~ ., family = binomial) wrapped in suppressWarnings(). Summarize null_deviance and resid_deviance (rounded to 1 decimal place), df_resid, extreme_probs (emails with fitted probability <= 1e-6 or >= 1 - 1e-6), most_extreme_term, most_extreme_est, and most_extreme_se (rounded to 2 decimal places). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: binomial-deviance-and-57-predictor-spam-logistic-regression-7-answer
+#| echo: true
+spam_std <- read_csv("data/spam.csv", show_col_types = FALSE) |>
+  select(-testid) |>
+  mutate(across(-spam, ~ as.numeric(scale(.x))))
+
+fit_spam <- suppressWarnings(glm(spam ~ ., family = binomial, data = spam_std))
+tidy_spam <- tidy(fit_spam) |> filter(term != "(Intercept)")
+idx_max <- which.max(abs(tidy_spam$estimate))
+
+tibble(
+  null_deviance = round(fit_spam$null.deviance, 1),
+  resid_deviance = round(deviance(fit_spam), 1),
+  df_resid = df.residual(fit_spam),
+  extreme_probs = sum(fitted(fit_spam) <= 1e-6 | fitted(fit_spam) >= 1 - 1e-6),
+  most_extreme_term = tidy_spam$term[idx_max],
+  most_extreme_est = round(tidy_spam$estimate[idx_max], 2),
+  most_extreme_se = round(tidy_spam$std.error[idx_max], 2)
+)
+```
+
+###
+
+Without `suppressWarnings()`, R triggers `glm.fit: fitted probabilities numerically 0 or 1 occurred`: while the `57` predictors slash binomial deviance from `6,170.2` to `1,815.8`, quasi-complete separation on sparse ham tokens such as `george` (`-39.62`, `SE = 7.12`) and `cs` (`-16.27`, `SE = 9.61`) sends unpenalized log-odds estimates plunging toward $-\infty$ and pushes `887` emails within $10^{-6}$ of `0` or `1`. Even after standardizing every column, high-dimensional maximum likelihood exhibits severe instability that motivates shrinkage penalties in later chapters.
+
+### Exercise 8
+
+From that standardized `57`-predictor logistic regression, extract the `6` predictors with the largest positive *z*-statistics and the `6` predictors with the most negative *z*-statistics (excluding `(Intercept)`), sorted from highest to lowest `z_value`. Display `term`, `direction` (`"Spam (+)"` vs `"Ham (-)"`), `estimate`, `std_error`, and `z_value`, all rounded to `2` decimal places. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: binomial-deviance-and-57-predictor-spam-logistic-regression-8
+#| echo: false
+learnr2::question(
+  "From that standardized 57-predictor logistic regression, extract the 6 predictors with the largest positive z-statistics and the 6 predictors with the most negative z-statistics (excluding (Intercept)), sorted from highest to lowest z_value. Display term, direction (\"Spam (+)\" vs \"Ham (-)\"), estimate, std_error, and z_value, all rounded to 2 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: binomial-deviance-and-57-predictor-spam-logistic-regression-8-answer
+#| echo: true
+tidy_spam <- read_csv("data/spam.csv", show_col_types = FALSE) |>
+  select(-testid) |>
+  mutate(across(-spam, ~ as.numeric(scale(.x)))) |>
+  glm(spam ~ ., family = binomial, data = _) |>
+  suppressWarnings() |>
+  tidy() |>
+  filter(term != "(Intercept)")
+
+bind_rows(
+  slice_max(tidy_spam, statistic, n = 6),
+  slice_min(tidy_spam, statistic, n = 6)
+) |>
+  arrange(desc(statistic)) |>
+  transmute(
+    term,
+    direction = if_else(statistic > 0, "Spam (+)", "Ham (-)"),
+    estimate = round(estimate, 2),
+    std_error = round(std.error, 2),
+    z_value = round(statistic, 2)
+  )
+```
+
+###
+
+Dollar-sign density `ch$` (`1.31`, `SE = 0.17`, `z = 7.55`), `free` (`0.86`, `z = 7.13`), and `remove` (`0.89`, `z = 6.85`) are the sharpest standardized spam signals, whereas workplace and academic tokens `hp` (`-3.21`, `z = -6.14`), `george` (`-39.62`, `z = -5.57`), `edu` (`-1.33`, `z = -5.43`), and `re` (`-0.80`, `z = -5.09`) identify legitimate mail. Notice how `george` has an estimate `30` times larger in magnitude than `ch$` yet a smaller `|z|` because its standard error explodes to `7.12`.
+
+### Exercise 9
+
+Record a spoken explanation describing what that `12`-predictor table shows, including which tokens signal spam versus ham and why `george` behaves differently from `ch$` and `free`.
+
+```{r}
+#| label: binomial-deviance-and-57-predictor-spam-logistic-regression-9
+#| echo: false
+learnr2::question(
+  "Record a spoken explanation describing what that 12-predictor table shows, including which tokens signal spam versus ham and why george behaves differently from ch$ and free.",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+The table lists the `6` strongest positive spam predictors—led by `ch$` (`z = 7.55`), `free` (`z = 7.13`), and `remove` (`z = 6.85`)—and the `6` strongest negative ham predictors—led by `hp` (`z = -6.14`), `george` (`z = -5.57`), and `edu` (`z = -5.43`). While `ch$` and `free` have moderate log-odds estimates near `1` with tight standard errors (`0.12` to `0.17`), `george` has an unstable estimate of `-39.62` paired with a huge standard error of `7.12` because spammers almost never used the recipient's first name.
+
+###
+
+Ranking predictors by Wald *z*-value (`estimate / std.error`) rather than raw standardized slope prevents quasi-separated features with giant standard errors from dominating interpretation.
+
+### Exercise 10
+
+Make a rough horizontal dot-and-segment plot of the top `20` standardized predictors ranked by `abs(statistic)` from the `57`-predictor spam logistic regression, mapping `statistic` (*z*-value) to `x`, `reorder(term, statistic)` to `y`, and adding a vertical dashed line at `0`. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: binomial-deviance-and-57-predictor-spam-logistic-regression-10
+#| echo: false
+learnr2::question(
+  "Make a rough horizontal dot-and-segment plot of the top 20 standardized predictors ranked by abs(statistic) from the 57-predictor spam logistic regression, mapping statistic (z-value) to x, reorder(term, statistic) to y, and adding a vertical dashed line at 0. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: binomial-deviance-and-57-predictor-spam-logistic-regression-10-answer
+#| echo: true
+#| fig-alt: "Horizontal lollipop chart of Wald z-statistics (-6.14 to +7.55) for the top 20 predictors by absolute z-value in the 57-predictor spam logistic regression. Thirteen positive spam indicators extend right up to ch$ (+7.55), free (+7.13), and remove (+6.85), while seven negative ham indicators extend left down to hp (-6.14), george (-5.57), and edu (-5.43)."
+read_csv("data/spam.csv", show_col_types = FALSE) |>
+  select(-testid) |>
+  mutate(across(-spam, ~ as.numeric(scale(.x)))) |>
+  glm(spam ~ ., family = binomial, data = _) |>
+  suppressWarnings() |>
+  tidy() |>
+  filter(term != "(Intercept)") |>
+  slice_max(abs(statistic), n = 20) |>
+  ggplot(aes(x = statistic, y = reorder(term, statistic))) +
+  geom_vline(xintercept = 0, linetype = "dashed") +
+  geom_segment(aes(x = 0, xend = statistic, yend = term), color = "gray55") +
+  geom_point(size = 2.4)
+```
+
+###
+
+Among the `20` strongest *z*-statistics, `13` push toward spam—combining promotional words (`free`, `remove`, `our`, `000`, `your`, `business`), punctuation (`ch$`, `ch!`), and capital-letter bursts (`crl.tot`, `crl.long`)—while `7` personal, company, or academic markers (`hp`, `george`, `edu`, `re`, `meeting`, `project`, `ch;`) push toward ham.
+
+### Exercise 11
+
+Polish that `20`-predictor *z*-statistic chart into a finished graphic. Color segments and points by classification direction (`"Spam Indicator (+)"` vs `"Ham Indicator (-)"`), add dotted reference lines at `±1.96`, apply `theme_minimal()` with the legend on top, and include a clear title, a takeaway subtitle citing `ch$` (`z = 7.55`), `free` (`z = 7.13`), and `hp` (`z = -6.14`), readable axis labels, and a source caption. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: binomial-deviance-and-57-predictor-spam-logistic-regression-11
+#| echo: false
+learnr2::question(
+  "Polish that 20-predictor z-statistic chart into a finished graphic. Color segments and points by classification direction (\"Spam Indicator (+)\" vs \"Ham Indicator (-)\"), add dotted reference lines at +/-1.96, apply theme_minimal() with the legend on top, and include a clear title, a takeaway subtitle citing ch$ (z = 7.55), free (z = 7.13), and hp (z = -6.14), readable axis labels, and a source caption. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: binomial-deviance-and-57-predictor-spam-logistic-regression-11-answer
+#| echo: true
+#| fig-alt: "Polished horizontal lollipop plot of Wald z-statistics for the top 20 predictors in the 57-variable spam logistic regression across 4,601 Hewlett-Packard Labs emails, color-coded into 13 red Spam Indicators (+) and 7 blue Ham Indicators (-) with dotted lines at +/-1.96. Dollar signs ch$ (z = 7.55), free (z = 7.13), and remove (z = 6.85) lead spam signals, while hp (z = -6.14), george (z = -5.57), and edu (z = -5.43) lead ham signals."
+read_csv("data/spam.csv", show_col_types = FALSE) |>
+  select(-testid) |>
+  mutate(across(-spam, ~ as.numeric(scale(.x)))) |>
+  glm(spam ~ ., family = binomial, data = _) |>
+  suppressWarnings() |>
+  tidy() |>
+  filter(term != "(Intercept)") |>
+  slice_max(abs(statistic), n = 20) |>
+  mutate(
+    direction = if_else(statistic > 0, "Spam Indicator (+)", "Ham Indicator (-)"),
+    term = reorder(term, statistic)
+  ) |>
+  ggplot(aes(x = statistic, y = term, color = direction)) +
+  geom_vline(xintercept = 0, color = "gray35", linewidth = 0.5) +
+  geom_vline(xintercept = c(-1.96, 1.96), linetype = "dotted", color = "gray55") +
+  geom_segment(aes(x = 0, xend = statistic, yend = term), linewidth = 0.75) +
+  geom_point(size = 2.7) +
+  scale_color_manual(values = c("Ham Indicator (-)" = "#2b6cb0", "Spam Indicator (+)" = "#c53030")) +
+  theme_minimal() +
+  theme(legend.position = "top") +
+  labs(
+    title = "Strongest Standardized Logistic Predictors Across 4,601 Emails",
+    subtitle = "Dollar signs ch$ (z = 7.55) and free (z = 7.13) lead spam signals,\nwhile workplace and recipient tokens hp (z = -6.14) and george (z = -5.57) mark ham",
+    x = "Standardized Logistic Regression Wald z-Statistic (Estimate / SE)",
+    y = "Email Token or Capital-Run Predictor",
+    color = NULL,
+    caption = "Source: Hopkins et al. (1999) Hewlett-Packard Labs spam corpus (n = 4,601 emails, 57 predictors; Efron and Hastie, 2016)"
+  )
+```
+
+###
+
+Because `george` and `hp` reflect one specific Hewlett-Packard researcher's inbox, this `57`-predictor filter excels as a personalized classifier for George while warning that customized predictors will not generalize unchanged to another person's mail stream.
+
+### Exercise 12
+
+Describe out loud what your finished `57`-predictor spam logistic regression graphic shows.
+
+```{r}
+#| label: binomial-deviance-and-57-predictor-spam-logistic-regression-12
+#| echo: false
+learnr2::question(
+  "Describe out loud what your finished 57-predictor spam logistic regression graphic shows.",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+The horizontal lollipop chart displays the `20` largest Wald *z*-statistics from the standardized `57`-predictor logistic regression across `4,601` emails, split into `13` positive spam indicators and `7` negative ham indicators well outside the `±1.96` reference lines. Dollar-sign frequency `ch$` (`z = 7.55`), `free` (`z = 7.13`), and `remove` (`z = 6.85`) are the strongest spam signals, while `hp` (`z = -6.14`), `george` (`z = -5.57`), and `edu` (`z = -5.43`) most strongly indicate legitimate ham.
+
+###
+
+Generalized linear models are not limited to binary classification: switching from the binomial logit link to the Poisson log link turns binned histograms into smooth regression surfaces, even when observations are severely truncated.
+
+### Exercise 13
+
+Commit `analysis.qmd` with the message below, and push.
+
+```default
+Compare binomial GLMs and 57-predictor spam logistic model
+```
+
+In the bash Terminal, run `git log --oneline -3`. CP/CR.
+
+```{r}
+#| label: binomial-deviance-and-57-predictor-spam-logistic-regression-13
+#| echo: false
+learnr2::question(
+  "Commit analysis.qmd with the message below, and push. Compare binomial GLMs and 57-predictor spam logistic model In the bash Terminal, run git log --oneline -3. CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+8c3e41b (HEAD -> main, origin/main) Compare binomial GLMs and 57-predictor spam logistic model
+5f12a09 Initial commit
+```
+
+###
+
+Next we examine Poisson regression on truncated astronomical counts and contrast parametric GLMs against nonparametric recursive partitioning trees on out-of-sample email classification.
+
+## Poisson galaxy density and recursive spam trees
+
+Astronomers cataloging faint galaxies face hard brightness cutoffs that truncate bivariate density estimation, while email filters face nonlinear interactions among `57` skewed token frequencies. This section fits bivariate Poisson log-linear surfaces to `487` binned galaxies in **CASIdata** and then pits pruned **rpart** classification trees against the `57`-predictor logistic GLM on `1,536` held-out test emails.
+
+### Exercise 1
+
+Start a new working chunk in `analysis.qmd` that loads `data(galaxy, package = "CASIdata")` and summarizes `n_bins`, `mag_bins` (`n_distinct(mag)`), `red_bins` (`n_distinct(red)`), `total_galaxies` (`sum(freq)`), `zero_bins` (`sum(freq == 0)`), and `max_bin_count` (`max(freq)`). Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: poisson-galaxy-density-and-recursive-spam-trees-1
+#| echo: false
+learnr2::question(
+  "Start a new working chunk in analysis.qmd that loads data(galaxy, package = \"CASIdata\") and summarizes n_bins, mag_bins (n_distinct(mag)), red_bins (n_distinct(red)), total_galaxies (sum(freq)), zero_bins (sum(freq == 0)), and max_bin_count (max(freq)). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: poisson-galaxy-density-and-recursive-spam-trees-1-answer
+#| echo: true
+data(galaxy, package = "CASIdata")
+as_tibble(galaxy) |>
+  summarize(
+    n_bins = n(),
+    mag_bins = n_distinct(mag),
+    red_bins = n_distinct(red),
+    total_galaxies = sum(freq),
+    zero_bins = sum(freq == 0),
+    max_bin_count = max(freq)
+  )
+```
+
+###
+
+Loh and Spillar's (1988) survey records `487` galaxies binned across `18` apparent-magnitude steps (`mag`, dimmer as `mag` increases toward `18` due to telescope detection limits at `21.5`) and `15` log-redshift steps (`red`, farther as `red` increases toward `15`). Nearly half of the `270` grid cells (`129`) are empty because distant galaxies rarely appear bright.
+
+### Exercise 2
+
+Because multinomial bin counts with a Poisson total behave as independent $y_i \sim \text{Poisson}(\mu_i)$ observations with $\log \mu_i = x_i^\top \alpha$, Poisson regression estimates a truncated bivariate density without computing awkward normalizing integrals. Replace the code in your working chunk to fit five nested `family = poisson` models on `galaxy`—intercept-only (`freq ~ 1`), linear (`freq ~ mag + red`), additive quadratic (`freq ~ poly(mag, 2, raw = TRUE) + poly(red, 2, raw = TRUE)`), bivariate normal log-density (`freq ~ poly(mag, 2, raw = TRUE) + poly(red, 2, raw = TRUE) + mag:red`), and cubic interaction (`freq ~ poly(mag, 3, raw = TRUE) * poly(red, 3, raw = TRUE)`)—displaying `model`, `params`, `df_resid`, and `deviance` rounded to `2` decimal places. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: poisson-galaxy-density-and-recursive-spam-trees-2
+#| echo: false
+learnr2::question(
+  "Because multinomial bin counts with a Poisson total behave as independent Poisson observations with log(mu_i) = x_i' alpha, Poisson regression estimates a truncated bivariate density without computing awkward normalizing integrals. Replace the code in your working chunk to fit five nested family = poisson models on galaxy---intercept-only (freq ~ 1), linear (freq ~ mag + red), additive quadratic (freq ~ poly(mag, 2, raw = TRUE) + poly(red, 2, raw = TRUE)), bivariate normal log-density (freq ~ poly(mag, 2, raw = TRUE) + poly(red, 2, raw = TRUE) + mag:red), and cubic interaction (freq ~ poly(mag, 3, raw = TRUE) * poly(red, 3, raw = TRUE))---displaying model, params, df_resid, and deviance rounded to 2 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: poisson-galaxy-density-and-recursive-spam-trees-2-answer
+#| echo: true
+data(galaxy, package = "CASIdata")
+gal <- as_tibble(galaxy)
+
+list(
+  "Null (uniform rate)" = glm(freq ~ 1, family = poisson, data = gal),
+  "Linear (mag + red)" = glm(freq ~ mag + red, family = poisson, data = gal),
+  "Additive quadratic" = glm(freq ~ poly(mag, 2, raw = TRUE) + poly(red, 2, raw = TRUE), family = poisson, data = gal),
+  "Bivariate quadratic + mag:red" = glm(freq ~ poly(mag, 2, raw = TRUE) + poly(red, 2, raw = TRUE) + mag:red, family = poisson, data = gal),
+  "Cubic interaction surface" = glm(freq ~ poly(mag, 3, raw = TRUE) * poly(red, 3, raw = TRUE), family = poisson, data = gal)
+) |>
+  imap_dfr(function(fit, nm) {
+    tibble(
+      model = nm,
+      params = length(coef(fit)),
+      df_resid = df.residual(fit),
+      deviance = round(deviance(fit), 2)
+    )
+  })
+```
+
+###
+
+Any bivariate normal density has quadratic log-density $\alpha_0 + \alpha_1 m + \alpha_2 m^2 + \alpha_3 r + \alpha_4 r^2 + \alpha_5 m r$. Adding the single cross-product `mag:red` drops Poisson deviance by `84.63` units on `1` degree of freedom (`314.95` down to `230.32` on `264` residual df), whereas `10` extra cubic interaction terms trim only `26.10` more units (`204.22` on `254` df).
+
+### Exercise 3
+
+Display the `6` estimated coefficients of that bivariate quadratic interaction Poisson GLM (`freq ~ poly(mag, 2, raw = TRUE) + poly(red, 2, raw = TRUE) + mag:red`) with `term`, `estimate`, `std.error`, and `statistic` rounded to `4` decimal places. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: poisson-galaxy-density-and-recursive-spam-trees-3
+#| echo: false
+learnr2::question(
+  "Display the 6 estimated coefficients of that bivariate quadratic interaction Poisson GLM (freq ~ poly(mag, 2, raw = TRUE) + poly(red, 2, raw = TRUE) + mag:red) with term, estimate, std.error, and statistic rounded to 4 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: poisson-galaxy-density-and-recursive-spam-trees-3-answer
+#| echo: true
+data(galaxy, package = "CASIdata")
+glm(
+  freq ~ poly(mag, 2, raw = TRUE) + poly(red, 2, raw = TRUE) + mag:red,
+  family = poisson,
+  data = galaxy
+) |>
+  tidy() |>
+  transmute(
+    term,
+    estimate = round(estimate, 4),
+    std.error = round(std.error, 4),
+    statistic = round(statistic, 4)
+  )
+```
+
+###
+
+Both squared terms are negative (`-0.0144` on `mag^2` and `-0.0237` on `red^2`), forming elliptical log-density contours, while the positive interaction `mag:red` (`0.0392`, `SE = 0.0048`, `z = 8.1003`) tilts those ellipses diagonally because farther galaxies appear systematically dimmer.
+
+### Exercise 4
+
+Check where that fitted Poisson surface peaks inside the survey window by printing the `6` bins with the largest `fitted_rate`, showing `mag`, `red`, `freq`, `fitted_rate`, and Poisson `dev_resid` (`residuals(..., type = "deviance")`), rounded to `2` decimal places. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: poisson-galaxy-density-and-recursive-spam-trees-4
+#| echo: false
+learnr2::question(
+  "Check where that fitted Poisson surface peaks inside the survey window by printing the 6 bins with the largest fitted_rate, showing mag, red, freq, fitted_rate, and Poisson dev_resid (residuals(..., type = \"deviance\")), rounded to 2 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: poisson-galaxy-density-and-recursive-spam-trees-4-answer
+#| echo: true
+data(galaxy, package = "CASIdata")
+g_biv <- glm(
+  freq ~ poly(mag, 2, raw = TRUE) + poly(red, 2, raw = TRUE) + mag:red,
+  family = poisson,
+  data = galaxy
+)
+
+as_tibble(galaxy) |>
+  mutate(
+    fitted_rate = round(fitted(g_biv), 2),
+    dev_resid = round(residuals(g_biv, type = "deviance"), 2)
+  ) |>
+  slice_max(fitted_rate, n = 6)
+```
+
+###
+
+Every one of the `6` highest fitted rates (`8.84` to `10.27` galaxies per bin) lies right along the dimmest survey edge `mag = 18` around `red = 8` to `13`. Smoothing the noisy cell counts reveals that galaxy abundance is still climbing steeply in dimness at the truncation boundary, proving the true population mode lies beyond the telescope's brightness limit.
+
+### Exercise 5
+
+Regression rules $\hat{y} = r_d(x)$ serve three distinct aims—*prediction*, *surface estimation*, and *explanation*—and recursive partitioning pursues them without any parametric model by splitting predictor space into axis-aligned rectangles. Replace the code in your working chunk to fit `rpart(factor(spam) ~ . - testid, method = "class", control = rpart.control(cp = 0.009))` on all `4,601` emails in `data/spam.csv` and summarize its `7` terminal leaves (`var == "<leaf>"` in `tree$frame`) with `node`, `n_emails`, `n_ham`, `n_spam`, `predicted`, and `spam_share` rounded to `3` decimal places, ordered by descending `spam_share`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: poisson-galaxy-density-and-recursive-spam-trees-5
+#| echo: false
+learnr2::question(
+  "Regression rules y_hat = r_d(x) serve three distinct aims---prediction, surface estimation, and explanation---and recursive partitioning pursues them without any parametric model by splitting predictor space into axis-aligned rectangles. Replace the code in your working chunk to fit rpart(factor(spam) ~ . - testid, method = \"class\", control = rpart.control(cp = 0.009)) on all 4,601 emails in data/spam.csv and summarize its 7 terminal leaves (var == \"<leaf>\" in tree$frame) with node, n_emails, n_ham, n_spam, predicted, and spam_share rounded to 3 decimal places, ordered by descending spam_share. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: poisson-galaxy-density-and-recursive-spam-trees-5-answer
+#| echo: true
+tree7 <- read_csv("data/spam.csv", show_col_types = FALSE) |>
+  rpart(
+    factor(spam) ~ . - testid,
+    data = _,
+    method = "class",
+    control = rpart.control(cp = 0.009)
+  )
+
+tree7$frame |>
+  as_tibble(rownames = "node_id") |>
+  filter(var == "<leaf>") |>
+  transmute(
+    node = as.integer(node_id),
+    n_emails = n,
+    n_ham = yval2[, 2],
+    n_spam = yval2[, 3],
+    predicted = if_else(yval == 2L, "Spam", "Ham"),
+    spam_share = round(yval2[, 5], 3)
+  ) |>
+  arrange(desc(spam_share))
+```
+
+###
+
+Six binary splits on `ch$`, `remove`, `ch!`, `crl.tot`, `free`, and `hp` partition all `4,601` emails into `7` pure-looking leaves: emails with `ch$ >= 0.0555` and `hp < 0.4` land in leaf `7` (`990` spam vs `70` ham, `93.4%` spam), whereas emails low on `ch$`, `remove`, and `ch!` land in leaf `8` (`2,462` ham vs `275` spam, `10.0%` spam). Across all `7` leaves, apparent full-sample error rates are `4.81%` on ham and `17.32%` on spam (`9.74%` overall).
+
+### Exercise 6
+
+Evaluate honest out-of-sample prediction using the official `testid` split (`3,065` training emails with `!testid` and `1,536` test emails with `testid`). Replace the code in your working chunk to fit the `57`-predictor logistic GLM (`suppressWarnings(glm(spam ~ ., family = binomial))`) on the training set, classify emails at probability cutoff `0.5`, and print `n_train`, `n_test`, `train_err`, `test_err`, `false_pos_ham` (fraction of test ham misclassified as spam), and `false_neg_spam` (fraction of test spam misclassified as ham), rounding error rates to `4` decimal places. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: poisson-galaxy-density-and-recursive-spam-trees-6
+#| echo: false
+learnr2::question(
+  "Evaluate honest out-of-sample prediction using the official testid split (3,065 training emails with !testid and 1,536 test emails with testid). Replace the code in your working chunk to fit the 57-predictor logistic GLM (suppressWarnings(glm(spam ~ ., family = binomial))) on the training set, classify emails at probability cutoff 0.5, and print n_train, n_test, train_err, test_err, false_pos_ham (fraction of test ham misclassified as spam), and false_neg_spam (fraction of test spam misclassified as ham), rounding error rates to 4 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: poisson-galaxy-density-and-recursive-spam-trees-6-answer
+#| echo: true
+spam <- read_csv("data/spam.csv", show_col_types = FALSE)
+spam_train <- spam |> filter(!testid) |> select(-testid)
+spam_test <- spam |> filter(testid) |> select(-testid)
+
+glm_tr <- suppressWarnings(glm(spam ~ ., family = binomial, data = spam_train))
+p_tr <- predict(glm_tr, type = "response") >= 0.5
+p_te <- predict(glm_tr, newdata = spam_test, type = "response") >= 0.5
+
+tibble(
+  n_train = nrow(spam_train),
+  n_test = nrow(spam_test),
+  train_err = round(mean(p_tr != spam_train$spam), 4),
+  test_err = round(mean(p_te != spam_test$spam), 4),
+  false_pos_ham = round(mean(p_te[!spam_test$spam]), 4),
+  false_neg_spam = round(mean(!p_te[spam_test$spam]), 4)
+)
+```
+
+###
+
+Despite unstable individual log-odds estimates on quasi-separated words, the `57`-predictor linear logistic surface generalizes cleanly from `7.08%` training error to `7.62%` test error (`4.99%` false-positive rate on `941` test ham messages and `11.76%` false-negative rate on `595` test spam messages).
+
+### Exercise 7
+
+Now grow a deep classification tree on `spam_train` (`set.seed(8)`, `rpart(factor(spam) ~ ., method = "class", control = rpart.control(cp = 0.0005, xval = 10))`) and evaluate pruned trees via `prune()` at complexity thresholds `cp = c(0.05, 0.015, 0.005, 0.002, 0.001)` alongside the `57`-predictor logistic GLM. Display `model`, `size` (number of terminal leaves for trees, or `58` parameters for the GLM), `train_err`, `test_err`, `false_pos_ham`, and `false_neg_spam` rounded to `4` decimal places. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: poisson-galaxy-density-and-recursive-spam-trees-7
+#| echo: false
+learnr2::question(
+  "Now grow a deep classification tree on spam_train (set.seed(8), rpart(factor(spam) ~ ., method = \"class\", control = rpart.control(cp = 0.0005, xval = 10))) and evaluate pruned trees via prune() at complexity thresholds cp = c(0.05, 0.015, 0.005, 0.002, 0.001) alongside the 57-predictor logistic GLM. Display model, size (number of terminal leaves for trees, or 58 parameters for the GLM), train_err, test_err, false_pos_ham, and false_neg_spam rounded to 4 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: poisson-galaxy-density-and-recursive-spam-trees-7-answer
+#| echo: true
+spam <- read_csv("data/spam.csv", show_col_types = FALSE)
+spam_train <- spam |> filter(!testid) |> select(-testid)
+spam_test <- spam |> filter(testid) |> select(-testid)
+
+glm_tr <- suppressWarnings(glm(spam ~ ., family = binomial, data = spam_train))
+p_tr_glm <- predict(glm_tr, type = "response") >= 0.5
+p_te_glm <- predict(glm_tr, newdata = spam_test, type = "response") >= 0.5
+
+set.seed(8)
+tree_full <- rpart(
+  factor(spam) ~ .,
+  data = spam_train,
+  method = "class",
+  control = rpart.control(cp = 0.0005, xval = 10)
+)
+
+bind_rows(
+  map_dfr(c(0.05, 0.015, 0.005, 0.002, 0.001), function(cp_val) {
+    tr <- prune(tree_full, cp = cp_val)
+    p_tr <- predict(tr, newdata = spam_train, type = "class") == "TRUE"
+    p_te <- predict(tr, newdata = spam_test, type = "class") == "TRUE"
+    tibble(
+      model = paste0("Tree (cp = ", cp_val, ")"),
+      size = sum(tr$frame$var == "<leaf>"),
+      train_err = round(mean(p_tr != spam_train$spam), 4),
+      test_err = round(mean(p_te != spam_test$spam), 4),
+      false_pos_ham = round(mean(p_te[!spam_test$spam]), 4),
+      false_neg_spam = round(mean(!p_te[spam_test$spam]), 4)
+    )
+  }),
+  tibble(
+    model = "57-predictor logistic GLM",
+    size = length(coef(glm_tr)),
+    train_err = round(mean(p_tr_glm != spam_train$spam), 4),
+    test_err = round(mean(p_te_glm != spam_test$spam), 4),
+    false_pos_ham = round(mean(p_te_glm[!spam_test$spam]), 4),
+    false_neg_spam = round(mean(!p_te_glm[spam_test$spam]), 4)
+  )
+)
+```
+
+###
+
+Lowering `cp` from `0.05` (`3` leaves) to `0.001` (`45` leaves) drives tree training error down steadily from `14.42%` to `5.42%`, yet test error plateaus near `8.79%` (`7.23%` ham false positives)—more than a full percentage point worse than the `57`-predictor logistic GLM (`7.62%` test error, `4.99%` ham false positives).
+
+### Exercise 8
+
+Record a spoken explanation describing what that comparison table shows as the classification tree grows from `3` to `45` leaves compared with the `57`-predictor logistic GLM.
+
+```{r}
+#| label: poisson-galaxy-density-and-recursive-spam-trees-8
+#| echo: false
+learnr2::question(
+  "Record a spoken explanation describing what that comparison table shows as the classification tree grows from 3 to 45 leaves compared with the 57-predictor logistic GLM.",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+As `cp` decreases from `0.05` to `0.001` and the tree expands from `3` to `45` terminal leaves, training error falls from `14.42%` to `5.42%`, while `1,536`-email test error drops from `15.49%` to `8.85%` at `24` leaves before stalling at `8.79%`. Across every pruning threshold, a single classification tree trails the `57`-predictor logistic GLM, which achieves `7.62%` test error and the lowest false-positive rate on legitimate ham (`4.99%`).
+
+###
+
+Because an additive log-odds model pools small increments from dozens of weak word clues simultaneously, a single discontinuous step-function tree cannot match its statistical efficiency on smooth additive signal.
+
+### Exercise 9
+
+Audit why single trees are perilous to over-interpret by drawing `25` bootstrap resamples (`set.seed(8)`) of `spam_train`, fitting `rpart(factor(spam) ~ ., method = "class", control = rpart.control(cp = 0.005, xval = 0))` to each resample, and summarizing `ch_dollar_roots` (trees splitting first on `ch$`), `ch_bang_roots` (trees splitting first on `ch!`), `min_leaves`, `max_leaves`, `disagree_prop` (fraction of the `1,536` test emails that do not receive a unanimous vote across the `25` trees), `mean_single_err`, and `bagged_vote_err` (test error of the `25`-tree majority vote), rounding proportions to `4` decimal places. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: poisson-galaxy-density-and-recursive-spam-trees-9
+#| echo: false
+learnr2::question(
+  "Audit why single trees are perilous to over-interpret by drawing 25 bootstrap resamples (set.seed(8)) of spam_train, fitting rpart(factor(spam) ~ ., method = \"class\", control = rpart.control(cp = 0.005, xval = 0)) to each resample, and summarizing ch_dollar_roots (trees splitting first on ch$), ch_bang_roots (trees splitting first on ch!), min_leaves, max_leaves, disagree_prop (fraction of the 1,536 test emails that do not receive a unanimous vote across the 25 trees), mean_single_err, and bagged_vote_err (test error of the 25-tree majority vote), rounding proportions to 4 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: poisson-galaxy-density-and-recursive-spam-trees-9-answer
+#| echo: true
+spam <- read_csv("data/spam.csv", show_col_types = FALSE)
+spam_train <- spam |> filter(!testid) |> select(-testid)
+spam_test <- spam |> filter(testid) |> select(-testid)
+
+set.seed(8)
+boot_trees <- map(1:25, function(b) {
+  d_b <- spam_train[sample(nrow(spam_train), replace = TRUE), ]
+  tr_b <- rpart(
+    factor(spam) ~ .,
+    data = d_b,
+    method = "class",
+    control = rpart.control(cp = 0.005, xval = 0)
+  )
+  list(
+    root = tr_b$frame$var[1],
+    leaves = sum(tr_b$frame$var == "<leaf>"),
+    pred = predict(tr_b, newdata = spam_test, type = "class") == "TRUE"
+  )
+})
+
+pred_mat <- do.call(cbind, map(boot_trees, "pred"))
+vote_share <- rowMeans(pred_mat)
+
+tibble(
+  ch_dollar_roots = sum(map_chr(boot_trees, "root") == "ch$"),
+  ch_bang_roots = sum(map_chr(boot_trees, "root") == "ch!"),
+  min_leaves = min(map_int(boot_trees, "leaves")),
+  max_leaves = max(map_int(boot_trees, "leaves")),
+  disagree_prop = round(mean(vote_share > 0 & vote_share < 1), 4),
+  mean_single_err = round(mean(colMeans(pred_mat != spam_test$spam)), 4),
+  bagged_vote_err = round(mean((vote_share >= 0.5) != spam_test$spam), 4)
+)
+```
+
+###
+
+Even the root split flips between `ch$` (`16` resamples) and `ch!` (`9` resamples), leaf counts bounce from `11` to `20`, and `26.17%` of held-out test emails switch class across the `25` resampled trees. Averaging out that split-selection variance via a `25`-tree majority vote immediately cuts test error from `9.76%` down to `8.27%`.
+
+### Exercise 10
+
+Make a rough line-and-point plot tracing `Training` and `Test` misclassification rates across all nontrivial pruned subtree sizes (`leaves >= 2`) from `tree_full$cptable` (`set.seed(8)`, `cp = 0.0005`), adding a horizontal dashed line at the `57`-predictor logistic GLM test error (`0.0762`). Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: poisson-galaxy-density-and-recursive-spam-trees-10
+#| echo: false
+learnr2::question(
+  "Make a rough line-and-point plot tracing Training and Test misclassification rates across all nontrivial pruned subtree sizes (leaves >= 2) from tree_full$cptable (set.seed(8), cp = 0.0005), adding a horizontal dashed line at the 57-predictor logistic GLM test error (0.0762). Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: poisson-galaxy-density-and-recursive-spam-trees-10-answer
+#| echo: true
+#| fig-alt: "Line-and-point plot of spam misclassification error (0.05 to 0.22) against number of terminal tree leaves (2 to 51) for training (3,065 emails) and test (1,536 emails) sets, with a dashed horizontal line at the 57-predictor logistic GLM test error of 0.0762. Training error drops steadily from 0.201 at 2 leaves to 0.0525 at 51 leaves, while test error flattens around 0.086 to 0.089 past 15 leaves, remaining above the 0.0762 logistic GLM benchmark."
+spam <- read_csv("data/spam.csv", show_col_types = FALSE)
+spam_train <- spam |> filter(!testid) |> select(-testid)
+spam_test <- spam |> filter(testid) |> select(-testid)
+
+glm_test_err <- mean(
+  (predict(suppressWarnings(glm(spam ~ ., family = binomial, data = spam_train)),
+           newdata = spam_test, type = "response") >= 0.5) != spam_test$spam
+)
+
+set.seed(8)
+tree_full <- rpart(
+  factor(spam) ~ .,
+  data = spam_train,
+  method = "class",
+  control = rpart.control(cp = 0.0005, xval = 10)
+)
+
+map_dfr(tree_full$cptable[, "CP"], function(cp_v) {
+  tr <- prune(tree_full, cp = cp_v + 1e-9)
+  tibble(
+    leaves = sum(tr$frame$var == "<leaf>"),
+    Training = mean((predict(tr, newdata = spam_train, type = "class") == "TRUE") != spam_train$spam),
+    Test = mean((predict(tr, newdata = spam_test, type = "class") == "TRUE") != spam_test$spam)
+  )
+}) |>
+  filter(leaves >= 2) |>
+  distinct(leaves, .keep_all = TRUE) |>
+  pivot_longer(c(Training, Test), names_to = "split", values_to = "error_rate") |>
+  ggplot(aes(x = leaves, y = error_rate, color = split)) +
+  geom_hline(yintercept = glm_test_err, linetype = "dashed") +
+  geom_line() +
+  geom_point()
+```
+
+###
+
+Notice the classic overfitting gap opening past `15` terminal leaves: splitting tiny nodes drives training error down to `5.25%` at `51` leaves while held-out test error stays flat between `8.59%` and `8.85%`, never reaching the dashed `7.62%` logistic regression benchmark.
+
+### Exercise 11
+
+Polish that pruning trajectory into a finished chart. Format the y-axis with `label_percent(accuracy = 1)`, label the horizontal dashed `57`-predictor logistic GLM test-error benchmark (`7.62%`), apply `theme_minimal()` with the legend on top, and add a clear title, a takeaway subtitle citing the `8.59%` minimum single-tree test error versus `7.62%` for the `57`-predictor logistic GLM, readable axis labels, and a source caption. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: poisson-galaxy-density-and-recursive-spam-trees-11
+#| echo: false
+learnr2::question(
+  "Polish that pruning trajectory into a finished chart. Format the y-axis with label_percent(accuracy = 1), label the horizontal dashed 57-predictor logistic GLM test-error benchmark (7.62%), apply theme_minimal() with the legend on top, and add a clear title, a takeaway subtitle citing the 8.59% minimum single-tree test error versus 7.62% for the 57-predictor logistic GLM, readable axis labels, and a source caption. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: poisson-galaxy-density-and-recursive-spam-trees-11-answer
+#| echo: true
+#| fig-alt: "Polished line-and-point chart comparing spam misclassification rates (5% to 22%) across pruned classification tree sizes from 2 to 51 terminal leaves on 3,065 training emails and 1,536 test emails against a labeled dashed benchmark at 7.62% for the 57-predictor logistic GLM. Tree training error falls from 20.1% to 5.3%, whereas test error plateaus near 8.6% to 8.9% past 15 leaves, consistently above the 7.62% logistic regression test error."
+spam <- read_csv("data/spam.csv", show_col_types = FALSE)
+spam_train <- spam |> filter(!testid) |> select(-testid)
+spam_test <- spam |> filter(testid) |> select(-testid)
+
+glm_test_err <- mean(
+  (predict(suppressWarnings(glm(spam ~ ., family = binomial, data = spam_train)),
+           newdata = spam_test, type = "response") >= 0.5) != spam_test$spam
+)
+
+set.seed(8)
+tree_full <- rpart(
+  factor(spam) ~ .,
+  data = spam_train,
+  method = "class",
+  control = rpart.control(cp = 0.0005, xval = 10)
+)
+
+map_dfr(tree_full$cptable[, "CP"], function(cp_v) {
+  tr <- prune(tree_full, cp = cp_v + 1e-9)
+  tibble(
+    leaves = sum(tr$frame$var == "<leaf>"),
+    `Training Set (n = 3,065)` = mean((predict(tr, newdata = spam_train, type = "class") == "TRUE") != spam_train$spam),
+    `Held-Out Test Set (n = 1,536)` = mean((predict(tr, newdata = spam_test, type = "class") == "TRUE") != spam_test$spam)
+  )
+}) |>
+  filter(leaves >= 2) |>
+  distinct(leaves, .keep_all = TRUE) |>
+  pivot_longer(-leaves, names_to = "dataset", values_to = "error_rate") |>
+  ggplot(aes(x = leaves, y = error_rate, color = dataset)) +
+  geom_hline(yintercept = glm_test_err, linetype = "dashed", color = "#2b6cb0", linewidth = 0.8) +
+  annotate(
+    "text",
+    x = 36,
+    y = glm_test_err - 0.007,
+    label = "57-predictor logistic GLM test error (7.62%)",
+    color = "#2b6cb0",
+    size = 3.2
+  ) +
+  geom_line(linewidth = 0.9) +
+  geom_point(size = 2.1) +
+  scale_color_manual(
+    values = c(
+      "Held-Out Test Set (n = 1,536)" = "#c53030",
+      "Training Set (n = 3,065)" = "#718096"
+    )
+  ) +
+  scale_y_continuous(labels = label_percent(accuracy = 1)) +
+  theme_minimal() +
+  theme(legend.position = "top") +
+  labs(
+    title = "Spam Misclassification Rate by Tree Complexity vs. Logistic GLM",
+    subtitle = "Pruned single-tree test error bottoms out at 8.59% past 15 leaves,\ntrailing the 7.62% test error of the 57-predictor logistic regression",
+    x = "Number of Terminal Tree Leaves",
+    y = "Email Misclassification Rate",
+    color = NULL,
+    caption = "Source: Hopkins et al. (1999) Hewlett-Packard Labs spam benchmark (3,065 training / 1,536 test emails; Efron and Hastie, 2016)"
+  )
+```
+
+###
+
+Single regression and classification trees sacrifice parametric smoothness and statistical efficiency, yet their immunity to scaling, skewed outliers, and higher-order interactions makes them the ideal building block for modern ensemble algorithms such as random forests and gradient boosting.
+
+### Exercise 12
+
+Describe out loud what your finished spam classification tree versus logistic GLM graphic shows.
+
+```{r}
+#| label: poisson-galaxy-density-and-recursive-spam-trees-12
+#| echo: false
+learnr2::question(
+  "Describe out loud what your finished spam classification tree versus logistic GLM graphic shows.",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+The line chart plots email misclassification rates from `2` to `51` terminal tree leaves on the `3,065` training emails and `1,536` held-out test emails against a dashed horizontal benchmark at `7.62%` for the `57`-predictor logistic GLM. While training error falls steadily from `20.1%` down to `5.3%`, test error levels off around `8.6%` to `8.9%` past `15` leaves, leaving every single pruned tree about one percentage point behind the `57`-predictor logistic regression.
+
+###
+
+Generalized linear models and recursive partitioning anchor two enduring traditions in computer-age data science: structured exponential-family likelihoods with convex least-deviance optimization on one side, and flexible nonparametric partitioning rules waiting to be stabilized by resampling ensembles on the other.
+
+## Summary
+
+This tutorial covered Chapter 8: Generalized Linear Models and Regression Trees from [*Computer Age Statistical Inference: Algorithms, Evidence, and Data Science*](https://hastie.su.domains/CASI/) by Bradley Efron and Trevor Hastie. You have learned how exponential-family deviance extends least-squares regression to binomial proportions and Poisson counts, and how recursive classification trees trade smooth parametric structure for assumption-free prediction across cell-colony bioassays, `4,601` emails, and `270` galaxy survey bins.
+
+For deeper background on the methods introduced in this chapter, read John A. Nelder and Robert W. M. Wedderburn's foundational [*Generalized Linear Models*](https://doi.org/10.2307/2344614) in the *Journal of the Royal Statistical Society: Series A* and Terry M. Therneau and Elizabeth J. Atkinson's vignette [*An Introduction to Recursive Partitioning Using the RPART Routines*](https://cran.r-project.org/package=rpart/vignettes/longintro.pdf).
+
+### Exercise 1
+
+Render one last time. Commit and push.
+
+Open your repo on GitHub, click `analysis.qmd`, and paste the URL of that page below.
+
+```{r}
+#| label: summary-1
+#| echo: false
+learnr2::question(
+  "Render one last time. Commit and push. Open your repo on GitHub, click analysis.qmd, and paste the URL of that page below.",
+  type = "reflection_editable",
+  show_text = FALSE
+)
+```
+
+###
+
+Your answer should look like `https://github.com/your-github-username/glms-and-trees/blob/main/analysis.qmd`.
+
+###
+
+Your completed page connects exponential-family deviance across binomial bioassays, `57`-predictor logistic email classification, and truncated bivariate Poisson galaxy smoothing with cost-complexity tree pruning on held-out test data.
+
+### Exercise 2
+
+Publish your analysis to GitHub Pages. In a bash Terminal, run:
+
+```bash
+quarto publish gh-pages analysis.qmd
+```
+
+Paste the URL of your published page.
+
+```{r}
+#| label: summary-2
+#| echo: false
+learnr2::question(
+  "Publish your analysis to GitHub Pages. In a bash Terminal, run: quarto publish gh-pages analysis.qmd Paste the URL of your published page.",
+  type = "reflection_editable",
+  show_text = FALSE
+)
+```
+
+###
+
+Your answer should look like `https://your-github-username.github.io/glms-and-trees/`.
+
+###
+
+Chapters 12, 16, and 17 return directly to these models—using cross-validation to select complexity penalties, lasso regularization to tame unstable `57`-predictor logistic slopes, and random forests and boosting to turn unstable trees into state-of-the-art predictors.
+
+## Your Answers
+
+```{r}
+#| label: your-answers-1
+#| echo: false
+learnr2::question(
+  "How many minutes, approximately, did it take you to complete this
+  tutorial? For example, an hour and a half would be 90 minutes.",
+  type = "reflection_editable",
+  validate = "integer"
+)
+```
+
+```{r}
+#| label: your-answers-2
+#| echo: false
+learnr2::download_answers_button(filename_prefix = "glms-and-trees")
+```

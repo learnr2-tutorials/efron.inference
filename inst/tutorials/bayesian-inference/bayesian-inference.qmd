@@ -1,0 +1,1170 @@
+---
+title: "Bayesian Inference"
+subtitle: "Updating correlation posteriors under flat, Jeffreys, and shrinkage priors and testing Bayesian immunity to selection bias across 6,033 prostate genes."
+format: live-html
+engine: knitr
+toc: true
+toc-depth: 2
+learnr2:
+  ordering: 3
+---
+
+{{< include _extensions/r-wasm/live/_knitr.qmd >}}
+
+```{r}
+#| label: setup
+#| include: false
+knitr::opts_chunk$set(out.width = "90%")
+library(tidyverse)
+library(CASIdata)
+library(scales)
+data(student_score, package = "CASIdata")
+```
+
+## Student Information
+
+```{r}
+#| label: student-information-1
+#| echo: false
+learnr2::student_info()
+```
+
+## Introduction
+
+This tutorial covers Chapter 3: Bayesian Inference from [*Computer Age Statistical Inference: Algorithms, Evidence, and Data Science*](https://hastie.su.domains/CASI/) by Bradley Efron and Trevor Hastie. You will learn how Bayes' rule combines prior distributions with likelihood functions by comparing flat, Jeffreys, and shrinkage posteriors for a `22`-student exam correlation and auditing stopping-rule and winner's-curse selection bias across `6,033` prostate cancer genes.
+
+Open this tutorial in Chrome or Edge so voice recording works.
+
+### Exercise 1
+
+You should be doing this tutorial in a repo named `bayesian-inference`. If you are not, create one and then connect to it.
+
+Create a new file, `analysis.qmd`, with the title `"Bayesian Inference"` and your name as the author. In a bash Terminal, render it:
+
+```bash
+quarto render analysis.qmd
+```
+
+Open `analysis.html` with Live Server (right-click it in the Explorer → **Open with Live Server**) and keep the tab open. It refreshes on every render. Going forward, we will just tell you to "Render" when we want you to take these steps.
+
+Create a `.gitignore` with `analysis_files` followed by a blank line. Commit and push. Use AI however you like.
+
+If `show_file()` fails, it is probably because you have not yet loaded `library(learnr2)` in the R Terminal.
+
+In the R Terminal, run `show_file(".gitignore")`. CP/CR.
+
+```{r}
+#| label: introduction-1
+#| echo: false
+learnr2::question(
+  "You should be doing this tutorial in a repo named bayesian-inference. If you are not, create one and then connect to it. Create a new file, analysis.qmd, with the title \"Bayesian Inference\" and your name as the author. In a bash Terminal, render it: quarto render analysis.qmd Open analysis.html with Live Server (right-click it in the Explorer -> Open with Live Server) and keep the tab open. It refreshes on every render. Going forward, we will just tell you to \"Render\" when we want you to take these steps. Create a .gitignore with analysis_files followed by a blank line. Commit and push. Use AI however you like. If show_file() fails, it is probably because you have not yet loaded library(learnr2) in the R Terminal. In the R Terminal, run show_file(\".gitignore\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+analysis_files
+```
+
+###
+
+Frequentist and Bayesian inference start from the same parametric probability family $\mathcal{F} = \{f_\mu(x)\}$, linking observed data $x$ to an unknown parameter $\mu$. Bayesian inference adds a prior density $g(\mu)$ summarizing pre-data knowledge and updates it via Bayes' rule, $g(\mu \mid x) = c_x L_x(\mu) g(\mu)$, where $L_x(\mu) = f_\mu(x)$ treats $x$ as fixed and $\mu$ as varying and $c_x$ normalizes the posterior to integrate to `1`.
+
+### Exercise 2
+
+Add a chunk to `analysis.qmd` that loads **[tidyverse](https://www.tidyverse.org/)**, **[CASIdata](https://friendly.github.io/CASIdata/)**, and **[scales](https://scales.r-lib.org/)**, with `#| message: false` so startup messages stay out of the rendered page. Add `execute: echo: false` to the YAML header. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: introduction-2
+#| echo: false
+learnr2::question(
+  "Add a chunk to analysis.qmd that loads tidyverse, CASIdata, and scales, with #| message: false so startup messages stay out of the rendered page. Add execute: echo: false to the YAML header. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+#| message: false
+library(tidyverse)
+library(CASIdata)
+library(scales)
+```
+
+###
+
+Loading **tidyverse** attaches **[readr](https://readr.tidyverse.org/)**, **[dplyr](https://dplyr.tidyverse.org/)**, **[tidyr](https://tidyr.tidyverse.org/)**, **[purrr](https://purrr.tidyverse.org/)**, and **[ggplot2](https://ggplot2.tidyverse.org/)**, while **scales** formats plot tick labels cleanly. Because **CASIdata** ships without lazy-loaded datasets, each dataset inside **CASIdata** is brought into memory explicitly with `data(..., package = "CASIdata")`.
+
+### Exercise 3
+
+Create a `data` directory at the top level of the `bayesian-inference` repo.
+
+In the bash Terminal, run `ls`. CP/CR.
+
+```{r}
+#| label: introduction-3
+#| echo: false
+learnr2::question(
+  "Create a data directory at the top level of the bayesian-inference repo. In the bash Terminal, run ls. CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+bayesian-inference $ ls
+analysis.html  analysis.qmd  data
+```
+
+###
+
+Dividing Bayes' rule at any two parameter values $\mu_1$ and $\mu_2$ cancels the marginal constant $f(x)$ completely:
+
+$$\frac{g(\mu_1 \mid x)}{g(\mu_2 \mid x)} = \frac{g(\mu_1)}{g(\mu_2)} \cdot \frac{f_{\mu_1}(x)}{f_{\mu_2}(x)}$$
+
+Posterior odds equal prior odds multiplied by the likelihood ratio, which lets any factor depending only on $x$ drop out of Bayesian calculations.
+
+## Prior distributions and posterior correlation curves
+
+When past population registries supply a genuine prior $g(\mu)$, Bayes' rule delivers exact conditional probabilities without controversy. Most scientific studies lack such a registry and must construct an uninformative or shrinkage prior instead, which we test here on the `22`-student mechanics and vectors exam correlation (`r_obs = 0.498`) in **CASIdata**.
+
+### Exercise 1
+
+Start with Efron and Hastie's twins warm-up: population records show `1/3` of twin births are `"Identical"` and `2/3` are `"Fraternal"`, identical twins are always same-sex (`1`), and fraternal twins are same-sex with probability `1/2`. Add a chunk to `analysis.qmd` building a two-row tibble for `twin_type = c("Identical", "Fraternal")` after a same-sex sonogram, computing `joint_same_sex`, normalized `posterior`, `prior_odds_vs_frat`, and `post_odds_vs_frat`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: prior-distributions-and-posterior-correlation-curves-1
+#| echo: false
+learnr2::question(
+  "Start with Efron and Hastie's twins warm-up: population records show 1/3 of twin births are \"Identical\" and 2/3 are \"Fraternal\", identical twins are always same-sex (1), and fraternal twins are same-sex with probability 1/2. Add a chunk to analysis.qmd building a two-row tibble for twin_type = c(\"Identical\", \"Fraternal\") after a same-sex sonogram, computing joint_same_sex, normalized posterior, prior_odds_vs_frat, and post_odds_vs_frat. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: prior-distributions-and-posterior-correlation-curves-1-answer
+#| echo: true
+tibble(
+  twin_type = c("Identical", "Fraternal"),
+  prior = c(1 / 3, 2 / 3),
+  lik_same_sex = c(1, 1 / 2)
+) |>
+  mutate(
+    joint_same_sex = prior * lik_same_sex,
+    posterior = joint_same_sex / sum(joint_same_sex),
+    prior_odds_vs_frat = prior / prior[twin_type == "Fraternal"],
+    post_odds_vs_frat = posterior / posterior[twin_type == "Fraternal"]
+  )
+```
+
+###
+
+Prior odds of `0.5` (`1` to `2` against identical twins) multiply the `2`-to-`1` same-sex likelihood ratio (`1` divided by `0.5`) to yield `post_odds_vs_frat = 1` and exact `0.500` posterior probability for each twin type. Across three million historical twin births (`1` million identical same-sex, `1` million fraternal same-sex, `1` million fraternal opposite-sex), conditioning slices down the two-million same-sex column where identical and fraternal pairs split evenly.
+
+### Exercise 2
+
+Add a new chunk to `analysis.qmd` that loads `student_score` with `data(student_score, package = "CASIdata")` and prints `as_tibble(student_score)`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: prior-distributions-and-posterior-correlation-curves-2
+#| echo: false
+learnr2::question(
+  "Add a new chunk to analysis.qmd that loads student_score with data(student_score, package = \"CASIdata\") and prints as_tibble(student_score). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: prior-distributions-and-posterior-correlation-curves-2-answer
+#| echo: true
+data(student_score, package = "CASIdata")
+as_tibble(student_score)
+```
+
+###
+
+Sampled from Mardia, Kent, and Bibby's `88`-student university exam dataset, `student_score` records five mathematics test scores across `22` students, led by closed-book mechanics (`mech`) and open-book vectors (`vecs`).
+
+### Exercise 3
+
+Replace the code in that chunk to summarize `student_score` with `n_students`, `mean_mech`, `sd_mech`, `mean_vecs`, `sd_vecs` (rounded to `2` decimal places), plus the sample correlation `r_obs` between `mech` and `vecs` and its frequentist Fisher-*z* `95%` confidence bounds `freq_ci_low` and `freq_ci_high` from `cor.test()` (rounded to `3` decimal places). Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: prior-distributions-and-posterior-correlation-curves-3
+#| echo: false
+learnr2::question(
+  "Replace the code in that chunk to summarize student_score with n_students, mean_mech, sd_mech, mean_vecs, sd_vecs (rounded to 2 decimal places), plus the sample correlation r_obs between mech and vecs and its frequentist Fisher-z 95% confidence bounds freq_ci_low and freq_ci_high from cor.test() (rounded to 3 decimal places). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: prior-distributions-and-posterior-correlation-curves-3-answer
+#| echo: true
+data(student_score, package = "CASIdata")
+ct <- cor.test(student_score$mech, student_score$vecs)
+as_tibble(student_score) |>
+  summarize(
+    n_students = n(),
+    mean_mech = round(mean(mech), 2),
+    sd_mech = round(sd(mech), 2),
+    mean_vecs = round(mean(vecs), 2),
+    sd_vecs = round(sd(vecs), 2),
+    r_obs = round(cor(mech, vecs), 3),
+    freq_ci_low = round(ct$conf.int[1], 3),
+    freq_ci_high = round(ct$conf.int[2], 3)
+  )
+```
+
+###
+
+Mechanics scores average `36.82` (`SD = 17.00`, spanning `0` to `63`) and vectors scores average `52.82` (`SD = 11.71`, spanning `30` to `70`), giving sample correlation `r_obs = 0.498` and a classical `95%` confidence interval of `[0.096, 0.760]`. Unlike the obstetrician's twin registry, no archive of prior correlations fixes $g(\theta)$ for the true population correlation $\theta \in [-1, 1]$.
+
+### Exercise 4
+
+Under bivariate normality, R. A. Fisher's `1915` exact sampling density for the sample correlation $r$ given population correlation $\theta$ and sample size $n$ is:
+
+$$f_\theta(r) = \frac{(n - 2)(1 - \theta^2)^{(n - 1)/2}(1 - r^2)^{(n - 4)/2}}{\pi} \int_0^\infty \frac{dw}{(\cosh w - \theta r)^{n - 1}}$$
+
+Add a chunk that evaluates `f_theta(r)` via base **[stats](https://stat.ethz.ch/R-manual/R-devel/library/stats/html/00Index.html)** `integrate()` across `theta_grid = seq(-0.98, 0.98, by = 0.005)` (`dth = 0.005`) at `r_obs = cor(student_score$mech, student_score$vecs)` and `n_obs = 22`, normalizes Laplace's flat-prior posterior `flat_post`, and displays `theta`, `likelihood`, and `flat_post` at `c(-0.20, 0.00, 0.25, 0.50, 0.75)` rounded to `3` decimal places. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: prior-distributions-and-posterior-correlation-curves-4
+#| echo: false
+learnr2::question(
+  "Under bivariate normality, R. A. Fisher's 1915 exact sampling density for the sample correlation r given population correlation theta and sample size n is f_theta(r) = ((n - 2) * (1 - theta^2)^((n - 1)/2) * (1 - r^2)^((n - 4)/2) / pi) * integral_0^Inf (cosh(w) - theta * r)^(-(n - 1)) dw. Add a chunk that evaluates f_theta(r) via integrate() across theta_grid = seq(-0.98, 0.98, by = 0.005) (dth = 0.005) at r_obs = cor(student_score$mech, student_score$vecs) and n_obs = 22, normalizes Laplace's flat-prior posterior flat_post, and displays theta, likelihood, and flat_post at c(-0.20, 0.00, 0.25, 0.50, 0.75) rounded to 3 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: prior-distributions-and-posterior-correlation-curves-4-answer
+#| echo: true
+data(student_score, package = "CASIdata")
+r_obs <- cor(student_score$mech, student_score$vecs)
+n_obs <- nrow(student_score)
+theta_grid <- seq(-0.98, 0.98, by = 0.005)
+dth <- 0.005
+
+fisher_corr_density <- function(theta, r, n) {
+  vapply(theta, function(th) {
+    integral <- integrate(function(w) (cosh(w) - th * r)^(-(n - 1)), lower = 0, upper = Inf)$value
+    (n - 2) * (1 - th^2)^((n - 1) / 2) * (1 - r^2)^((n - 4) / 2) / pi * integral
+  }, numeric(1))
+}
+
+lik_grid <- fisher_corr_density(theta_grid, r = r_obs, n = n_obs)
+tibble(
+  theta = theta_grid,
+  likelihood = lik_grid,
+  flat_post = lik_grid / sum(lik_grid * dth)
+) |>
+  filter(round(theta, 3) %in% c(-0.20, 0.00, 0.25, 0.50, 0.75)) |>
+  mutate(across(c(likelihood, flat_post), ~ round(.x, 3)))
+```
+
+###
+
+Laplace's principle of insufficient reason sets $g(\theta) = 1/2$ across $[-1, 1]$, making the posterior proportional to Fisher's likelihood itself. At `theta = 0.50` (`flat_post = 2.400`), posterior density stands more than `17` times higher than at `theta = 0` (`0.139`) and `7` times higher than at `theta = 0.75` (`0.343`).
+
+### Exercise 5
+
+Extend that grid calculation to compare three candidate priors on `theta_grid = seq(-0.98, 0.98, by = 0.005)`:
+
+1. `"Flat (1/2)"`: $g(\theta) = 1/2$
+2. `"Jeffreys (1 / (1 - theta^2))"`: $g^{\text{Jeff}}(\theta) = 1 / (1 - \theta^2)$
+3. `"Shrinkage (1 - |theta|)"`: $g(\theta) = 1 - |\theta|$
+
+Compute a three-row tibble with `prior`, `post_mean`, `post_sd`, `map_mode`, and central `95%` credible bounds `ci_low` and `ci_high` (`approx(cumsum(dens * dth) - 0.5 * dens * dth, theta_grid, xout = c(0.025, 0.975))$y`), rounded to `3` decimal places. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: prior-distributions-and-posterior-correlation-curves-5
+#| echo: false
+learnr2::question(
+  "Extend that grid calculation to compare three candidate priors on theta_grid = seq(-0.98, 0.98, by = 0.005): \"Flat (1/2)\" with g(theta) = 1/2, \"Jeffreys (1 / (1 - theta^2))\" with g(theta) = 1 / (1 - theta^2), and \"Shrinkage (1 - |theta|)\" with g(theta) = 1 - abs(theta). Compute a three-row tibble with prior, post_mean, post_sd, map_mode, and central 95% credible bounds ci_low and ci_high (approx(cumsum(dens * dth) - 0.5 * dens * dth, theta_grid, xout = c(0.025, 0.975))$y), rounded to 3 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: prior-distributions-and-posterior-correlation-curves-5-answer
+#| echo: true
+data(student_score, package = "CASIdata")
+r_obs <- cor(student_score$mech, student_score$vecs)
+theta_grid <- seq(-0.98, 0.98, by = 0.005)
+dth <- 0.005
+
+fisher_corr_density <- function(theta, r, n) {
+  vapply(theta, function(th) {
+    integral <- integrate(function(w) (cosh(w) - th * r)^(-(n - 1)), lower = 0, upper = Inf)$value
+    (n - 2) * (1 - th^2)^((n - 1) / 2) * (1 - r^2)^((n - 4) / 2) / pi * integral
+  }, numeric(1))
+}
+
+lik_grid <- fisher_corr_density(theta_grid, r = r_obs, n = nrow(student_score))
+prior_list <- list(
+  "Flat (1/2)" = rep(0.5, length(theta_grid)),
+  "Jeffreys (1 / (1 - theta^2))" = 1 / (1 - theta_grid^2),
+  "Shrinkage (1 - |theta|)" = 1 - abs(theta_grid)
+)
+
+imap_dfr(prior_list, function(wt, label) {
+  dens <- (lik_grid * wt) / sum(lik_grid * wt * dth)
+  cdf_mid <- cumsum(dens * dth) - 0.5 * dens * dth
+  mu_post <- sum(theta_grid * dens * dth)
+  sd_post <- sqrt(sum((theta_grid - mu_post)^2 * dens * dth))
+  qs <- approx(cdf_mid, theta_grid, xout = c(0.025, 0.975))$y
+  tibble(
+    prior = label,
+    post_mean = round(mu_post, 3),
+    post_sd = round(sd_post, 3),
+    map_mode = round(theta_grid[which.max(dens)], 3),
+    ci_low = round(qs[1], 3),
+    ci_high = round(qs[2], 3)
+  )
+})
+```
+
+###
+
+Even though $g^{\text{Jeff}}(\theta) = 1 / (1 - \theta^2)$ integrates to infinity over $[-1, 1]$, multiplying it by $(1 - \theta^2)^{(n - 1)/2}$ inside Fisher's likelihood produces a proper posterior with mean `0.471`, mode `0.525`, and `95%` credible interval `[0.093, 0.751]`—nearly matching the `[0.096, 0.760]` frequentist interval. By contrast, the flat prior pulls the mean down to `0.439` (`[0.066, 0.723]`), and the triangular shrinkage prior $1 - |\theta|$ pulls the mean all the way to `0.390` (`[0.019, 0.686]`).
+
+### Exercise 6
+
+Record a spoken explanation describing what that three-prior summary table shows for the posterior means, modes, standard deviations, and `95%` credible intervals relative to `r_obs = 0.498`.
+
+```{r}
+#| label: prior-distributions-and-posterior-correlation-curves-6
+#| echo: false
+learnr2::question(
+  "Record a spoken explanation describing what that three-prior summary table shows for the posterior means, modes, standard deviations, and 95% credible intervals relative to r_obs = 0.498.",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+With `22` students and sample correlation `r_obs = 0.498`, all three priors yield posterior standard deviations near `0.170`, yet their centers and intervals shift noticeably. Jeffreys' prior pushes the mode up to `0.525` with mean `0.471` and `95%` credible interval `[0.093, 0.751]`, the flat prior lowers the mean to `0.439` (`[0.066, 0.723]`), and the triangular shrinkage prior pulls the mean toward zero at `0.390` (`[0.019, 0.686]`).
+
+###
+
+John Venn (`1866`) and R. A. Fisher (`1922`) exposed a logical flaw in Laplace's flat prior: if $\theta$ is uniform on $[-1, 1]$, then a smooth nonlinear transformation such as $\psi = e^\theta$ cannot also be uniform. Harold Jeffreys (`1946`) solved that dilemma using the Fisher information $I_\theta = \mathbb{E}_\theta[(\partial \log f_\theta(x) / \partial \theta)^2] \approx 1 / \sigma_\theta^2$, defining $g^{\text{Jeff}}(\theta) = I_\theta^{1/2} \approx 1 / \sigma_\theta$. Because $r$ has approximate standard error $(1 - \theta^2) / \sqrt{n - 3}$, dropping the sample-size constant gives $g^{\text{Jeff}}(\theta) = 1 / (1 - \theta^2)$.
+
+### Exercise 7
+
+Test Venn and Fisher's reparameterization critique numerically on `theta_grid = seq(-0.98, 0.98, by = 0.005)`. Placing a flat prior on $\psi = e^\theta$ induces Jacobian weight $|d\psi / d\theta| = e^\theta$ on the $\theta$ scale. Replace or add a chunk comparing `"Uniform on theta"` (weight `1`), `"Uniform on psi = exp(theta)"` (weight `exp(theta_grid)`), and `"Jeffreys (invariant)"` (weight `1 / (1 - theta_grid^2)`), displaying `prior_rule`, `post_mean`, `ci_low`, `ci_high`, and `prob_gt_zero` (`sum(dens[theta_grid > 0] * dth)`) rounded to `3` decimal places. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: prior-distributions-and-posterior-correlation-curves-7
+#| echo: false
+learnr2::question(
+  "Test Venn and Fisher's reparameterization critique numerically on theta_grid = seq(-0.98, 0.98, by = 0.005). Placing a flat prior on psi = exp(theta) induces Jacobian weight |d psi / d theta| = exp(theta) on the theta scale. Replace or add a chunk comparing \"Uniform on theta\" (weight 1), \"Uniform on psi = exp(theta)\" (weight exp(theta_grid)), and \"Jeffreys (invariant)\" (weight 1 / (1 - theta_grid^2)), displaying prior_rule, post_mean, ci_low, ci_high, and prob_gt_zero (sum(dens[theta_grid > 0] * dth)) rounded to 3 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: prior-distributions-and-posterior-correlation-curves-7-answer
+#| echo: true
+data(student_score, package = "CASIdata")
+r_obs <- cor(student_score$mech, student_score$vecs)
+theta_grid <- seq(-0.98, 0.98, by = 0.005)
+dth <- 0.005
+
+fisher_corr_density <- function(theta, r, n) {
+  vapply(theta, function(th) {
+    integral <- integrate(function(w) (cosh(w) - th * r)^(-(n - 1)), lower = 0, upper = Inf)$value
+    (n - 2) * (1 - th^2)^((n - 1) / 2) * (1 - r^2)^((n - 4) / 2) / pi * integral
+  }, numeric(1))
+}
+
+lik_grid <- fisher_corr_density(theta_grid, r = r_obs, n = nrow(student_score))
+reparam_list <- list(
+  "Uniform on theta" = rep(1, length(theta_grid)),
+  "Uniform on psi = exp(theta)" = exp(theta_grid),
+  "Jeffreys (invariant)" = 1 / (1 - theta_grid^2)
+)
+
+imap_dfr(reparam_list, function(wt, label) {
+  dens <- (lik_grid * wt) / sum(lik_grid * wt * dth)
+  cdf_mid <- cumsum(dens * dth) - 0.5 * dens * dth
+  qs <- approx(cdf_mid, theta_grid, xout = c(0.025, 0.975))$y
+  tibble(
+    prior_rule = label,
+    post_mean = round(sum(theta_grid * dens * dth), 3),
+    ci_low = round(qs[1], 3),
+    ci_high = round(qs[2], 3),
+    prob_gt_zero = round(sum(dens[theta_grid > 0] * dth), 3)
+  )
+})
+```
+
+###
+
+Merely relabeling the parameter as $\psi = e^\theta$ shifts Laplace's "flat" `95%` interval from `[0.066, 0.723]` to `[0.108, 0.737]` and raises $\Pr(\theta > 0 \mid r)$ from `0.988` to `0.993`, even though $\{\theta > 0\}$ and $\{\psi > 1\}$ describe the exact same event. Under Jeffreys' rule, $I_\psi^{1/2} = I_\theta^{1/2} |d\theta / d\psi|$ cancels the change-of-variables Jacobian $|d\psi / d\theta|$ identically, locking the credible interval at `[0.093, 0.751]` on every smooth parameter scale.
+
+### Exercise 8
+
+In your own words, restate why Laplace's uniform prior gives contradictory answers under a nonlinear change of parameter such as $\psi = e^\theta$ and how Jeffreys' prior $I_\theta^{1/2}$ achieves invariance.
+
+```{r}
+#| label: prior-distributions-and-posterior-correlation-curves-8
+#| echo: false
+learnr2::question(
+  "In your own words, restate why Laplace's uniform prior gives contradictory answers under a nonlinear change of parameter such as psi = exp(theta) and how Jeffreys' prior I_theta^(1/2) achieves invariance.",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+A density that is flat on $\theta$ stretches unevenly when transformed to $\psi = e^\theta$, so assigning uniform weight on $\psi$ places extra prior mass $e^\theta$ on larger values of $\theta$ and changes posterior probabilities like $\Pr(\theta > 0 \mid r)$ from `0.988` to `0.993`. Jeffreys sets the prior proportional to the square root of Fisher information, $I_\theta^{1/2}$, whose chain-rule derivative factor $|d\theta / d\psi|$ cancels the transformation Jacobian $|d\psi / d\theta|$ so posterior probabilities stay invariant.
+
+###
+
+While Jeffreys' prior aligns Bayesian credible intervals with frequentist confidence intervals in one-parameter models, multiplying flat Jeffreys priors across `10` or `1,000` normal means ($x_i \sim \mathcal{N}(\mu_i, 1)$) creates severe high-dimensional distortions that Chapter 13 revisits.
+
+### Exercise 9
+
+Make a rough plot of the three normalized posterior densities (`Flat`, `Jeffreys`, and `Shrinkage`) across `theta_grid = seq(-0.98, 0.98, by = 0.005)`, adding a dashed vertical line at the sample correlation `r_obs = 0.498`. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: prior-distributions-and-posterior-correlation-curves-9
+#| echo: false
+learnr2::question(
+  "Make a rough plot of the three normalized posterior densities (Flat, Jeffreys, and Shrinkage) across theta_grid = seq(-0.98, 0.98, by = 0.005), adding a dashed vertical line at the sample correlation r_obs = 0.498. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: prior-distributions-and-posterior-correlation-curves-9-answer
+#| echo: true
+#| fig-alt: "Line plot of three posterior correlation densities across theta from -0.98 to +0.98 with a dashed vertical line at the sample correlation 0.498. All three curves are negligible below -0.2, skew left with long lower tails toward 0, and peak near 2.3 to 2.4 around theta = 0.44 to 0.53, with Shrinkage shifted left, Flat in the middle, and Jeffreys shifted right."
+data(student_score, package = "CASIdata")
+r_obs <- cor(student_score$mech, student_score$vecs)
+theta_grid <- seq(-0.98, 0.98, by = 0.005)
+dth <- 0.005
+
+fisher_corr_density <- function(theta, r, n) {
+  vapply(theta, function(th) {
+    integral <- integrate(function(w) (cosh(w) - th * r)^(-(n - 1)), lower = 0, upper = Inf)$value
+    (n - 2) * (1 - th^2)^((n - 1) / 2) * (1 - r^2)^((n - 4) / 2) / pi * integral
+  }, numeric(1))
+}
+
+lik_grid <- fisher_corr_density(theta_grid, r = r_obs, n = nrow(student_score))
+tibble(
+  theta = theta_grid,
+  Flat = (lik_grid * 0.5) / sum(lik_grid * 0.5 * dth),
+  Jeffreys = (lik_grid / (1 - theta_grid^2)) / sum((lik_grid / (1 - theta_grid^2)) * dth),
+  Shrinkage = (lik_grid * (1 - abs(theta_grid))) / sum(lik_grid * (1 - abs(theta_grid)) * dth)
+) |>
+  pivot_longer(-theta, names_to = "prior", values_to = "density") |>
+  ggplot(aes(x = theta, y = density, color = prior)) +
+  geom_line(linewidth = 0.9) +
+  geom_vline(xintercept = r_obs, linetype = "dashed")
+```
+
+###
+
+Because population correlations cannot exceed `+1.0`, all three posteriors compress against the upper boundary and stretch leftward toward zero, crossing one another right around the observed `r_obs = 0.498`.
+
+### Exercise 10
+
+Polish that comparison into a finished density graphic restricted to `theta` in `[-0.2, 1.0]`. Distinguish `"Flat (1/2)"`, `"Jeffreys (1 / (1 - theta^2))"`, and `"Shrinkage (1 - |theta|)"` by color and linetype, mark `MLE (r = 0.498)` with a vertical guide and Jeffreys' `95%` credible bounds (`0.093` and `0.751`) with triangular points along `y = 0`, drop the y-axis completely (`y = NULL` with `axis.text.y` and `axis.ticks.y` set to `element_blank()`), apply `theme_minimal()` with the legend on top, and include a clear title, takeaway subtitle, readable x-axis label, and source caption. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: prior-distributions-and-posterior-correlation-curves-10
+#| echo: false
+learnr2::question(
+  "Polish that comparison into a finished density graphic restricted to theta in [-0.2, 1.0]. Distinguish \"Flat (1/2)\", \"Jeffreys (1 / (1 - theta^2))\", and \"Shrinkage (1 - |theta|)\" by color and linetype, mark MLE (r = 0.498) with a vertical guide and Jeffreys' 95% credible bounds (0.093 and 0.751) with triangular points along y = 0, drop the y-axis completely (y = NULL with axis.text.y and axis.ticks.y set to element_blank()), apply theme_minimal() with the legend on top, and include a clear title, takeaway subtitle, readable x-axis label, and source caption. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: prior-distributions-and-posterior-correlation-curves-10-answer
+#| echo: true
+#| fig-alt: "Posterior correlation density curves over theta from -0.2 to 1.0 for 22 student exam scores under Flat, Jeffreys, and Shrinkage priors, with y-axis ticks omitted, a vertical marker at MLE r = 0.498, and upward triangles marking Jeffreys' 95% credible bounds at 0.093 and 0.751. Jeffreys shifts density rightward (mode 0.525), Flat tracks the likelihood (mode 0.490), and Shrinkage pulls density toward zero (mode 0.435)."
+data(student_score, package = "CASIdata")
+r_obs <- cor(student_score$mech, student_score$vecs)
+theta_grid <- seq(-0.98, 0.98, by = 0.005)
+dth <- 0.005
+
+fisher_corr_density <- function(theta, r, n) {
+  vapply(theta, function(th) {
+    integral <- integrate(function(w) (cosh(w) - th * r)^(-(n - 1)), lower = 0, upper = Inf)$value
+    (n - 2) * (1 - th^2)^((n - 1) / 2) * (1 - r^2)^((n - 4) / 2) / pi * integral
+  }, numeric(1))
+}
+
+lik_grid <- fisher_corr_density(theta_grid, r = r_obs, n = nrow(student_score))
+curves_df <- tibble(
+  theta = theta_grid,
+  `Flat (1/2)` = (lik_grid * 0.5) / sum(lik_grid * 0.5 * dth),
+  `Jeffreys (1 / (1 - theta^2))` = (lik_grid / (1 - theta_grid^2)) / sum((lik_grid / (1 - theta_grid^2)) * dth),
+  `Shrinkage (1 - |theta|)` = (lik_grid * (1 - abs(theta_grid))) / sum(lik_grid * (1 - abs(theta_grid)) * dth)
+) |>
+  filter(between(theta, -0.2, 1.0)) |>
+  pivot_longer(-theta, names_to = "prior", values_to = "density")
+
+cred_pts <- tibble(theta = c(0.093, 0.751), y = 0)
+
+ggplot(curves_df, aes(x = theta, y = density, color = prior, linetype = prior)) +
+  geom_line(linewidth = 1) +
+  geom_vline(xintercept = r_obs, linetype = "dotted", color = "gray35", linewidth = 0.7) +
+  geom_point(
+    data = cred_pts,
+    aes(x = theta, y = y),
+    inherit.aes = FALSE,
+    shape = 17,
+    size = 3,
+    color = "#c53030"
+  ) +
+  annotate("text", x = r_obs + 0.015, y = 0.35, label = "MLE = 0.498", hjust = 0, size = 3.2, color = "gray25") +
+  annotate("text", x = 0.093, y = 0.16, label = "0.093", size = 3.1, color = "#c53030") +
+  annotate("text", x = 0.751, y = 0.16, label = "0.751", size = 3.1, color = "#c53030") +
+  scale_color_manual(values = c(
+    "Flat (1/2)" = "#1a202c",
+    "Jeffreys (1 / (1 - theta^2))" = "#c53030",
+    "Shrinkage (1 - |theta|)" = "#2b6cb0"
+  )) +
+  theme_minimal() +
+  theme(
+    legend.position = "top",
+    axis.text.y = element_blank(),
+    axis.ticks.y = element_blank()
+  ) +
+  labs(
+    title = "Posterior Correlation Curves for Mechanics and Vectors Scores",
+    subtitle = "Jeffreys' prior shifts 95% credible bounds to [0.093, 0.751],\nwhile triangular shrinkage pulls the posterior mean down to 0.390",
+    x = "Population Correlation (theta)",
+    y = NULL,
+    color = NULL,
+    linetype = NULL,
+    caption = "Source: Mardia, Kent, and Bibby (1979) exam dataset in CASIdata (n = 22 students; Efron and Hastie, 2016)"
+  )
+```
+
+###
+
+Probability density height measures probability per unit of $\theta$ rather than probability itself, so dropping the vertical ticks keeps attention on relative curve shape and shaded tail areas such as the `95%` credible span `[0.093, 0.751]`.
+
+### Exercise 11
+
+Describe out loud what your finished three-prior correlation density graphic shows.
+
+```{r}
+#| label: prior-distributions-and-posterior-correlation-curves-11
+#| echo: false
+learnr2::question(
+  "Describe out loud what your finished three-prior correlation density graphic shows.",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+The graphic compares three posterior density curves for the population exam correlation $\theta$ across `[-0.2, 1.0]` around the `22`-student sample correlation `r_obs = 0.498`. Relative to the black flat-prior likelihood curve peaking at `0.490`, the red Jeffreys curve shifts rightward to a mode of `0.525` with `95%` credible triangles at `0.093` and `0.751`, while the blue triangular shrinkage prior shifts the curve leftward toward zero with a mode of `0.435` and mean `0.390`.
+
+###
+
+With only `22` students, prior choice visibly nudges the posterior by nearly `0.08` correlation units between shrinkage (`0.390`) and Jeffreys (`0.471`), previewing how vital priors become when thousands of parameters compete at once.
+
+### Exercise 12
+
+Commit `analysis.qmd` with the message below, and push.
+
+```default
+Compare Bayesian correlation posteriors across three priors
+```
+
+In the bash Terminal, run `git log --oneline -3`. CP/CR.
+
+```{r}
+#| label: prior-distributions-and-posterior-correlation-curves-12
+#| echo: false
+learnr2::question(
+  "Commit analysis.qmd with the message below, and push. Compare Bayesian correlation posteriors across three priors In the bash Terminal, run git log --oneline -3. CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+8c42b19 (HEAD -> main, origin/main) Compare Bayesian correlation posteriors across three priors
+2d8f113 Initial commit
+```
+
+###
+
+Conditioning strictly on the observed data $x$ gives Bayesian inference an unexpected superpower—immunity to stopping rules and post-hoc winner selection—along with a sharp vulnerability if the prior is chosen poorly.
+
+## Selection bias and Bayesian immunity in 6,033 prostate genes
+
+Frequentist calibration averages horizontally across hypothetical datasets $X$ that might have occurred, whereas Bayes' rule conditions vertically on the dataset $x$ actually observed. This section tests that philosophical divide first on an interim-peeking clinical experiment and then across `6,033` gene *z*-scores from a prostate cancer microarray study (`52` cancer patients versus `50` healthy controls).
+
+### Exercise 1
+
+Audit frequentist sensitivity to interim peeking (§3.3) before loading the microarray data. Suppose monthly observations follow $x_i \sim \mathcal{N}(0, 1)$ under $H_0: \mu = 0$ for `30` months, with cumulative test statistic $Z_i = \sum_{j=1}^i x_j / \sqrt{i}$ tested against the nominal one-sided `0.05` cutoff `qnorm(0.95)` (`1.645`). Start a new chunk with `set.seed(1)` simulating `10,000` `30`-month null trials and summarizing `false_pos_rate` rounded to `3` decimal places under four stopping rules: month `30` only, peeking at months `20` and `30`, peeking every `5` months, and peeking every month `1` through `30`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: selection-bias-and-bayesian-immunity-in-6-033-prostate-genes-1
+#| echo: false
+learnr2::question(
+  "Audit frequentist sensitivity to interim peeking before loading the microarray data. Suppose monthly observations follow x_i ~ N(0, 1) under H0: mu = 0 for 30 months, with cumulative test statistic Z_i = sum(x_1..x_i) / sqrt(i) tested against the nominal one-sided 0.05 cutoff qnorm(0.95) (1.645). Start a new chunk with set.seed(1) simulating 10,000 30-month null trials and summarizing false_pos_rate rounded to 3 decimal places under four stopping rules: month 30 only, peeking at months 20 and 30, peeking every 5 months, and peeking every month 1 through 30. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: selection-bias-and-bayesian-immunity-in-6-033-prostate-genes-1-answer
+#| echo: true
+set.seed(1)
+n_sims <- 10000
+x_null <- matrix(rnorm(n_sims * 30), nrow = n_sims, ncol = 30)
+z_path <- sweep(t(apply(x_null, 1, cumsum)), 2, sqrt(1:30), "/")
+crit <- qnorm(0.95)
+
+tibble(
+  stopping_rule = c(
+    "Month 30 only (planned)",
+    "Months 20 and 30 (one early peek)",
+    "Every 5 months (6 looks)",
+    "Every month 1 to 30 (30 looks)"
+  ),
+  false_pos_rate = round(c(
+    mean(z_path[, 30] > crit),
+    mean(z_path[, 20] > crit | z_path[, 30] > crit),
+    mean(apply(z_path[, seq(5, 30, by = 5)] > crit, 1, any)),
+    mean(apply(z_path > crit, 1, any))
+  ), 3)
+)
+```
+
+###
+
+Checking only at month `30` hits `0.050` right on target, whereas a single unscheduled peek at month `20` inflates the false-positive rate to `0.078` (theoretical bivariate-normal rate `0.074`), six looks reach `0.146`, and monthly peeking nearly quintuples false rejections to `0.244`. Just like John Pratt's voltmeter capped at `100` when `12` observed readings average `92` below `99`, the `30`-month Gaussian likelihood $\prod_{i=1}^{30} \phi(x_i - \mu)$ is unchanged by peeks that did not stop the trial, leaving any Bayesian posterior $g(\mu \mid x)$ completely unaffected.
+
+### Exercise 2
+
+Download `prostz.csv` from `https://github.com/learnr2-tutorials/efron.inference/raw/refs/heads/main/inst/tutorials/bayesian-inference/data/prostz.csv` into your `data/` directory.
+
+In the bash Terminal, run `ls data`. CP/CR.
+
+```{r}
+#| label: selection-bias-and-bayesian-immunity-in-6-033-prostate-genes-2
+#| echo: false
+learnr2::question(
+  "Download prostz.csv from https://github.com/learnr2-tutorials/efron.inference/raw/refs/heads/main/inst/tutorials/bayesian-inference/data/prostz.csv into your data/ directory. In the bash Terminal, run ls data. CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+bayesian-inference $ ls data
+prostz.csv
+```
+
+###
+
+Derived from Singh et al.'s (`2002`) clinical microarray study comparing `52` prostate tumor patients with `50` healthy controls, `prostz.csv` converts each gene's two-sample $t_{100}$ statistic into a normal score $z_i = \Phi^{-1}(F_{100}(t_i))$ so $z_i \sim \mathcal{N}(\mu_i, 1)$ approximately. Note that `prostz.csv` restores all `6,033` genes including row `1` (`gene_id = 1`, `z = 1.472`), which was inadvertently dropped as a column header in **CASIdata**'s `6,032`-element `prostz` object.
+
+### Exercise 3
+
+Start a new chunk in `analysis.qmd` that reads `data/prostz.csv` without column-type messages and prints the tibble. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: selection-bias-and-bayesian-immunity-in-6-033-prostate-genes-3
+#| echo: false
+learnr2::question(
+  "Start a new chunk in analysis.qmd that reads data/prostz.csv without column-type messages and prints the tibble. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: selection-bias-and-bayesian-immunity-in-6-033-prostate-genes-3-answer
+#| echo: true
+read_csv("data/prostz.csv", show_col_types = FALSE)
+```
+
+###
+
+All `6,033` candidate genes appear in array order, opening with `gene 1` at `z = 1.47` and `gene 2` already reaching `z = 3.57`.
+
+### Exercise 4
+
+Replace the code in that chunk to summarize `data/prostz.csv` with `n_genes`, `mean_z`, `sd_z`, `var_z` (rounded to `3` decimal places), `min_z` and `max_z` (rounded to `2` decimal places), `min_gene` and `max_gene`, plus tail counts `n_abs_gt_2` (`abs(z) > 2`) and `n_abs_gt_4` (`abs(z) > 4`). Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: selection-bias-and-bayesian-immunity-in-6-033-prostate-genes-4
+#| echo: false
+learnr2::question(
+  "Replace the code in that chunk to summarize data/prostz.csv with n_genes, mean_z, sd_z, var_z (rounded to 3 decimal places), min_z and max_z (rounded to 2 decimal places), min_gene and max_gene, plus tail counts n_abs_gt_2 (abs(z) > 2) and n_abs_gt_4 (abs(z) > 4). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: selection-bias-and-bayesian-immunity-in-6-033-prostate-genes-4-answer
+#| echo: true
+read_csv("data/prostz.csv", show_col_types = FALSE) |>
+  summarize(
+    n_genes = n(),
+    mean_z = round(mean(z), 3),
+    sd_z = round(sd(z), 3),
+    var_z = round(var(z), 3),
+    min_z = round(min(z), 2),
+    min_gene = gene_id[which.min(z)],
+    max_z = round(max(z), 2),
+    max_gene = gene_id[which.max(z)],
+    n_abs_gt_2 = sum(abs(z) > 2),
+    n_abs_gt_4 = sum(abs(z) > 4)
+  )
+```
+
+###
+
+Across `6,033` genes, `mean_z` sits at `0.003` with `sd_z = 1.135` (`var_z = 1.289`), wider than a unit-variance $\mathcal{N}(0, 1)$ pure-null benchmark (`449` genes exceed `|z| > 2` versus `274.5` expected, and `13` exceed `|z| > 4` versus `0.38` expected). Extremes run from `min_z = -4.42` (`gene 364`) to top winner `max_z = 5.29` (`gene 610`).
+
+### Exercise 5
+
+Quantify the frequentist winner's curse before estimating $\mu_{610}$. Under $\mu_i \sim \mathcal{N}(0, \tau^2)$ and $z_i \mid \mu_i \sim \mathcal{N}(\mu_i, 1)$, marginal variance is $\text{Var}(z) = 1 + \tau^2$, giving empirical signal variance $\hat{\tau}^2 = \text{Var}(z) - 1 = 0.289$ (`tau_emp = 0.537`) and Bayes shrinkage weight $B = \tau^2 / (1 + \tau^2) = 0.224$. Add a chunk with `set.seed(1)` simulating `250` synthetic `6,033`-gene studies from that Normal-Normal hierarchy, selecting the top gene `max.col(z_mat)` in each study, and reporting `mean_winner_z`, `mean_true_mu`, `winner_bias`, and `bayes_shrunk` (`B * winner_z`), all rounded to `2` decimal places. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: selection-bias-and-bayesian-immunity-in-6-033-prostate-genes-5
+#| echo: false
+learnr2::question(
+  "Quantify the frequentist winner's curse before estimating mu_610. Under mu_i ~ N(0, tau^2) and z_i | mu_i ~ N(mu_i, 1), marginal variance is Var(z) = 1 + tau^2, giving empirical signal variance tau_emp^2 = Var(z) - 1 = 0.289 (tau_emp = 0.537) and Bayes shrinkage weight B = tau^2 / (1 + tau^2) = 0.224. Add a chunk with set.seed(1) simulating 250 synthetic 6,033-gene studies from that Normal-Normal hierarchy, selecting the top gene max.col(z_mat) in each study, and reporting mean_winner_z, mean_true_mu, winner_bias, and bayes_shrunk (B * winner_z), all rounded to 2 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: selection-bias-and-bayesian-immunity-in-6-033-prostate-genes-5-answer
+#| echo: true
+prostz <- read_csv("data/prostz.csv", show_col_types = FALSE)
+tau2_emp <- var(prostz$z) - 1
+tau_emp <- sqrt(tau2_emp)
+
+set.seed(1)
+mu_mat <- matrix(rnorm(250 * 6033, sd = tau_emp), nrow = 250, ncol = 6033)
+z_mat <- mu_mat + matrix(rnorm(250 * 6033), nrow = 250, ncol = 6033)
+win_col <- max.col(z_mat)
+win_z <- z_mat[cbind(1:250, win_col)]
+win_mu <- mu_mat[cbind(1:250, win_col)]
+
+tibble(
+  mean_winner_z = round(mean(win_z), 2),
+  mean_true_mu = round(mean(win_mu), 2),
+  winner_bias = round(mean(win_z - win_mu), 2),
+  bayes_shrunk = round(mean((tau2_emp / (1 + tau2_emp)) * win_z), 2)
+)
+```
+
+###
+
+Although each individual $z_i$ is unbiased for $\mu_i$, picking the largest of `6,033` candidates selects lucky positive noise (`mean_winner_z = 4.23` versus `mean_true_mu = 0.97`), inflating the raw estimate by `+3.26` standard-error units. Remarkably, multiplying the winning score by the single-gene Bayes weight $B = 0.224$ (`bayes_shrunk = 0.95`) removes that `+3.26` selection bias automatically—because conditioning on the full data vector $z$ makes data-driven selection drop out of Bayes' rule.
+
+### Exercise 6
+
+Evaluate how strongly the prior controls `gene 610` (`z = 5.29`) on the real `data/prostz.csv` dataset. Under $\mu_i \sim \mathcal{N}(0, \tau^2)$, the exact conjugate posterior is $\mu_i \mid z_i \sim \mathcal{N}(B z_i, B)$ with $B = \tau^2 / (1 + \tau^2)$. Add or replace a chunk comparing four Normal priors—`"Flat (tau = Inf)"`, `"Wide Normal (tau = 1.00)"`, `"Empirical Normal (tau = 0.54)"` (`tau = sqrt(var(z) - 1)`), and `"Tight Normal (tau = 0.30)"`—displaying `prior_model`, `weight_B`, `post_mean_610`, `post_sd_610`, `ci_low_610`, and `ci_high_610` rounded to `2` decimal places, plus `genes_gt_2` (`sum(abs(weight_B * z) > 2)`). Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: selection-bias-and-bayesian-immunity-in-6-033-prostate-genes-6
+#| echo: false
+learnr2::question(
+  "Evaluate how strongly the prior controls gene 610 (z = 5.29) on the real data/prostz.csv dataset. Under mu_i ~ N(0, tau^2), the exact conjugate posterior is mu_i | z_i ~ N(B * z_i, B) with B = tau^2 / (1 + tau^2). Add or replace a chunk comparing four Normal priors---\"Flat (tau = Inf)\", \"Wide Normal (tau = 1.00)\", \"Empirical Normal (tau = 0.54)\" (tau = sqrt(var(z) - 1)), and \"Tight Normal (tau = 0.30)\"---displaying prior_model, weight_B, post_mean_610, post_sd_610, ci_low_610, and ci_high_610 rounded to 2 decimal places, plus genes_gt_2 (sum(abs(weight_B * z) > 2)). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: selection-bias-and-bayesian-immunity-in-6-033-prostate-genes-6-answer
+#| echo: true
+prostz <- read_csv("data/prostz.csv", show_col_types = FALSE)
+tau_emp <- sqrt(var(prostz$z) - 1)
+z_610 <- prostz$z[prostz$gene_id == 610]
+
+tibble(
+  prior_model = c(
+    "Flat (tau = Inf)",
+    "Wide Normal (tau = 1.00)",
+    "Empirical Normal (tau = 0.54)",
+    "Tight Normal (tau = 0.30)"
+  ),
+  tau = c(Inf, 1.0, tau_emp, 0.30)
+) |>
+  mutate(
+    weight_B = ifelse(is.infinite(tau), 1, tau^2 / (1 + tau^2)),
+    post_mean_610 = weight_B * z_610,
+    post_sd_610 = sqrt(weight_B),
+    ci_low_610 = post_mean_610 - 1.96 * post_sd_610,
+    ci_high_610 = post_mean_610 + 1.96 * post_sd_610,
+    genes_gt_2 = map_int(weight_B, ~ sum(abs(.x * prostz$z) > 2))
+  ) |>
+  select(-tau) |>
+  mutate(across(c(weight_B, post_mean_610, post_sd_610, ci_low_610, ci_high_610), ~ round(.x, 2)))
+```
+
+###
+
+Look at the price of Bayesian immunity: a flat prior (`weight_B = 1.00`) leaves `gene 610` completely unshrunk at `5.29` (`95%` CI `[3.33, 7.25]`, with `449` genes above `2`), ignoring winner's-curse inflation altogether. Conversely, a bell-shaped empirical Normal prior (`tau = 0.54`, `weight_B = 0.22`) pulls `gene 610` all the way down to `1.18` (`[0.26, 2.11]`, leaving `0` genes above `2`), whereas Chapter 15's heavy-tailed empirical Bayes prior shrinks central noise aggressively while preserving `4.11` for genuine tail outlier `gene 610`.
+
+### Exercise 7
+
+Record a spoken explanation describing what that four-prior shrinkage table shows for `gene 610` (`z = 5.29`) and why Bayesian inference trades selection-bias worries for prior-specification worries.
+
+```{r}
+#| label: selection-bias-and-bayesian-immunity-in-6-033-prostate-genes-7
+#| echo: false
+learnr2::question(
+  "Record a spoken explanation describing what that four-prior shrinkage table shows for gene 610 (z = 5.29) and why Bayesian inference trades selection-bias worries for prior-specification worries.",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+Across the four Normal priors, the posterior mean for `gene 610` drops from the unadjusted `5.29` (`95%` CI `[3.33, 7.25]`) under a flat prior to `2.65` at `tau = 1.00`, `1.18` (`[0.26, 2.11]`) under the empirical `tau = 0.54` prior, and `0.44` (`[-0.13, 1.00]`) at `tau = 0.30`. Because Bayes' rule conditions vertically on observed data, cherry-picking the largest gene does not alter the likelihood, so every bit of protection against winner's-curse overestimation must come from choosing a realistic prior across all `6,033` effects.
+
+###
+
+Section 3.4 summarizes this contrast geometrically: frequentists work horizontally across unseen datasets $X$ at fixed $\mu$ (designing custom estimators $t(x)$ and guarding against worst-case bias), while Bayesians work vertically across $\mu$ at fixed $x$ (answering every probabilistic question coherently from one posterior $g(\mu \mid x)$, provided the prior $g(\mu)$ is trustworthy).
+
+### Exercise 8
+
+Inspect the `8` most extreme prostate genes ranked by `abs(z)` in `data/prostz.csv`, displaying `gene_id`, `raw_z`, `wide_bayes_mean` (`0.5 * z` for $\tau = 1$), and `emp_bayes_mean` (`B_emp * z` with $B_{\text{emp}} = 1 - 1 / \text{Var}(z)$), all rounded to `2` decimal places. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: selection-bias-and-bayesian-immunity-in-6-033-prostate-genes-8
+#| echo: false
+learnr2::question(
+  "Inspect the 8 most extreme prostate genes ranked by abs(z) in data/prostz.csv, displaying gene_id, raw_z, wide_bayes_mean (0.5 * z for tau = 1), and emp_bayes_mean (B_emp * z with B_emp = 1 - 1 / Var(z)), all rounded to 2 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: selection-bias-and-bayesian-immunity-in-6-033-prostate-genes-8-answer
+#| echo: true
+prostz <- read_csv("data/prostz.csv", show_col_types = FALSE)
+B_emp <- 1 - 1 / var(prostz$z)
+
+prostz |>
+  slice_max(abs(z), n = 8) |>
+  mutate(
+    raw_z = round(z, 2),
+    wide_bayes_mean = round(0.5 * z, 2),
+    emp_bayes_mean = round(B_emp * z, 2)
+  ) |>
+  select(gene_id, raw_z, wide_bayes_mean, emp_bayes_mean)
+```
+
+###
+
+Behind `gene 610` (`5.29`) sit `gene 1720` (`4.83`), `gene 332` (`4.47`), and top suppressed candidate `gene 364` (`-4.42`). A single Gaussian prior shrinks every gene by the same constant factor `0.224` (`1.18`, `1.08`, `1.00`, `-0.99`), motivating adaptive empirical Bayes priors in Chapters 6, 15, and 21 that separate sparse non-null outliers from the central null bulk.
+
+### Exercise 9
+
+Build a rough histogram (`binwidth = 0.25`) of `z` across all `6,033` genes in `data/prostz.csv`, overlaying the pure-null $\mathcal{N}(0, 1)$ expected count curve (`6033 * 0.25 * dnorm(x)`) and a dashed vertical line at `gene 610` (`z = 5.29`). Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: selection-bias-and-bayesian-immunity-in-6-033-prostate-genes-9
+#| echo: false
+learnr2::question(
+  "Build a rough histogram (binwidth = 0.25) of z across all 6,033 genes in data/prostz.csv, overlaying the pure-null N(0, 1) expected count curve (6033 * 0.25 * dnorm(x)) and a dashed vertical line at gene 610 (z = 5.29). Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: selection-bias-and-bayesian-immunity-in-6-033-prostate-genes-9-answer
+#| echo: true
+#| fig-alt: "Histogram of z-scores across 6,033 prostate microarray genes (-4.5 to +5.5, binwidth 0.25) overlaid with a red standard normal expected count curve peaking near 602 genes per bin and a dashed vertical line at gene 610 (z = 5.29). Observed central counts peak lower (around 540 per bin) while both tails extend noticeably past +/-3.5."
+read_csv("data/prostz.csv", show_col_types = FALSE) |>
+  ggplot(aes(x = z)) +
+  geom_histogram(binwidth = 0.25, fill = "gray75", color = "white") +
+  stat_function(fun = ~ 6033 * 0.25 * dnorm(.x), color = "firebrick", linewidth = 0.9) +
+  geom_vline(xintercept = 5.291, linetype = "dashed")
+```
+
+###
+
+Near `z = 0`, observed bin counts top out around `540` beneath the `602`-gene $\mathcal{N}(0, 1)$ peak, while excess genes populate both tails beyond `±2.5` out to `gene 610` at `5.29`.
+
+### Exercise 10
+
+Polish that `6,033`-gene histogram (`binwidth = 0.25`) into a finished `theme_minimal()` graphic. Overlay the $\mathcal{N}(0, 1)$ pure-null count curve and the wider empirical Normal marginal curve (`sd = sd(z)`), mark `gene 610`'s three competing effect-size estimates with vertical guides—flat-prior raw `5.29`, Chapter 15's empirical Bayes tail estimate `4.11`, and the Gaussian empirical-prior mean `1.18`—format the y-axis with `label_comma()`, put the curve legend on top, and include a clear title, takeaway subtitle, readable axis labels, and source caption. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: selection-bias-and-bayesian-immunity-in-6-033-prostate-genes-10
+#| echo: false
+learnr2::question(
+  "Polish that 6,033-gene histogram (binwidth = 0.25) into a finished theme_minimal() graphic. Overlay the N(0, 1) pure-null count curve and the wider empirical Normal marginal curve (sd = sd(z)), mark gene 610's three competing effect-size estimates with vertical guides---flat-prior raw 5.29, Chapter 15's empirical Bayes tail estimate 4.11, and the Gaussian empirical-prior mean 1.18---format the y-axis with label_comma(), put the curve legend on top, and include a clear title, takeaway subtitle, readable axis labels, and source caption. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: selection-bias-and-bayesian-immunity-in-6-033-prostate-genes-10-answer
+#| echo: true
+#| fig-alt: "Histogram of normal z-values across all 6,033 prostate cancer microarray genes (-4.42 to 5.29, binwidth 0.25) overlaid with a solid red N(0, 1) pure-null curve peaking at 602 and a dashed dark-blue marginal N(0, 1.14^2) curve peaking at 530. Three vertical markers compare posterior estimates for winning Gene 610: raw flat-prior 5.29, heavy-tailed empirical Bayes 4.11, and Gaussian prior 1.18."
+prostz <- read_csv("data/prostz.csv", show_col_types = FALSE)
+sd_emp <- sd(prostz$z)
+x_seq <- seq(-4.6, 5.5, by = 0.02)
+overlay_df <- bind_rows(
+  tibble(z = x_seq, count = 6033 * 0.25 * dnorm(x_seq), curve = "Theoretical Null N(0, 1)"),
+  tibble(z = x_seq, count = 6033 * 0.25 * dnorm(x_seq, sd = sd_emp), curve = "Marginal Normal N(0, 1.14^2)")
+)
+
+ggplot(prostz, aes(x = z)) +
+  geom_histogram(binwidth = 0.25, fill = "#cbd5e0", color = "white") +
+  geom_line(data = overlay_df, aes(y = count, color = curve, linetype = curve), linewidth = 0.95) +
+  geom_vline(xintercept = c(1.18, 4.11, 5.29), linetype = "dotted", color = c("#2f855a", "#6b46c1", "#b83280"), linewidth = 0.85) +
+  annotate("text", x = 1.28, y = 470, label = "Gaussian prior\n(1.18)", hjust = 0, size = 3.0, color = "#2f855a") +
+  annotate("text", x = 4.00, y = 330, label = "Empirical Bayes\n(4.11)", hjust = 1, size = 3.0, color = "#6b46c1") +
+  annotate("text", x = 5.20, y = 180, label = "Gene 610\nflat (5.29)", hjust = 1, size = 3.0, color = "#b83280") +
+  scale_color_manual(values = c(
+    "Theoretical Null N(0, 1)" = "#c53030",
+    "Marginal Normal N(0, 1.14^2)" = "#2b6cb0"
+  )) +
+  scale_y_continuous(labels = label_comma()) +
+  theme_minimal() +
+  theme(legend.position = "top") +
+  labs(
+    title = "Prostate Cancer Effect-Size z-Scores Across 6,033 Microarray Genes",
+    subtitle = "Winner Gene 610 (z = 5.29) shrinks to 4.11 under heavy-tailed empirical Bayes\nand to 1.18 under a single bell-shaped Normal prior",
+    x = "Two-Sample Normal z-Score (Prostate Cancer vs Healthy Controls)",
+    y = "Number of Genes per 0.25-Unit Bin",
+    color = NULL,
+    linetype = NULL,
+    caption = "Source: Singh et al. (2002) prostate cancer microarray study (n = 6,033 genes across 102 men; Efron and Hastie, 2016)"
+  )
+```
+
+###
+
+Computer-age data science rarely succeeds by choosing frequentism or Bayesianism alone: empirical Bayes, false-discovery control, and penalized regression combine Bayesian shrinkage priors with frequentist calibration across thousands of parallel coordinates.
+
+### Exercise 11
+
+Describe out loud what your finished `6,033`-gene prostate graphic shows, including the two Normal reference curves and the three competing estimates for `gene 610`.
+
+```{r}
+#| label: selection-bias-and-bayesian-immunity-in-6-033-prostate-genes-11
+#| echo: false
+learnr2::question(
+  "Describe out loud what your finished 6,033-gene prostate graphic shows, including the two Normal reference curves and the three competing estimates for gene 610.",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+The histogram displays two-sample *z*-scores across all `6,033` prostate genes from `-4.42` to `+5.29`, tracking the wider marginal $\mathcal{N}(0, 1.14^2)$ curve closer than the taller red $\mathcal{N}(0, 1)$ pure-null curve. In the right tail, winning `gene 610` stands at `5.29` under an unadjusted flat prior, shrinks moderately to `4.11` under Efron's heavy-tailed empirical Bayes prior, and shrinks steeply to `1.18` under a single Gaussian prior.
+
+###
+
+Holding both philosophical arrows in the same quiver—vertical Bayesian conditioning to synthesize evidence coherently, and horizontal frequentist checks to guard against misspecified high-dimensional priors—anchors Part II and Part III of the book.
+
+## Summary
+
+This tutorial covered Chapter 3: Bayesian Inference from [*Computer Age Statistical Inference: Algorithms, Evidence, and Data Science*](https://hastie.su.domains/CASI/) by Bradley Efron and Trevor Hastie. You have learned how Bayes' rule combines prior distributions with likelihood functions by comparing flat, Jeffreys, and shrinkage posteriors for a `22`-student exam correlation and auditing stopping-rule and winner's-curse selection bias across `6,033` prostate cancer genes.
+
+For deeper background on the methods and data in this chapter, read Harold Jeffreys's [*An Invariant Form for the Prior Probability in Estimation Problems*](https://doi.org/10.1098/rspa.1946.0056) in *Proceedings of the Royal Society of London A* and Dinesh Singh et al.'s [*Gene Expression Correlates of Clinical Prostate Cancer Behavior*](https://doi.org/10.1016/S1535-6108(02)00030-2) in *Cancer Cell*.
+
+### Exercise 1
+
+Render one last time. Commit and push.
+
+Open your repo on GitHub, click `analysis.qmd`, and paste the URL of that page below.
+
+```{r}
+#| label: summary-1
+#| echo: false
+learnr2::question(
+  "Render one last time. Commit and push. Open your repo on GitHub, click analysis.qmd, and paste the URL of that page below.",
+  type = "reflection_editable",
+  show_text = FALSE
+)
+```
+
+###
+
+Your answer should look like `https://github.com/your-github-username/bayesian-inference/blob/main/analysis.qmd`.
+
+###
+
+Your completed page traces Bayesian inference from exact `1:1` twin odds and Jeffreys' transformation-invariant `[0.093, 0.751]` correlation interval to `6,033`-gene prostate shrinkage where prior tail shape governs winner's-curse correction.
+
+### Exercise 2
+
+Publish your analysis to GitHub Pages. In a bash Terminal, run:
+
+```bash
+quarto publish gh-pages analysis.qmd
+```
+
+Paste the URL of your published page.
+
+```{r}
+#| label: summary-2
+#| echo: false
+learnr2::question(
+  "Publish your analysis to GitHub Pages. In a bash Terminal, run: quarto publish gh-pages analysis.qmd Paste the URL of your published page.",
+  type = "reflection_editable",
+  show_text = FALSE
+)
+```
+
+###
+
+Your answer should look like `https://your-github-username.github.io/bayesian-inference/`.
+
+###
+
+Next in Chapter 4, Fisherian maximum likelihood estimation bridges frequentist sampling distributions and Bayesian likelihood curves through score equations and Fisher information bounds.
+
+## Your Answers
+
+```{r}
+#| label: your-answers-1
+#| echo: false
+learnr2::question(
+  "How many minutes, approximately, did it take you to complete this
+  tutorial? For example, an hour and a half would be 90 minutes.",
+  type = "reflection_editable",
+  validate = "integer"
+)
+```
+
+```{r}
+#| label: your-answers-2
+#| echo: false
+learnr2::download_answers_button(filename_prefix = "bayesian-inference")
+```

@@ -1,0 +1,1405 @@
+---
+title: "Inference After Model Selection"
+subtitle: "Calibrating post-selection uncertainty and curing winner's-curse bias with Scheffé bands, bootstrap bagging, and Tweedie's formula."
+format: live-html
+engine: knitr
+toc: true
+toc-depth: 2
+learnr2:
+  ordering: 20
+---
+
+{{< include _extensions/r-wasm/live/_knitr.qmd >}}
+
+```{r}
+#| label: setup
+#| include: false
+knitr::opts_chunk$set(out.width = "90%")
+library(tidyverse)
+library(CASIdata)
+library(splines)
+library(broom)
+library(scales)
+dir.create("data", showWarnings = FALSE)
+file.copy(
+  system.file("tutorials", "bayesian-inference", "data", "prostz.csv", package = "efron.inference"),
+  "data/prostz.csv",
+  overwrite = TRUE
+)
+```
+
+## Student Information
+
+```{r}
+#| label: student-information-1
+#| echo: false
+learnr2::student_info()
+```
+
+## Introduction
+
+This tutorial covers Chapter 20: Inference After Model Selection from [*Computer Age Statistical Inference: Algorithms, Evidence, and Data Science*](https://hastie.su.domains/CASI/) by Bradley Efron and Trevor Hastie. You will learn how data-driven model choice distorts naive confidence limits and point estimates, and how Scheffé simultaneous bands, bootstrap aggregation (bagging), and Tweedie's empirical-Bayes shrinkage formula restore honest uncertainty and cure selection bias across `164` cholestyramine patients, `442` diabetes patients, and `6,033` prostate microarray genes.
+
+Open this tutorial in Chrome or Edge so voice recording works.
+
+### Exercise 1
+
+You should be doing this tutorial in a repo named `post-selection-inference`. If you are not, create one and then connect to it.
+
+Create a new file, `analysis.qmd`, with the title `"Inference After Model Selection"` and your name as the author. In a bash Terminal, render it:
+
+```bash
+quarto render analysis.qmd
+```
+
+Open `analysis.html` with Live Server (right-click it in the Explorer → **Open with Live Server**) and keep the tab open. It refreshes on every render. Going forward, we will just tell you to "Render" when we want you to take these steps.
+
+Create a `.gitignore` with `analysis_files` followed by a blank line. Commit and push. Use AI however you like.
+
+If `show_file()` fails, it is probably because you have not yet loaded `library(learnr2)` in the R Terminal.
+
+In the R Terminal, run `show_file(".gitignore")`. CP/CR.
+
+```{r}
+#| label: introduction-1
+#| echo: false
+learnr2::question(
+  "You should be doing this tutorial in a repo named post-selection-inference. If you are not, create one and then connect to it. Create a new file, analysis.qmd, with the title \"Inference After Model Selection\" and your name as the author. In a bash Terminal, render it: quarto render analysis.qmd Open analysis.html with Live Server (right-click it in the Explorer -> Open with Live Server) and keep the tab open. It refreshes on every render. Going forward, we will just tell you to \"Render\" when we want you to take these steps. Create a .gitignore with analysis_files followed by a blank line. Commit and push. Use AI however you like. If show_file() fails, it is probably because you have not yet loaded library(learnr2) in the R Terminal. In the R Terminal, run show_file(\".gitignore\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+analysis_files
+```
+
+###
+
+Classical regression textbooks computed standard errors as if the analyst had chosen the winning model before inspecting the data. Combining discrete model selection with continuous parameter estimation resisted closed-form algebra for decades, leaving practitioners to ignore selection uncertainty until modern resampling and empirical-Bayes computation arrived.
+
+### Exercise 2
+
+Add a chunk to `analysis.qmd` that loads **[tidyverse](https://www.tidyverse.org/)**, **[CASIdata](https://friendly.github.io/CASIdata/)**, **[splines](https://stat.ethz.ch/R-manual/R-devel/library/splines/html/00Index.html)**, **[broom](https://broom.tidymodels.org/)**, and **[scales](https://scales.r-lib.org/)**, with `#| message: false` so startup messages stay out of the rendered page. Add `execute: echo: false` to the YAML header. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: introduction-2
+#| echo: false
+learnr2::question(
+  "Add a chunk to analysis.qmd that loads tidyverse, CASIdata, splines, broom, and scales, with #| message: false so startup messages stay out of the rendered page. Add execute: echo: false to the YAML header. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+#| message: false
+library(tidyverse)
+library(CASIdata)
+library(splines)
+library(broom)
+library(scales)
+```
+
+###
+
+Loading **tidyverse** attaches **[readr](https://readr.tidyverse.org/)**, **[dplyr](https://dplyr.tidyverse.org/)**, **[purrr](https://purrr.tidyverse.org/)**, and **[ggplot2](https://ggplot2.tidyverse.org/)**, while **CASIdata** supplies the cholestyramine and diabetes datasets (loaded via explicit `data(..., package = "CASIdata")` calls) and **splines** provides `ns()` natural cubic splines for smooth log-density estimation in base **[stats](https://stat.ethz.ch/R-manual/R-devel/library/stats/html/00Index.html)** `glm()`.
+
+### Exercise 3
+
+Create a `data` directory at the top level of the `post-selection-inference` repo.
+
+In the bash Terminal, run `ls`. CP/CR.
+
+```{r}
+#| label: introduction-3
+#| echo: false
+learnr2::question(
+  "Create a data directory at the top level of the post-selection-inference repo. In the bash Terminal, run ls. CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+post-selection-inference $ ls
+analysis.html  analysis.qmd  data
+```
+
+###
+
+No single unified theory governs every post-selection problem yet. Instead, modern practice relies on three complementary tools depending on the structure of selection: simultaneous pivot bounds for fixed linear catalogs, bootstrap smoothing for adaptive regression selectors, and empirical-Bayes shrinkage for high-dimensional screening.
+
+## Scheffe simultaneous bands and bootstrap bagging on cholesterol
+
+A seven-year clinical trial administered the cholesterol-lowering resin cholestyramine to `164` men whose pill-taking adherence varied from zero pills up to the full prescribed dose. This section uses `cholesterol` from **CASIdata** to select a polynomial degree by Mallows' $C_p$, contrast naive pointwise intervals with Scheffé simultaneous bands, and apply bootstrap bagging to smooth out the discontinuous jumps caused by adaptive degree selection.
+
+### Exercise 1
+
+Add a new chunk to `analysis.qmd` that loads `data(cholesterol, package = "CASIdata")` and summarizes `n_men`, `min_comp`, `mean_comp`, `max_comp`, `min_dec`, `mean_dec`, `sd_dec`, and `max_dec` rounded to `2` decimal places (`3` for `mean_comp`). Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: scheffe-simultaneous-bands-and-bootstrap-bagging-on-cholesterol-1
+#| echo: false
+learnr2::question(
+  "Add a new chunk to analysis.qmd that loads data(cholesterol, package = \"CASIdata\") and summarizes n_men, min_comp, mean_comp, max_comp, min_dec, mean_dec, sd_dec, and max_dec rounded to 2 decimal places (3 for mean_comp). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: scheffe-simultaneous-bands-and-bootstrap-bagging-on-cholesterol-1-answer
+#| echo: true
+data(cholesterol, package = "CASIdata")
+cholesterol |>
+  summarize(
+    n_men = n(),
+    min_comp = round(min(compliance), 2),
+    mean_comp = round(mean(compliance), 3),
+    max_comp = round(max(compliance), 2),
+    min_dec = min(cholesterol.decrease),
+    mean_dec = round(mean(cholesterol.decrease), 2),
+    sd_dec = round(sd(cholesterol.decrease), 2),
+    max_dec = max(cholesterol.decrease)
+  )
+```
+
+###
+
+Raw pill-taking fractions from `0` (four men who took none at all) to `1` (full adherence) have been normal-score transformed onto `compliance` spanning `-2.25` to `1.97` around `-0.003`. Observed `cholesterol.decrease` averages `33.08` units (`SD = 30.43`) across a wide range from `-23` to `113.25`.
+
+### Exercise 2
+
+Fit polynomial regressions `lm(cholesterol.decrease ~ poly(compliance, degree = d, raw = TRUE))` across degrees `d = 1` through `6` (plus the intercept-only `d = 0` baseline), using the degree-`6` residual variance $\hat{\sigma}^2$ to compute Mallows' $C_p = \text{RSS}_d + 2(d + 1)\hat{\sigma}^2$ and `cp_shifted = cp - 80000` rounded to whole numbers. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: scheffe-simultaneous-bands-and-bootstrap-bagging-on-cholesterol-2
+#| echo: false
+learnr2::question(
+  "Fit polynomial regressions lm(cholesterol.decrease ~ poly(compliance, degree = d, raw = TRUE)) across degrees d = 1 through 6 (plus the intercept-only d = 0 baseline), using the degree-6 residual variance sigma_hat^2 to compute Mallows' Cp = RSS_d + 2*(d + 1)*sigma_hat^2 and cp_shifted = cp - 80000 rounded to whole numbers. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: scheffe-simultaneous-bands-and-bootstrap-bagging-on-cholesterol-2-answer
+#| echo: true
+data(cholesterol, package = "CASIdata")
+s2_hat <- summary(
+  lm(cholesterol.decrease ~ poly(compliance, degree = 6, raw = TRUE), data = cholesterol)
+)$sigma^2
+map_dfr(0:6, function(d) {
+  fit <- if (d == 0) {
+    lm(cholesterol.decrease ~ 1, data = cholesterol)
+  } else {
+    lm(cholesterol.decrease ~ poly(compliance, degree = d, raw = TRUE), data = cholesterol)
+  }
+  rss <- sum(residuals(fit)^2)
+  p <- d + 1
+  tibble(
+    degree = d,
+    params = p,
+    rss = round(rss, 0),
+    cp = round(rss + 2 * p * s2_hat, 0),
+    cp_shifted = round(rss + 2 * p * s2_hat - 80000, 0)
+  )
+})
+```
+
+###
+
+Using $\hat{\sigma} = 22.00$ ($\hat{\sigma}^2 = 483.96$) from the degree-`6` fit, shifted $C_p$ drops from `1,131` for a straight line (`d = 1`) and `1,411` for a quadratic (`d = 2`) to a clear minimum of `667` at the cubic polynomial (`d = 3`, `4` parameters) before climbing to `2,757` at degree `6`.
+
+### Exercise 3
+
+Once the cubic curve (`p = 4`, residual `df = 160`) is fitted, compare naive pointwise `95%` intervals ($\hat{\theta}_c \pm 1.96 \cdot \widehat{\text{se}}_c$) against Scheffé's simultaneous `95%` band ($\hat{\theta}_c \pm \sqrt{p \, F_{p, n-p}^{(0.95)}} \cdot \widehat{\text{se}}_c$) at `compliance` values `-2, -1, 0, 1, 2`, rounded to `2` decimal places. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: scheffe-simultaneous-bands-and-bootstrap-bagging-on-cholesterol-3
+#| echo: false
+learnr2::question(
+  "Once the cubic curve (p = 4, residual df = 160) is fitted, compare naive pointwise 95% intervals (theta_hat +/- 1.96 * se) against Scheffe's simultaneous 95% band (theta_hat +/- sqrt(p * qf(0.95, p, n - p)) * se) at compliance values -2, -1, 0, 1, 2, rounded to 2 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: scheffe-simultaneous-bands-and-bootstrap-bagging-on-cholesterol-3-answer
+#| echo: true
+data(cholesterol, package = "CASIdata")
+fit3 <- lm(cholesterol.decrease ~ poly(compliance, degree = 3, raw = TRUE), data = cholesterol)
+n <- nrow(cholesterol)
+p3 <- 4
+k_scheffe <- sqrt(p3 * qf(0.95, p3, n - p3))
+grid_c <- tibble(compliance = c(-2, -1, 0, 1, 2))
+pred3 <- predict(fit3, newdata = grid_c, se.fit = TRUE)
+grid_c |>
+  mutate(
+    cubic_fit = round(pred3$fit, 2),
+    se = round(pred3$se.fit, 2),
+    naive_low = round(pred3$fit - 1.96 * pred3$se.fit, 2),
+    naive_high = round(pred3$fit + 1.96 * pred3$se.fit, 2),
+    scheffe_low = round(pred3$fit - k_scheffe * pred3$se.fit, 2),
+    scheffe_high = round(pred3$fit + k_scheffe * pred3$se.fit, 2)
+  )
+```
+
+###
+
+Henry Scheffé's (1953) elliptical pivot $Q = (\hat{\beta} - \beta)^\top V^{-1}(\hat{\beta} - \beta)/\hat{\sigma}^2 \sim p F_{p, n-p}$ protects every linear combination $c^\top \beta$ simultaneously—allowing unlimited inspection of compliance levels inside the cubic model—by inflating `1.96` to $k_{4, 160}^{(0.95)} = 3.12$ (`1.59` times wider, expanding the `compliance = 2` interval from `[59.11, 87.49]` to `[50.73, 95.87]`). Yet even Scheffé's band still treats degree `3` as fixed rather than chosen from degrees `1` through `6`!
+
+### Exercise 4
+
+Audit the adaptive $C_p$ selection step directly by running `B = 500` nonparametric bootstrap resamples (`set.seed(1)`) that re-select the winning degree $d^* \in \{1, \dots, 6\}$ inside every resample (using fixed $\hat{\sigma}^2$ from the original degree-`6` fit and fast `.lm.fit()` on powers `0:6`). Summarize `resamples`, `prop`, `mean_c_neg2`, and `sd_c_neg2` (predicted decrease at `compliance = -2`) grouped by whether $C_p$ chose a straight line (`d* = 1`) versus a curve (`d* >= 2`). Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: scheffe-simultaneous-bands-and-bootstrap-bagging-on-cholesterol-4
+#| echo: false
+learnr2::question(
+  "Audit the adaptive Cp selection step directly by running B = 500 nonparametric bootstrap resamples (set.seed(1)) that re-select the winning degree d* in 1..6 inside every resample (using fixed sigma_hat^2 from the original degree-6 fit and fast .lm.fit() on powers 0:6). Summarize resamples, prop, mean_c_neg2, and sd_c_neg2 (predicted decrease at compliance = -2) grouped by whether Cp chose a straight line (d* = 1) versus a curve (d* >= 2). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: scheffe-simultaneous-bands-and-bootstrap-bagging-on-cholesterol-4-answer
+#| echo: true
+data(cholesterol, package = "CASIdata")
+n <- nrow(cholesterol)
+s2_hat <- summary(
+  lm(cholesterol.decrease ~ poly(compliance, degree = 6, raw = TRUE), data = cholesterol)
+)$sigma^2
+X_full <- outer(cholesterol$compliance, 0:6, `^`)
+y_vec <- cholesterol$cholesterol.decrease
+c_neg2 <- (-2)^(0:6)
+
+set.seed(1)
+B <- 500
+best_deg <- integer(B)
+est_neg2 <- numeric(B)
+for (b in seq_len(B)) {
+  idx <- sample.int(n, size = n, replace = TRUE)
+  Xb <- X_full[idx, ]
+  yb <- y_vec[idx]
+  cps <- numeric(6)
+  coefs <- vector("list", 6)
+  for (d in 1:6) {
+    f <- .lm.fit(Xb[, 1:(d + 1), drop = FALSE], yb)
+    coefs[[d]] <- f$coefficients
+    cps[d] <- sum(f$residuals^2) + 2 * (d + 1) * s2_hat
+  }
+  bd <- which.min(cps)
+  best_deg[b] <- bd
+  est_neg2[b] <- sum(c_neg2[1:(bd + 1)] * coefs[[bd]])
+}
+tibble(
+  regime = ifelse(best_deg == 1, "Linear (d* = 1)", "Curved (d* >= 2)"),
+  est = est_neg2
+) |>
+  summarize(
+    resamples = n(),
+    prop = round(n() / B, 3),
+    mean_c_neg2 = round(mean(est), 2),
+    sd_c_neg2 = round(sd(est), 2),
+    .by = regime
+  )
+```
+
+###
+
+In `107` of the `500` resamples (`21.4%`), $C_p$ abandons curvature altogether and picks a straight line (`d* = 1`), pulling the average `compliance = -2` prediction down to `-8.43` versus `+2.83` across the `393` curved resamples (`78.6%`). That `11.26`-unit jump across the selection boundary makes the adaptive distribution bimodal and inflates boundary uncertainty dramatically.
+
+### Exercise 5
+
+Smooth that discrete jump via bootstrap aggregation (bagging), $\tilde{\theta}_c = \frac{1}{B}\sum_{b=1}^B \hat{\theta}_{c,b}^*$, and compute its standard error `sd_tilde` from the `B = 500` resample count matrix $N_{bj}$ (`tabulate(idx, nbins = n)`) using Efron's (2014) infinitesimal-jackknife covariance formula:
+
+$$
+\widetilde{\text{sd}}_c = \sqrt{\sum_{j=1}^n \widehat{\text{cov}}_j^{\,2} - \frac{n}{B}\,\widehat{\text{var}}_*}, \qquad \widehat{\text{cov}}_j = \frac{1}{B}\sum_{b=1}^B (N_{bj} - \bar{N}_{\cdot j})(\hat{\theta}_{c,b}^* - \tilde{\theta}_c)
+$$
+
+Display `compliance`, `cubic_fit`, `bagged_fit`, fixed-cubic bootstrap `fixed_se`, adaptive $C_p$ `adapt_se`, and bagged `sd_tilde` at `compliance = -2, -1, 0, 1, 2` (`set.seed(1)`), rounded to `2` decimal places. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: scheffe-simultaneous-bands-and-bootstrap-bagging-on-cholesterol-5
+#| echo: false
+learnr2::question(
+  "Smooth that discrete jump via bootstrap aggregation (bagging), theta_tilde = mean(theta_star), and compute its standard error sd_tilde from the B = 500 resample count matrix N_bj (tabulate(idx, nbins = n)) using Efron's (2014) infinitesimal-jackknife covariance formula with finite-B Monte Carlo bias correction. Display compliance, cubic_fit, bagged_fit, fixed-cubic bootstrap fixed_se, adaptive Cp adapt_se, and bagged sd_tilde at compliance = -2, -1, 0, 1, 2 (set.seed(1)), rounded to 2 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: scheffe-simultaneous-bands-and-bootstrap-bagging-on-cholesterol-5-answer
+#| echo: true
+data(cholesterol, package = "CASIdata")
+n <- nrow(cholesterol)
+fit3 <- lm(cholesterol.decrease ~ poly(compliance, degree = 3, raw = TRUE), data = cholesterol)
+s2_hat <- summary(
+  lm(cholesterol.decrease ~ poly(compliance, degree = 6, raw = TRUE), data = cholesterol)
+)$sigma^2
+eval_c <- c(-2, -1, 0, 1, 2)
+X_full <- outer(cholesterol$compliance, 0:6, `^`)
+y_vec <- cholesterol$cholesterol.decrease
+X_eval <- outer(eval_c, 0:6, `^`)
+
+set.seed(1)
+B <- 500
+N_mat <- matrix(0L, nrow = B, ncol = n)
+adapt_mat <- matrix(0, nrow = B, ncol = length(eval_c))
+fixed_mat <- matrix(0, nrow = B, ncol = length(eval_c))
+for (b in seq_len(B)) {
+  idx <- sample.int(n, size = n, replace = TRUE)
+  N_mat[b, ] <- tabulate(idx, nbins = n)
+  Xb <- X_full[idx, ]
+  yb <- y_vec[idx]
+  cps <- numeric(6)
+  coefs <- vector("list", 6)
+  for (d in 1:6) {
+    f <- .lm.fit(Xb[, 1:(d + 1), drop = FALSE], yb)
+    coefs[[d]] <- f$coefficients
+    cps[d] <- sum(f$residuals^2) + 2 * (d + 1) * s2_hat
+  }
+  bd <- which.min(cps)
+  adapt_mat[b, ] <- X_eval[, 1:(bd + 1), drop = FALSE] %*% coefs[[bd]]
+  fixed_mat[b, ] <- X_eval[, 1:4, drop = FALSE] %*% coefs[[3]]
+}
+N_c <- sweep(N_mat, 2, colMeans(N_mat), "-")
+a_c <- sweep(adapt_mat, 2, colMeans(adapt_mat), "-")
+cov_mat <- crossprod(N_c, a_c) / B
+sd_tilde <- sqrt(pmax(colSums(cov_mat^2) - (n / B) * colMeans(a_c^2), 0))
+
+tibble(
+  compliance = eval_c,
+  cubic_fit = round(as.numeric(predict(fit3, newdata = tibble(compliance = eval_c))), 2),
+  bagged_fit = round(colMeans(adapt_mat), 2),
+  fixed_se = round(apply(fixed_mat, 2, sd), 2),
+  adapt_se = round(apply(adapt_mat, 2, sd), 2),
+  sd_tilde = round(sd_tilde, 2)
+)
+```
+
+###
+
+Accounting for $C_p$ degree selection (`adapt_se`) inflates fixed-cubic bootstrap standard errors (`fixed_se`) at every compliance point—from `2.32` to `2.82` at `compliance = 0`, `6.58` to `7.86` at `compliance = 2`, and `4.17` to `10.78` at `compliance = -2`. Averaging across all `500` $C_p$-selected curves (`bagged_fit`) tracks the cubic estimate closely (`0.42` vs `0.65` at `-2`, and `75.39` vs `73.30` at `+2`) while shrinking `sd_tilde` below `adapt_se` everywhere (`4.98` vs `10.78` at `-2`, and `6.90` vs `7.86` at `+2`) without running a second nested layer of bootstrap resamples!
+
+### Exercise 6
+
+Record a spoken explanation describing what that five-row comparison table shows across compliance levels for the fitted curves and the three bootstrap standard errors (`fixed_se`, `adapt_se`, and `sd_tilde`).
+
+```{r}
+#| label: scheffe-simultaneous-bands-and-bootstrap-bagging-on-cholesterol-6
+#| echo: false
+learnr2::question(
+  "Record a spoken explanation describing what that five-row comparison table shows across compliance levels for the fitted curves and the three bootstrap standard errors (fixed_se, adapt_se, and sd_tilde).",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+Predicted cholesterol reduction climbs from near `0.5` units at `compliance = -2` to roughly `32` at `0` and `73` to `75` at `+2` under both the cubic and bagged fits. Re-running $C_p$ selection inside each bootstrap resample raises standard errors substantially above the fixed-cubic `fixed_se`—more than doubling from `4.17` to `10.78` at `compliance = -2`—while bootstrap bagging cuts `sd_tilde` back down below `adapt_se` at every compliance level, dropping to `4.98` at `-2` and `6.90` at `+2`.
+
+###
+
+Notice the geometric reason `sd_tilde` never exceeds `adapt_se` in exact expectation: projecting the centered bootstrap vector $\hat{\theta}^* - \tilde{\theta}$ onto the linear subspace spanned by the resampling counts $N_{bj}$ drops all higher-order nonlinear selection jumps orthogonal to $N$.
+
+### Exercise 7
+
+In your own words, restate why model-selected estimators jump discontinuously when small data perturbations flip the chosen model and how bootstrap aggregation smooths those jumps.
+
+```{r}
+#| label: scheffe-simultaneous-bands-and-bootstrap-bagging-on-cholesterol-7
+#| echo: false
+learnr2::question(
+  "In your own words, restate why model-selected estimators jump discontinuously when small data perturbations flip the chosen model and how bootstrap aggregation smooths those jumps.",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+A discrete selector like $C_p$ partitions sample space with sharp boundaries, so nudging a few observations can flip the chosen polynomial from cubic to linear and shift predicted outcomes abruptly by more than `10` units. Bootstrap aggregation replaces that single all-or-nothing winner with the continuous average across hundreds of resampled datasets, turning hard boundary jumps into smooth probability weights across competing degrees and lowering estimation variance.
+
+###
+
+Bayesian posterior expectations enjoy the same smoothness automatically because conditioning on observed data weights models continuously without hard cutoffs. When an analyst uses a convenient objective prior rather than genuine prior knowledge, Efron's covariance delta theorem ($\widehat{\text{se}}_{\text{delta}} = (\text{Cov}_x^\top V_{\hat{\alpha}} \text{Cov}_x)^{1/2}$) plays the exact counterpart of the infinitesimal jackknife, auditing frequentist variability directly from posterior draws without re-running Markov chains.
+
+### Exercise 8
+
+Check how unstable the $C_p$ degree choice itself would be in a fresh `164`-patient study by applying the same infinitesimal-jackknife formula to the degree-selection indicators $I(d_b^* = d)$ across `d = 1..6` (`B = 500`, `set.seed(1)`), comparing `prop_selected` and internal Monte Carlo `mc_binom_se` against `external_ij_se` rounded to `3` decimal places. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: scheffe-simultaneous-bands-and-bootstrap-bagging-on-cholesterol-8
+#| echo: false
+learnr2::question(
+  "Check how unstable the Cp degree choice itself would be in a fresh 164-patient study by applying the same infinitesimal-jackknife formula to the degree-selection indicators I(d*_b == d) across d = 1..6 (B = 500, set.seed(1)), comparing prop_selected and internal Monte Carlo mc_binom_se against external_ij_se rounded to 3 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: scheffe-simultaneous-bands-and-bootstrap-bagging-on-cholesterol-8-answer
+#| echo: true
+data(cholesterol, package = "CASIdata")
+n <- nrow(cholesterol)
+s2_hat <- summary(
+  lm(cholesterol.decrease ~ poly(compliance, degree = 6, raw = TRUE), data = cholesterol)
+)$sigma^2
+X_full <- outer(cholesterol$compliance, 0:6, `^`)
+y_vec <- cholesterol$cholesterol.decrease
+
+set.seed(1)
+B <- 500
+N_mat <- matrix(0L, nrow = B, ncol = n)
+best_deg <- integer(B)
+for (b in seq_len(B)) {
+  idx <- sample.int(n, size = n, replace = TRUE)
+  N_mat[b, ] <- tabulate(idx, nbins = n)
+  Xb <- X_full[idx, ]
+  yb <- y_vec[idx]
+  cps <- sapply(1:6, function(d) {
+    sum(.lm.fit(Xb[, 1:(d + 1), drop = FALSE], yb)$residuals^2) + 2 * (d + 1) * s2_hat
+  })
+  best_deg[b] <- which.min(cps)
+}
+N_c <- sweep(N_mat, 2, colMeans(N_mat), "-")
+ind_mat <- outer(best_deg, 1:6, `==`) * 1
+ind_c <- sweep(ind_mat, 2, colMeans(ind_mat), "-")
+cov_ind <- crossprod(N_c, ind_c) / B
+prop_deg <- colMeans(ind_mat)
+tibble(
+  degree = 1:6,
+  prop_selected = round(prop_deg, 3),
+  mc_binom_se = round(sqrt(prop_deg * (1 - prop_deg) / B), 3),
+  external_ij_se = round(sqrt(pmax(colSums(cov_ind^2) - (n / B) * colMeans(ind_c^2), 0)), 3)
+)
+```
+
+###
+
+Cubic (`0.330`), linear (`0.214`), and quintic (`0.192`) split most of the `500` bootstrap votes, with tiny internal Monte Carlo binomial errors (`0.009` to `0.021`) confirming simulation convergence as $B$ grows. Yet the external infinitesimal-jackknife standard errors (`0.233`, `0.251`, and `0.249`) nearly match or exceed the proportions themselves—warning that an independent cohort of `164` men could produce a completely different degree-selection table.
+
+### Exercise 9
+
+Make a rough plot of `cholesterol.decrease` against `compliance` for the `164` men showing the Scheffé simultaneous `95%` cubic ribbon in light gray, naive pointwise `95%` cubic dashed limits, the $C_p$-selected cubic curve, and the `500`-resample bagged $C_p$ curve (`set.seed(1)`) across a `100`-point compliance grid. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: scheffe-simultaneous-bands-and-bootstrap-bagging-on-cholesterol-9
+#| echo: false
+learnr2::question(
+  "Make a rough plot of cholesterol.decrease against compliance for the 164 men showing the Scheffe simultaneous 95% cubic ribbon in light gray, naive pointwise 95% cubic dashed limits, the Cp-selected cubic curve, and the 500-resample bagged Cp curve (set.seed(1)) across a 100-point compliance grid. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: scheffe-simultaneous-bands-and-bootstrap-bagging-on-cholesterol-9-answer
+#| echo: true
+#| fig-alt: "Scatterplot of cholesterol decrease (-23 to 113.25) against adjusted compliance (-2.25 to 1.97) for 164 men taking cholestyramine, overlaid with a wide gray Scheffe simultaneous 95% cubic band, narrower dashed naive pointwise 95% limits, a solid black cubic curve, and a blue bagged Cp curve. Both curves rise from near 0 at compliance -2 to about 74 at compliance 2, while the Scheffe band flares noticeably wider than the naive limits at both compliance extremes."
+data(cholesterol, package = "CASIdata")
+n <- nrow(cholesterol)
+fit3 <- lm(cholesterol.decrease ~ poly(compliance, degree = 3, raw = TRUE), data = cholesterol)
+s2_hat <- summary(
+  lm(cholesterol.decrease ~ poly(compliance, degree = 6, raw = TRUE), data = cholesterol)
+)$sigma^2
+grid_x <- seq(min(cholesterol$compliance), max(cholesterol$compliance), length.out = 100)
+p3_grid <- predict(fit3, newdata = tibble(compliance = grid_x), se.fit = TRUE)
+k_sch <- sqrt(4 * qf(0.95, 4, n - 4))
+
+X_full <- outer(cholesterol$compliance, 0:6, `^`)
+y_vec <- cholesterol$cholesterol.decrease
+X_grid <- outer(grid_x, 0:6, `^`)
+set.seed(1)
+bag_preds <- replicate(500, {
+  idx <- sample.int(n, size = n, replace = TRUE)
+  Xb <- X_full[idx, ]
+  yb <- y_vec[idx]
+  coefs <- lapply(1:6, function(d) .lm.fit(Xb[, 1:(d + 1), drop = FALSE], yb)$coefficients)
+  cps <- sapply(1:6, function(d) {
+    sum((yb - Xb[, 1:(d + 1), drop = FALSE] %*% coefs[[d]])^2) + 2 * (d + 1) * s2_hat
+  })
+  bd <- which.min(cps)
+  as.numeric(X_grid[, 1:(bd + 1), drop = FALSE] %*% coefs[[bd]])
+})
+plot_df <- tibble(
+  compliance = grid_x,
+  cubic = as.numeric(p3_grid$fit),
+  bagged = rowMeans(bag_preds),
+  pt_low = cubic - 1.96 * p3_grid$se.fit,
+  pt_high = cubic + 1.96 * p3_grid$se.fit,
+  sch_low = cubic - k_sch * p3_grid$se.fit,
+  sch_high = cubic + k_sch * p3_grid$se.fit
+)
+
+ggplot(cholesterol, aes(x = compliance, y = cholesterol.decrease)) +
+  geom_ribbon(
+    data = plot_df,
+    aes(x = compliance, ymin = sch_low, ymax = sch_high),
+    inherit.aes = FALSE,
+    fill = "gray80",
+    alpha = 0.7
+  ) +
+  geom_point(alpha = 0.5) +
+  geom_line(data = plot_df, aes(y = pt_low), linetype = "dashed") +
+  geom_line(data = plot_df, aes(y = pt_high), linetype = "dashed") +
+  geom_line(data = plot_df, aes(y = cubic), linewidth = 1) +
+  geom_line(data = plot_df, aes(y = bagged), color = "steelblue", linewidth = 1)
+```
+
+###
+
+Look at both ends of the compliance axis: the bagged $C_p$ curve gently straightens the cubic bend above `compliance = 1.5` because roughly one-fifth of bootstrap samples vote for linear regression, while the gray Scheffé band expands `1.59` times wider than the dashed naive limits.
+
+### Exercise 10
+
+Polish that cholestyramine graphic into a finished `theme_minimal()` chart comparing the $C_p$-selected cubic fit and its naive pointwise `95%` limits against the Scheffé simultaneous `95%` band and the `500`-resample bagged $C_p$ curve (`set.seed(1)`), adding vertical `±1.96 * sd_tilde` bagged error bars at `compliance = -2, -1, 0, 1, 2`. Place the legend on top, and provide a clear title, a takeaway subtitle citing the `1.59x` Scheffé band multiplier and bagged boundary SE drop (`10.78` down to `4.98`), readable axis labels, and a source caption. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: scheffe-simultaneous-bands-and-bootstrap-bagging-on-cholesterol-10
+#| echo: false
+learnr2::question(
+  "Polish that cholestyramine graphic into a finished theme_minimal() chart comparing the Cp-selected cubic fit and its naive pointwise 95% limits against the Scheffe simultaneous 95% band and the 500-resample bagged Cp curve (set.seed(1)), adding vertical +/-1.96 * sd_tilde bagged error bars at compliance = -2, -1, 0, 1, 2. Place the legend on top, and provide a clear title, a takeaway subtitle citing the 1.59x Scheffe band multiplier and bagged boundary SE drop (10.78 down to 4.98), readable axis labels, and a source caption. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: scheffe-simultaneous-bands-and-bootstrap-bagging-on-cholesterol-10-answer
+#| echo: true
+#| fig-alt: "Polished scatterplot of cholesterol decrease (-23 to 113.25) by adjusted pill compliance (-2.25 to 1.97) for 164 cholestyramine patients, showing a shaded Scheffe simultaneous 95% cubic band (1.59x wider than dashed naive pointwise 95% limits), the Cp-selected cubic regression line, and the 500-resample bagged Cp curve with vertical +/-1.96 bagged IJ error bars at compliance -2, -1, 0, 1, and 2. Both curves climb from near 0 at -2 to about 75 at +2, with bagging smoothing boundary jumps and trimming the compliance -2 standard error from 10.78 down to 4.98."
+data(cholesterol, package = "CASIdata")
+n <- nrow(cholesterol)
+fit3 <- lm(cholesterol.decrease ~ poly(compliance, degree = 3, raw = TRUE), data = cholesterol)
+s2_hat <- summary(
+  lm(cholesterol.decrease ~ poly(compliance, degree = 6, raw = TRUE), data = cholesterol)
+)$sigma^2
+grid_x <- seq(min(cholesterol$compliance), max(cholesterol$compliance), length.out = 100)
+eval_c <- c(-2, -1, 0, 1, 2)
+p3_grid <- predict(fit3, newdata = tibble(compliance = grid_x), se.fit = TRUE)
+k_sch <- sqrt(4 * qf(0.95, 4, n - 4))
+
+X_full <- outer(cholesterol$compliance, 0:6, `^`)
+y_vec <- cholesterol$cholesterol.decrease
+X_grid <- outer(grid_x, 0:6, `^`)
+X_eval <- outer(eval_c, 0:6, `^`)
+
+set.seed(1)
+B <- 500
+N_mat <- matrix(0L, nrow = B, ncol = n)
+grid_mat <- matrix(0, nrow = B, ncol = length(grid_x))
+eval_mat <- matrix(0, nrow = B, ncol = length(eval_c))
+for (b in seq_len(B)) {
+  idx <- sample.int(n, size = n, replace = TRUE)
+  N_mat[b, ] <- tabulate(idx, nbins = n)
+  Xb <- X_full[idx, ]
+  yb <- y_vec[idx]
+  coefs <- lapply(1:6, function(d) .lm.fit(Xb[, 1:(d + 1), drop = FALSE], yb)$coefficients)
+  cps <- sapply(1:6, function(d) {
+    sum((yb - Xb[, 1:(d + 1), drop = FALSE] %*% coefs[[d]])^2) + 2 * (d + 1) * s2_hat
+  })
+  bd <- which.min(cps)
+  grid_mat[b, ] <- X_grid[, 1:(bd + 1), drop = FALSE] %*% coefs[[bd]]
+  eval_mat[b, ] <- X_eval[, 1:(bd + 1), drop = FALSE] %*% coefs[[bd]]
+}
+N_c <- sweep(N_mat, 2, colMeans(N_mat), "-")
+e_c <- sweep(eval_mat, 2, colMeans(eval_mat), "-")
+sd_tilde <- sqrt(pmax(colSums((crossprod(N_c, e_c) / B)^2) - (n / B) * colMeans(e_c^2), 0))
+
+band_df <- tibble(
+  compliance = grid_x,
+  cubic = as.numeric(p3_grid$fit),
+  pt_low = cubic - 1.96 * p3_grid$se.fit,
+  pt_high = cubic + 1.96 * p3_grid$se.fit,
+  sch_low = cubic - k_sch * p3_grid$se.fit,
+  sch_high = cubic + k_sch * p3_grid$se.fit
+)
+curves_df <- bind_rows(
+  tibble(compliance = grid_x, fit = as.numeric(p3_grid$fit), curve = "Cp-Selected Cubic (d* = 3)"),
+  tibble(compliance = grid_x, fit = colMeans(grid_mat), curve = "Bagged Cp Average (B = 500)")
+)
+bars_df <- tibble(
+  compliance = eval_c,
+  fit = colMeans(eval_mat),
+  ymin = fit - 1.96 * sd_tilde,
+  ymax = fit + 1.96 * sd_tilde
+)
+
+ggplot(cholesterol, aes(x = compliance, y = cholesterol.decrease)) +
+  geom_ribbon(
+    data = band_df,
+    aes(x = compliance, ymin = sch_low, ymax = sch_high),
+    inherit.aes = FALSE,
+    fill = "#cbd5e0",
+    alpha = 0.55
+  ) +
+  geom_point(color = "gray45", alpha = 0.65, size = 1.8) +
+  geom_line(data = band_df, aes(y = pt_low), linetype = "dashed", color = "gray35", linewidth = 0.55) +
+  geom_line(data = band_df, aes(y = pt_high), linetype = "dashed", color = "gray35", linewidth = 0.55) +
+  geom_errorbar(
+    data = bars_df,
+    aes(x = compliance, y = fit, ymin = ymin, ymax = ymax),
+    inherit.aes = FALSE,
+    width = 0.12,
+    color = "#b83280",
+    linewidth = 0.7
+  ) +
+  geom_line(data = curves_df, aes(y = fit, color = curve), linewidth = 1.05) +
+  scale_color_manual(values = c("Bagged Cp Average (B = 500)" = "#2b6cb0", "Cp-Selected Cubic (d* = 3)" = "#1a202c")) +
+  theme_minimal() +
+  theme(legend.position = "top") +
+  labs(
+    title = "Cholesterol Reduction by Pill Compliance Under Post-Selection Inference",
+    subtitle = "Scheffe simultaneous cubic limits widen naive 95% bands by 1.59x, while bagging\nsmooths Cp degree jumps and cuts boundary SE at compliance -2 from 10.78 to 4.98",
+    x = "Normal-Score Adjusted Pill Compliance (SD units)",
+    y = "Cholesterol Decrease Over Trial (mg/dL)",
+    color = NULL,
+    caption = "Source: Efron and Feldman (1991) cholestyramine compliance trial (n = 164; CASIdata::cholesterol)"
+  )
+```
+
+###
+
+Placing all three uncertainty layers on one canvas clarifies what each method protects against: naive dashed limits ignore both multiple evaluation points and model choice, the gray Scheffé band covers every compliance contrast inside a fixed cubic model, and the bagged curve with infinitesimal-jackknife bars absorbs the full `1`-to-`6` polynomial selection step while smoothing away boundary instability.
+
+### Exercise 11
+
+Describe out loud what your finished cholestyramine graphic shows.
+
+```{r}
+#| label: scheffe-simultaneous-bands-and-bootstrap-bagging-on-cholesterol-11
+#| echo: false
+learnr2::question(
+  "Describe out loud what your finished cholestyramine graphic shows.",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+The scatterplot shows cholesterol reduction from `-23` to `113.25` mg/dL against normal-score pill compliance for `164` men taking cholestyramine, comparing the $C_p$-selected cubic curve with the `500`-resample bagged $C_p$ average. Predicted reduction climbs from near `0.5` at `compliance = -2` to roughly `75` at `+2`, the gray Scheffé simultaneous band stretches `1.59` times wider than the dashed naive `95%` limits, and the vertical bagged error bars stay compact even at `compliance = -2` after smoothing `10.78` adaptive SE down to `4.98`.
+
+###
+
+Whenever an algorithm selects discreetly among candidate models—whether via $C_p$, stepwise regression, or tree pruning—bootstrap smoothing turns an unstable winner-take-all rule into a continuous model average whose accuracy comes free from the resampling count covariances.
+
+### Exercise 12
+
+Commit `analysis.qmd` with the message below, and push.
+
+```default
+Compare Scheffe bands and bootstrap bagging on cholesterol
+```
+
+In the bash Terminal, run `git log --oneline -3`. CP/CR.
+
+```{r}
+#| label: scheffe-simultaneous-bands-and-bootstrap-bagging-on-cholesterol-12
+#| echo: false
+learnr2::question(
+  "Commit analysis.qmd with the message below, and push. Compare Scheffe bands and bootstrap bagging on cholesterol In the bash Terminal, run git log --oneline -3. CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+c81f49a (HEAD -> main, origin/main) Compare Scheffe bands and bootstrap bagging on cholesterol
+4b2e110 Initial commit
+```
+
+###
+
+Model selection distorts point estimates even more severely when researchers screen hundreds or thousands of candidates to spotlight the top performers—a phenomenon known in sports, auctions, and genomics alike as the *winner's curse*.
+
+## Winner's curse and Tweedie's selection-bias cure
+
+Choosing extreme statistics from a large pool selects candidates whose true effects were boosted by lucky positive noise, causing follow-up studies to regress sharply toward the pack. This section contrasts `10`-predictor Scheffé intervals on `diabetes` and Benjamini-Yekutieli false-coverage intervals on `5,000` normal means with Robbins and Efron's **Tweedie's formula** across `6,033` prostate cancer microarray genes in `data/prostz.csv`.
+
+### Exercise 1
+
+Start a new chunk in `analysis.qmd` that loads `data(diabetes, package = "CASIdata")` (`442` patients, `10` baseline clinical predictors in columns `2:11`, and one-year disease progression `prog`), centers `prog`, standardizes each predictor to mean `0` and root-mean-square `1`, fits `lm(y_d ~ X_d - 1)`, and prints `predictor`, `est`, `se`, individual `95%` Student-*t* limits (`t_low`, `t_high`), and simultaneous `95%` Scheffé limits (`scheffe_low`, `scheffe_high`) rounded to `1` decimal place. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: winner-s-curse-and-tweedie-s-selection-bias-cure-1
+#| echo: false
+learnr2::question(
+  "Start a new chunk in analysis.qmd that loads data(diabetes, package = \"CASIdata\") (442 patients, 10 baseline clinical predictors in columns 2:11, and one-year disease progression prog), centers prog, standardizes each predictor to mean 0 and root-mean-square 1, fits lm(y_d ~ X_d - 1), and prints predictor, est, se, individual 95% Student-t limits (t_low, t_high), and simultaneous 95% Scheffe limits (scheffe_low, scheffe_high) rounded to 1 decimal place. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: winner-s-curse-and-tweedie-s-selection-bias-cure-1-answer
+#| echo: true
+data(diabetes, package = "CASIdata")
+X0 <- scale(as.matrix(diabetes[, 2:11]), center = TRUE, scale = FALSE)
+X_d <- sweep(X0, 2, sqrt(colMeans(X0^2)), "/")
+y_d <- diabetes$prog - mean(diabetes$prog)
+fit_d <- lm(y_d ~ X_d - 1)
+se_d <- summary(fit_d)$coefficients[, 2]
+est_d <- coef(fit_d)
+t_crit <- qt(0.975, df = 432)
+k_sch10 <- sqrt(10 * qf(0.95, 10, 432))
+
+tibble(
+  predictor = colnames(diabetes)[2:11],
+  est = round(est_d, 1),
+  se = round(se_d, 1),
+  t_low = round(est_d - t_crit * se_d, 1),
+  t_high = round(est_d + t_crit * se_d, 1),
+  scheffe_low = round(est_d - k_sch10 * se_d, 1),
+  scheffe_high = round(est_d + k_sch10 * se_d, 1)
+)
+```
+
+###
+
+Across `p = 10` predictors and `q = 432` residual degrees of freedom, Scheffé's multiplier $k_{10, 432}^{(0.95)} = 4.30$ stretches every interval to `2.19` times the individual $t_{432}^{(0.975)} = 1.97$ width. Four predictors (`sex`, `bmi`, `map`, and `ltg`) exclude zero individually, whereas `sex` (`est = -11.4`, `SE = 2.9`, `|t| = 3.92`) expands from `[-17.1, -5.7]` to `[-23.9, 1.1]` and loses significance under simultaneous `10`-parameter protection.
+
+### Exercise 2
+
+See how winner's-curse selection breaks naive intervals in large-scale testing by simulating `N = 5,000` independent normal statistics $z_i \sim N(\mu_i, 1)$ (`set.seed(1)`) with `4,500` null cases ($\mu_i = 0$) and `500` left-tail signals ($\mu_i \sim N(-3, 1)$). Select discoveries via Benjamini-Hochberg at `q = 0.05` on left-sided `pnorm(z)`, and compare naive `z ± 1.96` false-coverage rate (`naive_fcr`) against Benjamini-Yekutieli's FCR-adjusted half-width $z^{(1 - Rq/(2N))}$ (`by_halfwidth`, `by_fcr`) plus the winner's-curse bias `mean(z - mu)` among the `25` most negative winners. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: winner-s-curse-and-tweedie-s-selection-bias-cure-2
+#| echo: false
+learnr2::question(
+  "See how winner's-curse selection breaks naive intervals in large-scale testing by simulating N = 5,000 independent normal statistics z_i ~ N(mu_i, 1) (set.seed(1)) with 4,500 null cases (mu_i = 0) and 500 left-tail signals (mu_i ~ N(-3, 1)). Select discoveries via Benjamini-Hochberg at q = 0.05 on left-sided pnorm(z), and compare naive z +/- 1.96 false-coverage rate (naive_fcr) against Benjamini-Yekutieli's FCR-adjusted half-width qnorm(1 - R*q/(2*N)) (by_halfwidth, by_fcr) plus the winner's-curse bias mean(z - mu) among the 25 most negative winners. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: winner-s-curse-and-tweedie-s-selection-bias-cure-2-answer
+#| echo: true
+set.seed(1)
+N_sim <- 5000
+mu_sim <- c(rep(0, 4500), rnorm(500, mean = -3, sd = 1))
+z_sim <- rnorm(N_sim, mean = mu_sim, sd = 1)
+sim_tbl <- tibble(mu = mu_sim, z = z_sim, p_left = pnorm(z_sim)) |>
+  arrange(p_left) |>
+  mutate(rank = row_number())
+R_sel <- max(which(sim_tbl$p_left <= sim_tbl$rank * 0.05 / N_sim))
+by_hw <- qnorm(1 - (R_sel * 0.05) / (2 * N_sim))
+sim_tbl |>
+  slice_head(n = R_sel) |>
+  summarize(
+    R_selected = n(),
+    z_cutoff = round(max(z), 2),
+    naive_fcr = round(mean(abs(mu - z) > 1.96), 3),
+    by_halfwidth = round(by_hw, 2),
+    by_fcr = round(mean(abs(mu - z) > by_hw), 3),
+    top25_mean_z = round(mean(z[1:25]), 2),
+    top25_mean_mu = round(mean(mu[1:25]), 2),
+    top25_bias = round(mean(z[1:25] - mu[1:25]), 2)
+  )
+```
+
+###
+
+Among the `318` BH-selected discoveries (`z <= -2.73`), naive `z ± 1.96` intervals miss the true $\mu_i$ `8.5%` of the time (`naive_fcr = 0.085`), whereas Benjamini-Yekutieli widening (`z ± 2.95`) pushes false non-coverage down to `0.041` (`<= 0.05`). Yet both intervals remain centered at raw `z`, which overshoots the truth among the top `25` winners by `-1.27` standard deviations (`-5.74` vs `-4.47`)—frequentist coverage achieved by wide symmetric intervals rather than fixing the biased center!
+
+### Exercise 3
+
+Download `prostz.csv` from `https://github.com/learnr2-tutorials/efron.inference/raw/refs/heads/main/inst/tutorials/bayesian-inference/data/prostz.csv` into your `data/` directory.
+
+In the bash Terminal, run `ls data`. CP/CR.
+
+```{r}
+#| label: winner-s-curse-and-tweedie-s-selection-bias-cure-3
+#| echo: false
+learnr2::question(
+  "Download prostz.csv from https://github.com/learnr2-tutorials/efron.inference/raw/refs/heads/main/inst/tutorials/bayesian-inference/data/prostz.csv into your data/ directory. In the bash Terminal, run ls data. CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+post-selection-inference $ ls data
+prostz.csv
+```
+
+###
+
+Derived from Singh et al.'s (2002) prostate cancer microarray comparison of `52` tumor patients and `50` healthy controls, `prostz.csv` stores normal-transformed two-sample statistics $z_i \sim N(\mu_i, 1)$ for all `6,033` measured genes.
+
+### Exercise 4
+
+Start a new chunk in `analysis.qmd` that reads `data/prostz.csv` without column-type messages and prints the tibble. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: winner-s-curse-and-tweedie-s-selection-bias-cure-4
+#| echo: false
+learnr2::question(
+  "Start a new chunk in analysis.qmd that reads data/prostz.csv without column-type messages and prints the tibble. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: winner-s-curse-and-tweedie-s-selection-bias-cure-4-answer
+#| echo: true
+read_csv("data/prostz.csv", show_col_types = FALSE)
+```
+
+###
+
+Each row pairs a `gene_id` (`1` through `6,033`) with its standard-normal test score `z`, where `z_i` is individually unbiased for that gene's true patient-minus-control effect size $\mu_i$ before any ranking takes place.
+
+### Exercise 5
+
+Replace the code in that chunk to summarize `data/prostz.csv` with `n_genes`, `min_z`, `mean_z`, `sd_z`, `max_z`, `n_gt_3` (`sum(abs(z) > 3)`), and `top_gene` (`gene_id[which.max(z)]`), rounding continuous summaries to `2` decimal places (`3` for `mean_z`). Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: winner-s-curse-and-tweedie-s-selection-bias-cure-5
+#| echo: false
+learnr2::question(
+  "Replace the code in that chunk to summarize data/prostz.csv with n_genes, min_z, mean_z, sd_z, max_z, n_gt_3 (sum(abs(z) > 3)), and top_gene (gene_id[which.max(z)]), rounding continuous summaries to 2 decimal places (3 for mean_z). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: winner-s-curse-and-tweedie-s-selection-bias-cure-5-answer
+#| echo: true
+read_csv("data/prostz.csv", show_col_types = FALSE) |>
+  summarize(
+    n_genes = n(),
+    min_z = round(min(z), 2),
+    mean_z = round(mean(z), 3),
+    sd_z = round(sd(z), 2),
+    max_z = round(max(z), 2),
+    n_gt_3 = sum(abs(z) > 3),
+    top_gene = gene_id[which.max(z)]
+  )
+```
+
+###
+
+Across all `6,033` genes, `z` spans `-4.42` to `5.29` with mean `0.003` and empirical `SD = 1.14` (wider than `1.00` because genuine prostate-cancer signals fatten both tails, putting `90` genes past `|z| = 3` versus ~`16` expected under a pure standard normal). `Gene 610` tops the entire study at `z = 5.29`—almost certainly combining a strong biological effect $\mu_{610}$ with favorable positive sampling noise.
+
+### Exercise 6
+
+Estimate the smooth marginal log-density $\log \hat{f}(z)$ directly from all `6,033` genes via Lindsey's method: bin `z` into `100` intervals of width `0.1` across `seq(-4.5, 5.5, by = 0.1)`, fit a `5`-degree-of-freedom natural spline Poisson regression `glm(count ~ ns(mid, df = 5), family = poisson)`, and print `n_bins`, `total_genes`, `residual_deviance`, and `residual_df`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: winner-s-curse-and-tweedie-s-selection-bias-cure-6
+#| echo: false
+learnr2::question(
+  "Estimate the smooth marginal log-density log f_hat(z) directly from all 6,033 genes via Lindsey's method: bin z into 100 intervals of width 0.1 across seq(-4.5, 5.5, by = 0.1), fit a 5-degree-of-freedom natural spline Poisson regression glm(count ~ ns(mid, df = 5), family = poisson), and print n_bins, total_genes, residual_deviance, and residual_df. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: winner-s-curse-and-tweedie-s-selection-bias-cure-6-answer
+#| echo: true
+prostz <- read_csv("data/prostz.csv", show_col_types = FALSE)
+breaks <- seq(-4.5, 5.5, by = 0.1)
+hist_df <- tibble(
+  mid = (breaks[-length(breaks)] + breaks[-1]) / 2,
+  count = as.integer(table(cut(prostz$z, breaks = breaks, include.lowest = TRUE)))
+)
+fit_pois <- glm(count ~ ns(mid, df = 5), family = poisson, data = hist_df)
+tibble(
+  n_bins = nrow(hist_df),
+  total_genes = sum(hist_df$count),
+  residual_deviance = round(deviance(fit_pois), 1),
+  residual_df = df.residual(fit_pois)
+)
+```
+
+###
+
+A `5`-df natural cubic spline captures both the sharp Gaussian-like peak near zero and the heavier non-null tails across all `100` bins, achieving a residual Poisson deviance of `90.8` on `94` degrees of freedom. Because bin width `0.1` and sample size `6,033` enter the Poisson log-mean only as an additive constant, differentiating the fitted linear predictor $\hat{\eta}(z)$ yields the exact score $\frac{d}{dz}\log \hat{f}(z)$!
+
+### Exercise 7
+
+Under $\mu \sim g(\cdot)$ and $z \mid \mu \sim N(\mu, 1)$, Robbins and Tweedie's identity expresses the exact Bayes posterior mean and variance solely through derivatives of $\log f(z)$—requiring no prior specification for $g(\mu)$:
+
+$$
+E[\mu \mid z] = z + \frac{d}{dz}\log f(z), \qquad \text{Var}(\mu \mid z) = 1 + \frac{d^2}{dz^2}\log f(z)
+$$
+
+Evaluate centered finite differences (`h = 1e-4`) of `predict(fit_pois, type = "link")` at `z = c(-4, -3, -2, 0, 2, 3, 3.5, 4, max(prostz$z))` and display `z`, `score_l1`, `tweedie_est`, and `post_sd` rounded to `2` decimal places. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: winner-s-curse-and-tweedie-s-selection-bias-cure-7
+#| echo: false
+learnr2::question(
+  "Evaluate centered finite differences (h = 1e-4) of predict(fit_pois, type = \"link\") to compute Tweedie's posterior mean z + d/dz log f(z) and posterior SD sqrt(1 + d^2/dz^2 log f(z)) at z = c(-4, -3, -2, 0, 2, 3, 3.5, 4, max(prostz$z)), displaying z, score_l1, tweedie_est, and post_sd rounded to 2 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: winner-s-curse-and-tweedie-s-selection-bias-cure-7-answer
+#| echo: true
+prostz <- read_csv("data/prostz.csv", show_col_types = FALSE)
+breaks <- seq(-4.5, 5.5, by = 0.1)
+hist_df <- tibble(
+  mid = (breaks[-length(breaks)] + breaks[-1]) / 2,
+  count = as.integer(table(cut(prostz$z, breaks = breaks, include.lowest = TRUE)))
+)
+fit_pois <- glm(count ~ ns(mid, df = 5), family = poisson, data = hist_df)
+
+z_check <- c(-4, -3, -2, 0, 2, 3, 3.5, 4, max(prostz$z))
+h <- 1e-4
+e0 <- as.numeric(predict(fit_pois, newdata = tibble(mid = z_check), type = "link"))
+ep <- as.numeric(predict(fit_pois, newdata = tibble(mid = z_check + h), type = "link"))
+em <- as.numeric(predict(fit_pois, newdata = tibble(mid = z_check - h), type = "link"))
+l1 <- (ep - em) / (2 * h)
+l2 <- (ep - 2 * e0 + em) / (h^2)
+
+tibble(
+  z = round(z_check, 2),
+  score_l1 = round(l1, 2),
+  tweedie_est = round(z_check + l1, 2),
+  post_sd = round(sqrt(pmax(1 + l2, 0.01)), 2)
+)
+```
+
+###
+
+Look how adaptively Tweedie's formula shrinks across regimes: inside `[-2, 2]`, where null genes dominate and $\log \hat{f}(z) \approx -\frac{1}{2}z^2$, `score_l1` nearly cancels `z` (`-1.59` at `z = 2`, leaving `tweedie_est = 0.41` and tiny `post_sd = 0.19` at `z = 0`). Out in the non-null tail (`z >= 3.5`), the marginal density flattens so `score_l1` pulls back by a milder `-1.60` to `-1.19` units, shrinking `z = 3.50` to `1.90` and `z = 5.29` to `4.10`.
+
+### Exercise 8
+
+Apply Tweedie's formula to the `6` most extreme prostate genes ranked by `abs(z)`, printing `gene_id`, `raw_z`, `score_l1`, `tweedie_est`, `post_sd`, and the `95%` empirical-Bayes credible interval (`cred_low`, `cred_high`) rounded to `2` decimal places. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: winner-s-curse-and-tweedie-s-selection-bias-cure-8
+#| echo: false
+learnr2::question(
+  "Apply Tweedie's formula to the 6 most extreme prostate genes ranked by abs(z), printing gene_id, raw_z, score_l1, tweedie_est, post_sd, and the 95% empirical-Bayes credible interval (cred_low, cred_high) rounded to 2 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: winner-s-curse-and-tweedie-s-selection-bias-cure-8-answer
+#| echo: true
+prostz <- read_csv("data/prostz.csv", show_col_types = FALSE)
+breaks <- seq(-4.5, 5.5, by = 0.1)
+hist_df <- tibble(
+  mid = (breaks[-length(breaks)] + breaks[-1]) / 2,
+  count = as.integer(table(cut(prostz$z, breaks = breaks, include.lowest = TRUE)))
+)
+fit_pois <- glm(count ~ ns(mid, df = 5), family = poisson, data = hist_df)
+
+top6 <- prostz |> arrange(desc(abs(z))) |> slice_head(n = 6)
+h <- 1e-4
+e0 <- as.numeric(predict(fit_pois, newdata = tibble(mid = top6$z), type = "link"))
+ep <- as.numeric(predict(fit_pois, newdata = tibble(mid = top6$z + h), type = "link"))
+em <- as.numeric(predict(fit_pois, newdata = tibble(mid = top6$z - h), type = "link"))
+l1 <- (ep - em) / (2 * h)
+ps <- sqrt(pmax(1 + (ep - 2 * e0 + em) / (h^2), 0.01))
+tw <- top6$z + l1
+
+tibble(
+  gene_id = top6$gene_id,
+  raw_z = round(top6$z, 2),
+  score_l1 = round(l1, 2),
+  tweedie_est = round(tw, 2),
+  post_sd = round(ps, 2),
+  cred_low = round(tw - 1.96 * ps, 2),
+  cred_high = round(tw + 1.96 * ps, 2)
+)
+```
+
+###
+
+Because Bayes' rule conditions on the entire observed vector $z$, picking `gene 610` after seeing `raw_z = 5.29` does not invalidate its posterior distribution! Tweedie's score subtracts `1.19` units of winner's-curse luck (`5.29` down to `4.10`, `95%` credible interval `[2.10, 6.10]`), while the strongest negative gene (`gene 364` at `raw_z = -4.42`) shrinks `+1.80` units toward zero (`-2.63`, `95%` interval `[-4.59, -0.67]`).
+
+### Exercise 9
+
+Record a spoken explanation describing what that six-gene table shows when comparing raw `z`-values against Tweedie's selection-bias-corrected estimates and credible intervals.
+
+```{r}
+#| label: winner-s-curse-and-tweedie-s-selection-bias-cure-9
+#| echo: false
+learnr2::question(
+  "Record a spoken explanation describing what that six-gene table shows when comparing raw z-values against Tweedie's selection-bias-corrected estimates and credible intervals.",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+Every top-ranked prostate gene shrinks substantially toward zero once Tweedie's log-density slope removes winner's-curse inflation: `gene 610` drops `1.19` units from `5.29` to `4.10` (`95%` credible interval `2.10` to `6.10`), positive runners-up `1720` and `332` shrink by `1.23` and `1.29` units, and negative leader `gene 364` pulls upward by `1.80` units from `-4.42` to `-2.63`, yet all six `95%` credible intervals still exclude zero cleanly.
+
+###
+
+Notice the asymmetry between the two tails: `prostz.csv` has slightly heavier positive tail counts (`max_z = 5.29` vs `min_z = -4.42`), so the `5`-df natural spline learns from the data itself to shrink extreme positive `z`-scores less aggressively (`-1.19` to `-1.31`) than extreme negative ones (`+1.80`).
+
+### Exercise 10
+
+Make a rough plot across `z` from `-4.4` to `5.3` showing the `45`-degree naive unadjusted line `y = z` as a dashed diagonal, Tweedie's posterior mean curve $\widehat{E}[\mu \mid z]$ as a solid curve, and its `95%` empirical-Bayes credible band ($\widehat{E}[\mu \mid z] \pm 1.96\,\widehat{\text{sd}}(\mu \mid z)$) as a translucent ribbon. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: winner-s-curse-and-tweedie-s-selection-bias-cure-10
+#| echo: false
+learnr2::question(
+  "Make a rough plot across z from -4.4 to 5.3 showing the 45-degree naive unadjusted line y = z as a dashed diagonal, Tweedie's posterior mean curve E_hat[mu | z] as a solid curve, and its 95% empirical-Bayes credible band as a translucent ribbon. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: winner-s-curse-and-tweedie-s-selection-bias-cure-10-answer
+#| echo: true
+#| fig-alt: "Line and ribbon plot of estimated effect size mu (-5 to 6.5) against observed prostate z-score (-4.4 to 5.3), comparing the 45-degree dashed naive line y = z with Tweedie's S-shaped empirical-Bayes posterior mean curve and shaded 95% credible band. The Tweedie curve stays nearly flat around zero for z between -2 and +2 with a narrow credible band, then bends upward and downward parallel to y = z in both tails while remaining 1.2 to 1.8 units closer to zero."
+prostz <- read_csv("data/prostz.csv", show_col_types = FALSE)
+breaks <- seq(-4.5, 5.5, by = 0.1)
+hist_df <- tibble(
+  mid = (breaks[-length(breaks)] + breaks[-1]) / 2,
+  count = as.integer(table(cut(prostz$z, breaks = breaks, include.lowest = TRUE)))
+)
+fit_pois <- glm(count ~ ns(mid, df = 5), family = poisson, data = hist_df)
+
+z_grid <- seq(min(prostz$z), max(prostz$z), length.out = 200)
+h <- 1e-4
+e0 <- as.numeric(predict(fit_pois, newdata = tibble(mid = z_grid), type = "link"))
+ep <- as.numeric(predict(fit_pois, newdata = tibble(mid = z_grid + h), type = "link"))
+em <- as.numeric(predict(fit_pois, newdata = tibble(mid = z_grid - h), type = "link"))
+tw_df <- tibble(
+  z = z_grid,
+  mean = z_grid + (ep - em) / (2 * h),
+  sd = sqrt(pmax(1 + (ep - 2 * e0 + em) / (h^2), 0.01))
+)
+
+ggplot(tw_df, aes(x = z, y = mean)) +
+  geom_ribbon(aes(ymin = mean - 1.96 * sd, ymax = mean + 1.96 * sd), fill = "steelblue", alpha = 0.25) +
+  geom_abline(slope = 1, intercept = 0, linetype = "dashed") +
+  geom_line(linewidth = 1, color = "steelblue")
+```
+
+###
+
+Unlike linear James-Stein shrinkage—which would draw a single straight line of slope `0.22` through the origin—nonparametric Tweedie shrinkage traces an S-curve that flattens null noise near `z = 0` while preserving parallel slope `~1` out in the genuine discovery tails.
+
+### Exercise 11
+
+Polish that Tweedie shrinkage curve across `data/prostz.csv` into a finished `theme_minimal()` graphic comparing the `45`-degree naive `y = z` line against Tweedie's posterior mean $\widehat{E}[\mu \mid z]$ and `95%` empirical-Bayes credible band, adding a horizontal zero reference, rug marks for the `90` tail genes with `|z| > 3`, and a labeled point-and-segment callout showing `Gene 610` shrinking from `5.29` down to `4.10`. Place the legend on top, and include a clear title, takeaway subtitle, readable axis labels, and source caption. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: winner-s-curse-and-tweedie-s-selection-bias-cure-11
+#| echo: false
+learnr2::question(
+  "Polish that Tweedie shrinkage curve across data/prostz.csv into a finished theme_minimal() graphic comparing the 45-degree naive y = z line against Tweedie's posterior mean E_hat[mu | z] and 95% empirical-Bayes credible band, adding a horizontal zero reference, rug marks for the 90 tail genes with |z| > 3, and a labeled point-and-segment callout showing Gene 610 shrinking from 5.29 down to 4.10. Place the legend on top, and include a clear title, takeaway subtitle, readable axis labels, and source caption. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: winner-s-curse-and-tweedie-s-selection-bias-cure-11-answer
+#| echo: true
+#| fig-alt: "Polished empirical-Bayes shrinkage plot of true effect size mu (-5 to 6.5) against observed z-statistic (-4.42 to 5.29) across 6,033 prostate microarray genes, contrasting the dashed 45-degree naive line y = z with Tweedie's S-shaped posterior mean curve and shaded 95% credible band, plus rug ticks for the 90 tail genes beyond |z| = 3. Central scores in [-2, 2] shrink nearly to zero (SD = 0.19 at z = 0), while top-ranked Gene 610 shrinks vertically from naive 5.29 down to 4.10 (95% credible band 2.10 to 6.10)."
+prostz <- read_csv("data/prostz.csv", show_col_types = FALSE)
+breaks <- seq(-4.5, 5.5, by = 0.1)
+hist_df <- tibble(
+  mid = (breaks[-length(breaks)] + breaks[-1]) / 2,
+  count = as.integer(table(cut(prostz$z, breaks = breaks, include.lowest = TRUE)))
+)
+fit_pois <- glm(count ~ ns(mid, df = 5), family = poisson, data = hist_df)
+
+z_grid <- seq(min(prostz$z), max(prostz$z), length.out = 250)
+h <- 1e-4
+eval_tw <- function(zv) {
+  e0 <- as.numeric(predict(fit_pois, newdata = tibble(mid = zv), type = "link"))
+  ep <- as.numeric(predict(fit_pois, newdata = tibble(mid = zv + h), type = "link"))
+  em <- as.numeric(predict(fit_pois, newdata = tibble(mid = zv - h), type = "link"))
+  tibble(
+    z = zv,
+    mean = zv + (ep - em) / (2 * h),
+    sd = sqrt(pmax(1 + (ep - 2 * e0 + em) / (h^2), 0.01))
+  )
+}
+tw_df <- eval_tw(z_grid)
+g610 <- eval_tw(max(prostz$z))
+lines_df <- bind_rows(
+  tibble(z = z_grid, est = z_grid, method = "Naive Unadjusted Estimate (y = z)"),
+  tibble(z = z_grid, est = tw_df$mean, method = "Tweedie Empirical-Bayes Mean E[mu | z]")
+)
+
+ggplot(tw_df, aes(x = z, y = mean)) +
+  geom_hline(yintercept = 0, color = "gray80", linewidth = 0.5) +
+  geom_ribbon(
+    aes(ymin = mean - 1.96 * sd, ymax = mean + 1.96 * sd),
+    fill = "#2b6cb0",
+    alpha = 0.20
+  ) +
+  geom_line(data = lines_df, aes(y = est, color = method, linetype = method), linewidth = 1) +
+  geom_rug(
+    data = filter(prostz, abs(z) > 3),
+    aes(x = z),
+    inherit.aes = FALSE,
+    sides = "b",
+    alpha = 0.45,
+    color = "#2b6cb0"
+  ) +
+  geom_segment(
+    data = g610,
+    aes(x = z, xend = z, y = z, yend = mean),
+    color = "#c53030",
+    linewidth = 0.75
+  ) +
+  geom_point(data = g610, aes(x = z, y = z), color = "gray35", size = 2.3) +
+  geom_point(data = g610, aes(x = z, y = mean), color = "#c53030", size = 2.6) +
+  annotate(
+    "text",
+    x = 3.15,
+    y = 5.05,
+    label = "Gene 610 (z = 5.29)\nshrinks to 4.10",
+    hjust = 0,
+    size = 3.2,
+    color = "#c53030"
+  ) +
+  scale_color_manual(values = c(
+    "Naive Unadjusted Estimate (y = z)" = "gray35",
+    "Tweedie Empirical-Bayes Mean E[mu | z]" = "#2b6cb0"
+  )) +
+  scale_linetype_manual(values = c(
+    "Naive Unadjusted Estimate (y = z)" = "dashed",
+    "Tweedie Empirical-Bayes Mean E[mu | z]" = "solid"
+  )) +
+  theme_minimal() +
+  theme(legend.position = "top") +
+  labs(
+    title = "Tweedie Empirical-Bayes Shrinkage Across 6,033 Prostate Genes",
+    subtitle = "Central scores (|z| <= 2) shrink near zero, while top winner Gene 610 drops\nfrom z = 5.29 to 4.10 (95% credible band [2.10, 6.10]) to cure selection bias",
+    x = "Observed Two-Sample Gene z-Statistic",
+    y = "Estimated True Effect Size (mu)",
+    color = NULL,
+    linetype = NULL,
+    caption = "Source: Singh et al. (2002) prostate cancer microarray study (6,033 genes; rug marks 90 genes with |z| > 3)"
+  )
+```
+
+###
+
+Starting without any subjective prior opinion on individual prostate genes, pooling all `6,033` parallel statistics lets the marginal histogram dictate strong, non-arbitrary Bayesian shrinkage for individual winners like `Gene 610`.
+
+### Exercise 12
+
+Describe out loud what your finished Tweedie shrinkage graphic shows.
+
+```{r}
+#| label: winner-s-curse-and-tweedie-s-selection-bias-cure-12
+#| echo: false
+learnr2::question(
+  "Describe out loud what your finished Tweedie shrinkage graphic shows.",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+The graphic plots estimated true effect size $\mu$ against observed `z`-scores from `-4.42` to `5.29` across all `6,033` prostate genes, comparing the dashed `45`-degree naive `y = z` line against Tweedie's solid blue empirical-Bayes posterior mean curve and shaded `95%` credible band. Inside `[-2, 2]`, Tweedie holds estimates flat near zero with a tight credible band, while beyond `±3` (where `90` rug-marked tail genes lie) the curve rises parallel to `y = z` at a `1.2`-to-`1.8`-unit discount, pulling top-ranked `Gene 610` down from `5.29` to `4.10`.
+
+###
+
+Across both halves of this chapter, frequentist and Bayesian tools reinforce each other: resampling and covariance formulas supply honest frequentist error bars for adaptive estimators, while empirical-Bayes shrinkage cures the selection bias that symmetric frequentist intervals alone leave untouched.
+
+## Summary
+
+This tutorial covered Chapter 20: Inference After Model Selection from [*Computer Age Statistical Inference: Algorithms, Evidence, and Data Science*](https://hastie.su.domains/CASI/) by Bradley Efron and Trevor Hastie. You have learned how data-driven model choice distorts naive confidence limits and point estimates, and how Scheffé simultaneous bands, bootstrap aggregation (bagging), and Tweedie's empirical-Bayes shrinkage formula restore honest uncertainty and cure selection bias across `164` cholestyramine patients, `442` diabetes patients, and `6,033` prostate microarray genes.
+
+For the foundational primary papers behind these post-selection methods, read Henry Scheffé's [*A Method for Judging All Contrasts in the Analysis of Variance*](https://doi.org/10.1093/biomet/40.1-2.87) in *Biometrika*, Bradley Efron's [*Tweedie's Formula and Selection Bias*](https://doi.org/10.1198/jasa.2011.tm11181) in the *Journal of the American Statistical Association*, and Bradley Efron's [*Estimation and Accuracy After Model Selection*](https://doi.org/10.1080/01621459.2013.823775) in the *Journal of the American Statistical Association*.
+
+### Exercise 1
+
+Render one last time. Commit and push.
+
+Open your repo on GitHub, click `analysis.qmd`, and paste the URL of that page below.
+
+```{r}
+#| label: summary-1
+#| echo: false
+learnr2::question(
+  "Render one last time. Commit and push. Open your repo on GitHub, click analysis.qmd, and paste the URL of that page below.",
+  type = "reflection_editable",
+  show_text = FALSE
+)
+```
+
+###
+
+Your answer should look like `https://github.com/your-github-username/post-selection-inference/blob/main/analysis.qmd`.
+
+###
+
+Your completed page brings together two pillars of modern post-selection inference: `500`-resample bootstrap bagging with infinitesimal-jackknife error bars smoothing $C_p$ polynomial jumps on `164` cholestyramine patients, and `5`-df Poisson log-density Tweedie shrinkage curing winner's-curse bias across `6,033` prostate genes.
+
+### Exercise 2
+
+Publish your analysis to GitHub Pages. In a bash Terminal, run:
+
+```bash
+quarto publish gh-pages analysis.qmd
+```
+
+Paste the URL of your published page.
+
+```{r}
+#| label: summary-2
+#| echo: false
+learnr2::question(
+  "Publish your analysis to GitHub Pages. In a bash Terminal, run: quarto publish gh-pages analysis.qmd Paste the URL of your published page.",
+  type = "reflection_editable",
+  show_text = FALSE
+)
+```
+
+###
+
+Your answer should look like `https://your-github-username.github.io/post-selection-inference/`.
+
+###
+
+Next, Chapter 21 turns systematic empirical-Bayes modeling itself into a general framework, contrasting prior-space *g*-modeling against observation-space *f*-modeling deconvolution.
+
+## Your Answers
+
+```{r}
+#| label: your-answers-1
+#| echo: false
+learnr2::question(
+  "How many minutes, approximately, did it take you to complete this
+  tutorial? For example, an hour and a half would be 90 minutes.",
+  type = "reflection_editable",
+  validate = "integer"
+)
+```
+
+```{r}
+#| label: your-answers-2
+#| echo: false
+learnr2::download_answers_button(filename_prefix = "post-selection-inference")
+```

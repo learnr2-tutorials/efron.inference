@@ -1,0 +1,1371 @@
+---
+title: "Empirical Bayes Estimation Strategies"
+subtitle: "Deconvolving prior distributions with penalized g-modeling on 844 surgical cancer patients, contrasting marginal f-modeling on 6,033 prostate genes, and revisiting the Eddington-Fisher efficiency debate."
+format: live-html
+engine: knitr
+toc: true
+toc-depth: 2
+learnr2:
+  ordering: 21
+---
+
+{{< include _extensions/r-wasm/live/_knitr.qmd >}}
+
+```{r}
+#| label: setup
+#| include: false
+knitr::opts_chunk$set(out.width = "90%")
+library(tidyverse)
+library(CASIdata)
+library(deconvolveR)
+library(lme4)
+library(splines)
+library(scales)
+dir.create("data", showWarnings = FALSE)
+file.copy(
+  system.file("tutorials", "bayesian-inference", "data", "prostz.csv", package = "efron.inference"),
+  "data/prostz.csv"
+)
+```
+
+## Student Information
+
+```{r}
+#| label: student-information-1
+#| echo: false
+learnr2::student_info()
+```
+
+## Introduction
+
+This tutorial covers Chapter 21: Empirical Bayes Estimation Strategies and the Epilogue from [*Computer Age Statistical Inference: Algorithms, Evidence, and Data Science*](https://hastie.su.domains/CASI/) by Bradley Efron and Trevor Hastie. You will learn how penalized exponential-family *g*-modeling deconvolves hidden prior distributions across `844` cancer surgery patients, how *g*-modeling compares with generalized linear mixed models and marginal *f*-modeling across `6,033` prostate genes, and how Arthur Eddington and R. A. Fisher's efficiency debate frames modern data science.
+
+Open this tutorial in Chrome or Edge so voice recording works.
+
+### Exercise 1
+
+You should be doing this tutorial in a repo named `empirical-bayes-strategies`. If you are not, create one and then connect to it.
+
+Create a new file, `analysis.qmd`, with the title `"Empirical Bayes Estimation Strategies"` and your name as the author. In a bash Terminal, render it:
+
+```bash
+quarto render analysis.qmd
+```
+
+Open `analysis.html` with Live Server (right-click it in the Explorer → **Open with Live Server**) and keep the tab open. It refreshes on every render. Going forward, we will just tell you to "Render" when we want you to take these steps.
+
+Create a `.gitignore` with `analysis_files` followed by a blank line. Commit and push. Use AI however you like.
+
+If `show_file()` fails, it is probably because you have not yet loaded `library(learnr2)` in the R Terminal.
+
+In the R Terminal, run `show_file(".gitignore")`. CP/CR.
+
+```{r}
+#| label: introduction-1
+#| echo: false
+learnr2::question(
+  "You should be doing this tutorial in a repo named empirical-bayes-strategies. If you are not, create one and then connect to it. Create a new file, analysis.qmd, with the title \"Empirical Bayes Estimation Strategies\" and your name as the author. In a bash Terminal, render it: quarto render analysis.qmd Open analysis.html with Live Server (right-click it in the Explorer -> Open with Live Server) and keep the tab open. It refreshes on every render. Going forward, we will just tell you to \"Render\" when we want you to take these steps. Create a .gitignore with analysis_files followed by a blank line. Commit and push. Use AI however you like. If show_file() fails, it is probably because you have not yet loaded library(learnr2) in the R Terminal. In the R Terminal, run show_file(\".gitignore\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+analysis_files
+```
+
+###
+
+Classical inference evaluates direct measurements from one experiment in isolation, whereas empirical Bayes inference harvests indirect evidence across hundreds or thousands of parallel cases. Estimating the latent prior density $g(\theta)$ from noisy observations $X_i \sim p_i(X_i \mid \Theta_i)$ requires inverting an integral convolution—a famously unstable calculation until low-dimensional exponential families and mild regularization tame the variance.
+
+### Exercise 2
+
+Add a chunk to `analysis.qmd` that loads **[tidyverse](https://www.tidyverse.org/)**, **[CASIdata](https://friendly.github.io/CASIdata/)**, **[deconvolveR](https://bnaras.github.io/deconvolveR/)**, **[lme4](https://github.com/lme4/lme4)**, **[splines](https://stat.ethz.ch/R-manual/R-devel/library/splines/html/00Index.html)**, and **[scales](https://scales.r-lib.org/)**, with `#| message: false` so startup messages stay out of the rendered page. Add `execute: echo: false` to the YAML header. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: introduction-2
+#| echo: false
+learnr2::question(
+  "Add a chunk to analysis.qmd that loads tidyverse, CASIdata, deconvolveR, lme4, splines, and scales, with #| message: false so startup messages stay out of the rendered page. Add execute: echo: false to the YAML header. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+#| message: false
+library(tidyverse)
+library(CASIdata)
+library(deconvolveR)
+library(lme4)
+library(splines)
+library(scales)
+```
+
+###
+
+Loading **tidyverse** attaches **[readr](https://readr.tidyverse.org/)**, **[dplyr](https://dplyr.tidyverse.org/)**, **[purrr](https://purrr.tidyverse.org/)**, and **[ggplot2](https://ggplot2.tidyverse.org/)**, while **CASIdata** supplies the surgical lymph-node study `nodes`. Balasubramanian Narasimhan and Bradley Efron's **deconvolveR** fits penalized exponential-family priors via `deconv()`, **lme4** fits generalized linear mixed models via `glmer()`, **splines** constructs natural spline bases via `ns()`, and **scales** formats percentage axes cleanly.
+
+### Exercise 3
+
+Create a `data` directory at the top level of the `empirical-bayes-strategies` repo.
+
+In the bash Terminal, run `ls`. CP/CR.
+
+```{r}
+#| label: introduction-3
+#| echo: false
+learnr2::question(
+  "Create a data directory at the top level of the empirical-bayes-strategies repo. In the bash Terminal, run ls. CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+empirical-bayes-strategies $ ls
+analysis.html  analysis.qmd  data
+```
+
+###
+
+Empirical Bayes methods split into two complementary estimation strategies depending on which space receives the parametric model. In *g*-modeling, the analyst places a flexible exponential family directly on the hidden parameter space $\Theta$ to recover $g(\theta)$, whereas in *f*-modeling, the analyst fits a smooth regression directly to the marginal data density $f(x)$ on the sample space.
+
+## Prior g-modeling deconvolution and GLMMs on surgical nodes
+
+During intestinal cancer surgery, surgeons remove `n` satellite lymph nodes and pathologists count how many nodes `x` test positive for malignancy, where each patient's unobserved malignancy probability $\Theta_i \sim g(\theta)$ generates $X_i \sim \text{Binomial}(n_i, \Theta_i)$. This section applies **deconvolveR** to all `844` patients in `nodes` from **CASIdata**, audits regularization bias and delta-method standard errors, and contrasts the deconvolved bimodal prior against a Gaussian random-intercept generalized linear mixed model in **lme4**.
+
+### Exercise 1
+
+Add a new chunk to `analysis.qmd` that loads `nodes` with `data(nodes, package = "CASIdata")` and prints `as_tibble(nodes)`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: prior-g-modeling-deconvolution-and-glmms-on-surgical-nodes-1
+#| echo: false
+learnr2::question(
+  "Add a new chunk to analysis.qmd that loads nodes with data(nodes, package = \"CASIdata\") and prints as_tibble(nodes). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: prior-g-modeling-deconvolution-and-glmms-on-surgical-nodes-1-answer
+#| echo: true
+data(nodes, package = "CASIdata")
+as_tibble(nodes)
+```
+
+###
+
+Patient `1` had `26` excised nodes with `0` malignant (`x / n = 0`), whereas patient `2` had all `14` excised nodes positive (`x / n = 1`). Because sample sizes `n` vary sharply from patient to patient, binomial sampling noise blurs the true malignancy risks $\Theta_i$ unevenly across the cohort.
+
+### Exercise 2
+
+Replace the code in that chunk to summarize `nodes` with `n_patients`, `min_n`, `median_n`, `mean_n` (rounded to `1` decimal place), `max_n`, `zero_positive` (patients with `x == 0`), `pct_zero`, and `mean_raw_rate` (`mean(x / n)`), rounding the two proportions to `3` decimal places. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: prior-g-modeling-deconvolution-and-glmms-on-surgical-nodes-2
+#| echo: false
+learnr2::question(
+  "Replace the code in that chunk to summarize nodes with n_patients, min_n, median_n, mean_n (rounded to 1 decimal place), max_n, zero_positive (patients with x == 0), pct_zero, and mean_raw_rate (mean(x / n)), rounding the two proportions to 3 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: prior-g-modeling-deconvolution-and-glmms-on-surgical-nodes-2-answer
+#| echo: true
+data(nodes, package = "CASIdata")
+as_tibble(nodes) |>
+  summarize(
+    n_patients = n(),
+    min_n = min(n),
+    median_n = median(n),
+    mean_n = round(mean(n), 1),
+    max_n = max(n),
+    zero_positive = sum(x == 0),
+    pct_zero = round(mean(x == 0), 3),
+    mean_raw_rate = round(mean(x / n), 3)
+  )
+```
+
+###
+
+Removed node counts span `1` to `69` around a median of `17` (`mean_n = 19.0`), and `322` of the `844` patients (`38.2%`) show `0` positive nodes despite an overall mean positive rate of `0.241`. Some `x == 0` patients genuinely have near-zero spread risk $\Theta_i \approx 0$, while others with small `n` escaped positive nodes by binomial luck.
+
+### Exercise 3
+
+Fit a `5`-parameter natural-spline exponential-family *g*-model across `tau = seq(0.01, 0.99, by = 0.01)` using `deconv(tau = ..., X = data.frame(n = nodes$n, s = nodes$x), family = "Binomial", c0 = 1)`. Print a tibble of `fit_g$stats` filtered to `theta` in `c(0.01, 0.05, 0.12, 0.23, 0.34, 0.45, 0.67, 0.89, 0.99)`, keeping `theta`, `g`, `SE.g`, `G`, and `Bias.g` rounded to `4` decimal places. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: prior-g-modeling-deconvolution-and-glmms-on-surgical-nodes-3
+#| echo: false
+learnr2::question(
+  "Fit a 5-parameter natural-spline exponential-family g-model across tau = seq(0.01, 0.99, by = 0.01) using deconv(tau = ..., X = data.frame(n = nodes$n, s = nodes$x), family = \"Binomial\", c0 = 1). Print a tibble of fit_g$stats filtered to theta in c(0.01, 0.05, 0.12, 0.23, 0.34, 0.45, 0.67, 0.89, 0.99), keeping theta, g, SE.g, G, and Bias.g rounded to 4 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: prior-g-modeling-deconvolution-and-glmms-on-surgical-nodes-3-answer
+#| echo: true
+data(nodes, package = "CASIdata")
+tau_grid <- seq(0.01, 0.99, by = 0.01)
+fit_g <- deconv(
+  tau = tau_grid,
+  X = data.frame(n = nodes$n, s = nodes$x),
+  family = "Binomial",
+  c0 = 1
+)
+as_tibble(fit_g$stats) |>
+  filter(round(theta, 2) %in% c(0.01, 0.05, 0.12, 0.23, 0.34, 0.45, 0.67, 0.89, 0.99)) |>
+  select(theta, g, SE.g, G, Bias.g) |>
+  mutate(across(-theta, ~ round(.x, 4)))
+```
+
+###
+
+Discretizing $\Theta$ onto `99` grid points lets `deconv()` model $g(\alpha) = \exp(Q\alpha - \phi(\alpha))$ with a `99 x 5` natural-spline basis $Q$. The deconvolved prior reveals two distinct clinical regimes: a steep low-risk spike (`g = 0.1233` at `theta = 0.01`, accumulating `G = 0.4001` or `40.0%` of patients by `theta = 0.05`), a deep valley at `theta = 0.23` (`g = 0.0037`), and a secondary high-malignancy hump around `theta = 0.45` (`g = 0.0111`).
+
+### Exercise 4
+
+Because the marginal binomial likelihood $l_y(\alpha)$ is non-concave and can drift toward infinite corner parameters, `deconv()` maximizes the penalized objective $m(\alpha) = l_y(\alpha) - c_0 \|\alpha\|$. Replace the code in that chunk to compare `c0` across `c(0.1, 1, 5)`, displaying `c0`, `trace_ratio_S` (`f$S`, the ratio $\text{tr}(\ddot{s}) / \text{tr}(I)$), `g_at_001`, `se_at_001`, `bias_at_001`, `g_at_045`, and `max_bias_to_se` (`max(abs(Bias.g / SE.g))`). Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: prior-g-modeling-deconvolution-and-glmms-on-surgical-nodes-4
+#| echo: false
+learnr2::question(
+  "Because the marginal binomial likelihood ly(alpha) is non-concave and can drift toward infinite corner parameters, deconv() maximizes the penalized objective m(alpha) = ly(alpha) - c0 * ||alpha||. Replace the code in that chunk to compare c0 across c(0.1, 1, 5), displaying c0, trace_ratio_S (f$S, the ratio tr(s_ddot) / tr(I)), g_at_001, se_at_001, bias_at_001, g_at_045, and max_bias_to_se (max(abs(Bias.g / SE.g))). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: prior-g-modeling-deconvolution-and-glmms-on-surgical-nodes-4-answer
+#| echo: true
+data(nodes, package = "CASIdata")
+tau_grid <- seq(0.01, 0.99, by = 0.01)
+map_dfr(c(0.1, 1, 5), function(pen) {
+  f <- deconv(
+    tau = tau_grid,
+    X = data.frame(n = nodes$n, s = nodes$x),
+    family = "Binomial",
+    c0 = pen
+  )
+  s <- as_tibble(f$stats)
+  tibble(
+    c0 = pen,
+    trace_ratio_S = round(f$S, 4),
+    g_at_001 = round(s$g[1], 4),
+    se_at_001 = round(s$SE.g[1], 4),
+    bias_at_001 = round(s$Bias.g[1], 4),
+    g_at_045 = round(s$g[45], 4),
+    max_bias_to_se = round(max(abs(s$Bias.g / s$SE.g)), 3)
+  )
+})
+```
+
+###
+
+Default regularization `c0 = 1` adds only `1.38%` curvature relative to Fisher information (`trace_ratio_S = 0.0138`), holding worst-case shrinkage bias safely below standard error (`max_bias_to_se = 0.554`). Cranking `c0` up to `5` pulls $\hat{g}$ toward a flat uniform prior, shaving `g_at_001` down from `0.1233` to `0.1040` and pushing bias to `2.662` standard errors (`bias_at_001 = -0.0194` vs `se_at_001 = 0.0073`).
+
+### Exercise 5
+
+Audit Efron's first-order delta-method approximations (`SE.g` and `Bias.g`) against `20` parametric bootstrap replications (`set.seed(1)`): in each replicate, sample `844` latent risks $\theta_i^*$ from `fit_g$stats[, "g"]`, draw $x_i^* \sim \text{Binomial}(n_i, \theta_i^*)$, and refit `deconv(..., c0 = 1, aStart = fit_g$mle)`. Display `theta`, `g_pct`, `delta_se_pct`, `boot_se_pct`, `delta_bias_pct`, and `boot_bias_pct` (each probability column multiplied by `100` and rounded to `2` decimal places) at `theta` in `c(0.01, 0.12, 0.23, 0.45, 0.67, 0.89)`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: prior-g-modeling-deconvolution-and-glmms-on-surgical-nodes-5
+#| echo: false
+learnr2::question(
+  "Audit Efron's first-order delta-method approximations (SE.g and Bias.g) against 20 parametric bootstrap replications (set.seed(1)): in each replicate, sample 844 latent risks theta_i* from fit_g$stats[, \"g\"], draw x_i* ~ Binomial(n_i, theta_i*), and refit deconv(..., c0 = 1, aStart = fit_g$mle). Display theta, g_pct, delta_se_pct, boot_se_pct, delta_bias_pct, and boot_bias_pct (each probability column multiplied by 100 and rounded to 2 decimal places) at theta in c(0.01, 0.12, 0.23, 0.45, 0.67, 0.89). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: prior-g-modeling-deconvolution-and-glmms-on-surgical-nodes-5-answer
+#| echo: true
+data(nodes, package = "CASIdata")
+tau_grid <- seq(0.01, 0.99, by = 0.01)
+fit_g <- deconv(
+  tau = tau_grid,
+  X = data.frame(n = nodes$n, s = nodes$x),
+  family = "Binomial",
+  c0 = 1
+)
+set.seed(1)
+g_hat <- fit_g$stats[, "g"]
+boot_mat <- replicate(20, {
+  th_star <- sample(tau_grid, size = nrow(nodes), replace = TRUE, prob = g_hat)
+  x_star <- rbinom(nrow(nodes), size = nodes$n, prob = th_star)
+  deconv(
+    tau = tau_grid,
+    X = data.frame(n = nodes$n, s = x_star),
+    family = "Binomial",
+    c0 = 1,
+    aStart = fit_g$mle
+  )$stats[, "g"]
+})
+idx <- match(round(c(0.01, 0.12, 0.23, 0.45, 0.67, 0.89), 2), round(tau_grid, 2))
+tibble(
+  theta = tau_grid[idx],
+  g_pct = round(100 * g_hat[idx], 2),
+  delta_se_pct = round(100 * fit_g$stats[idx, "SE.g"], 2),
+  boot_se_pct = round(100 * apply(boot_mat[idx, ], 1, sd), 2),
+  delta_bias_pct = round(100 * fit_g$stats[idx, "Bias.g"], 2),
+  boot_bias_pct = round(100 * (rowMeans(boot_mat[idx, ]) - g_hat[idx]), 2)
+)
+```
+
+###
+
+Sandwiching the Fisher information matrix inside the Jacobian $\partial g / \partial \alpha = (\text{diag}(\hat{g}) - \hat{g}\hat{g}^\top)Q$ reproduces parametric bootstrap standard errors and biases closely across the entire grid (`0.87%` vs `1.01%` SE and `-0.48%` vs `-0.49%` bias at `theta = 0.01`, and `0.12%` vs `0.10%` SE at `theta = 0.45`). Notice, however, that both calculations measure variance and penalty bias *within* the `5`-parameter spline family rather than misspecification outside it.
+
+### Exercise 6
+
+Standard generalized linear mixed models replace Efron's flexible spline prior with a single Gaussian random intercept on the logit scale: $\text{logit}(\Theta_i) \sim \mathcal{N}(\mu, \sigma^2)$. Fit `glmer(cbind(x, n - x) ~ 1 + (1 | id), family = binomial)` on `nodes` with **lme4**, evaluate its implied logit-normal density `dnorm(qlogis(tau_grid), mu, sigma) / (tau_grid * (1 - tau_grid))` normalized across `tau_grid`, and print `theta`, `g_model`, `glmm_prior` (rounded to `4` decimal places), and `ratio_g_to_glmm` (rounded to `2` decimal places) at `theta` in `c(0.01, 0.05, 0.12, 0.23, 0.45, 0.67, 0.89)`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: prior-g-modeling-deconvolution-and-glmms-on-surgical-nodes-6
+#| echo: false
+learnr2::question(
+  "Standard generalized linear mixed models replace Efron's flexible spline prior with a single Gaussian random intercept on the logit scale: logit(Theta_i) ~ N(mu, sigma^2). Fit glmer(cbind(x, n - x) ~ 1 + (1 | id), family = binomial) on nodes with lme4, evaluate its implied logit-normal density dnorm(qlogis(tau_grid), mu, sigma) / (tau_grid * (1 - tau_grid)) normalized across tau_grid, and print theta, g_model, glmm_prior (rounded to 4 decimal places), and ratio_g_to_glmm (rounded to 2 decimal places) at theta in c(0.01, 0.05, 0.12, 0.23, 0.45, 0.67, 0.89). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: prior-g-modeling-deconvolution-and-glmms-on-surgical-nodes-6-answer
+#| echo: true
+data(nodes, package = "CASIdata")
+tau_grid <- seq(0.01, 0.99, by = 0.01)
+fit_g <- deconv(
+  tau = tau_grid,
+  X = data.frame(n = nodes$n, s = nodes$x),
+  family = "Binomial",
+  c0 = 1
+)
+glmm_fit <- glmer(
+  cbind(x, n - x) ~ 1 + (1 | id),
+  data = mutate(nodes, id = row_number()),
+  family = binomial
+)
+mu_logit <- unname(fixef(glmm_fit)[1])
+sd_logit <- as.numeric(attr(VarCorr(glmm_fit)$id, "stddev"))
+glmm_raw <- dnorm(qlogis(tau_grid), mean = mu_logit, sd = sd_logit) / (tau_grid * (1 - tau_grid))
+glmm_prior <- glmm_raw / sum(glmm_raw)
+
+tibble(
+  theta = tau_grid,
+  g_model = fit_g$stats[, "g"],
+  glmm_prior = glmm_prior
+) |>
+  filter(round(theta, 2) %in% c(0.01, 0.05, 0.12, 0.23, 0.45, 0.67, 0.89)) |>
+  mutate(
+    ratio_g_to_glmm = round(g_model / glmm_prior, 2),
+    g_model = round(g_model, 4),
+    glmm_prior = round(glmm_prior, 4)
+  )
+```
+
+###
+
+Fitting `glmer()` yields $\text{logit}(\Theta_i) \sim \mathcal{N}(-2.233, 2.514^2)$, whose transformed curve drops monotonically across the interior from `0.1170` at `theta = 0.01` down to `0.0041` at `theta = 0.67`. Because one normal bell curve on the logit scale cannot form an interior hump, the GLMM puts `2.5` times too much mass in the valley at `theta = 0.23` (`0.0094` vs `0.0037`) and less than half enough mass at the `theta = 0.45` high-malignancy peak (`0.0052` vs `0.0111`, `ratio_g_to_glmm = 2.12`).
+
+### Exercise 7
+
+Record a spoken explanation describing what that comparison table shows for the *g*-modeled prior and the `glmer()` logit-normal prior across `theta`.
+
+```{r}
+#| label: prior-g-modeling-deconvolution-and-glmms-on-surgical-nodes-7
+#| echo: false
+learnr2::question(
+  "Record a spoken explanation describing what that comparison table shows for the g-modeled prior and the glmer() logit-normal prior across theta.",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+Near `theta = 0.01` and `0.05`, both priors place heavy probability mass, with the *g*-model slightly higher (`0.1233` vs `0.1170` at `0.01` and `0.0463` vs `0.0364` at `0.05`). Past `0.05`, the `glmer()` prior declines smoothly all the way to `0.0041`, whereas the *g*-model dips to `0.0037` at `theta = 0.23` and rises to a second peak of `0.0111` at `theta = 0.45`, more than double the GLMM's `0.0052`.
+
+###
+
+When patient covariates $c_i$ such as age, sex, smoking history, and prognosis score accompany $(n_i, x_i)$, Efron's GLMM formulation $\lambda_i = \text{logit}(\Theta_i) + c_i^\top \beta$ pairs frequentist regression slopes $\beta$ with a flexible exponential-family frailty prior $g(\alpha)$ rather than forcing Gaussian random effects.
+
+### Exercise 8
+
+In your own words, restate the distinction from the recent knowledge drops between *g*-modeling and *f*-modeling in empirical Bayes inference.
+
+```{r}
+#| label: prior-g-modeling-deconvolution-and-glmms-on-surgical-nodes-8
+#| echo: false
+learnr2::question(
+  "In your own words, restate the distinction from the recent knowledge drops between g-modeling and f-modeling in empirical Bayes inference.",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+In *g*-modeling, we place a parametric probability model such as a spline exponential family directly on the hidden parameter space $\Theta$ to estimate the prior distribution $g(\theta)$. In *f*-modeling, we instead fit a smooth probability model directly to the observed marginal data distribution $f(x)$ on the sample space without explicitly modeling $g(\theta)$ first.
+
+###
+
+Whenever scientific questions focus on the latent population itself—such as what fraction of surgical patients have near-zero nodal risk or whether disease susceptibility is bimodal—*g*-modeling answers directly because $\hat{g}(\theta)$ is guaranteed to be a non-negative probability distribution.
+
+### Exercise 9
+
+Check how those two priors shrink individual patient risk estimates $E[\Theta \mid n, x]$ for four representative surgical cases: `(n = 26, x = 0)`, `(n = 32, x = 7)`, `(n = 6, x = 3)`, and `(n = 18, x = 17)`. Replace the code in your working chunk to display `n`, `x`, `raw_mle` (`x / n`), `eb_g_model`, and `eb_glmm` rounded to `3` decimal places. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: prior-g-modeling-deconvolution-and-glmms-on-surgical-nodes-9
+#| echo: false
+learnr2::question(
+  "Check how those two priors shrink individual patient risk estimates E[Theta | n, x] for four representative surgical cases: (n = 26, x = 0), (n = 32, x = 7), (n = 6, x = 3), and (n = 18, x = 17). Replace the code in your working chunk to display n, x, raw_mle (x / n), eb_g_model, and eb_glmm rounded to 3 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: prior-g-modeling-deconvolution-and-glmms-on-surgical-nodes-9-answer
+#| echo: true
+data(nodes, package = "CASIdata")
+tau_grid <- seq(0.01, 0.99, by = 0.01)
+fit_g <- deconv(
+  tau = tau_grid,
+  X = data.frame(n = nodes$n, s = nodes$x),
+  family = "Binomial",
+  c0 = 1
+)
+glmm_fit <- glmer(
+  cbind(x, n - x) ~ 1 + (1 | id),
+  data = mutate(nodes, id = row_number()),
+  family = binomial
+)
+mu_logit <- unname(fixef(glmm_fit)[1])
+sd_logit <- as.numeric(attr(VarCorr(glmm_fit)$id, "stddev"))
+glmm_raw <- dnorm(qlogis(tau_grid), mean = mu_logit, sd = sd_logit) / (tau_grid * (1 - tau_grid))
+glmm_prior <- glmm_raw / sum(glmm_raw)
+
+tibble(n = c(26, 32, 6, 18), x = c(0, 7, 3, 17)) |>
+  mutate(
+    raw_mle = round(x / n, 3),
+    eb_g_model = map2_dbl(n, x, ~ {
+      w <- fit_g$stats[, "g"] * dbinom(.y, size = .x, prob = tau_grid)
+      round(sum(tau_grid * w) / sum(w), 3)
+    }),
+    eb_glmm = map2_dbl(n, x, ~ {
+      w <- glmm_prior * dbinom(.y, size = .x, prob = tau_grid)
+      round(sum(tau_grid * w) / sum(w), 3)
+    })
+  )
+```
+
+###
+
+At `(n = 32, x = 7)`, where `raw_mle = 0.219` sits right inside the *g*-model's `theta = 0.23` trough, the *g*-model pulls the posterior mean *upward* toward its `0.42` secondary hump (`0.234`), whereas the monotonic GLMM pulls it *downward* (`0.214`). Even so, binomial likelihoods from `6` to `32` nodes dominate coarse prior differences, illustrating how deconvolution's ill-posedness works in our favor for posterior means.
+
+### Exercise 10
+
+Make a rough plot comparing the deconvolved prior `g` from `fit_g$stats` (solid line with vertical `±1 SE` error bars `g ± SE.g` at `theta` in `c(0.01, seq(0.05, 0.95, by = 0.05))`) against the normalized `glmm_prior` curve (dashed line) across `theta = 0.01` to `0.99`. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: prior-g-modeling-deconvolution-and-glmms-on-surgical-nodes-10
+#| echo: false
+learnr2::question(
+  "Make a rough plot comparing the deconvolved prior g from fit_g$stats (solid line with vertical +/-1 SE error bars g +/- SE.g at theta in c(0.01, seq(0.05, 0.95, by = 0.05))) against the normalized glmm_prior curve (dashed line) across theta = 0.01 to 0.99. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: prior-g-modeling-deconvolution-and-glmms-on-surgical-nodes-10-answer
+#| echo: true
+#| fig-alt: "Line plot of prior probability mass across positive-node probability theta from 0.01 to 0.99 for 844 cancer surgery patients, comparing the deconvolveR spline g-model with plus-or-minus 1 SE error bars against a dashed glmer logit-normal curve. Both curves spike above 0.11 at theta = 0.01, after which the g-model dips to 0.0037 near theta = 0.23 and rises to a clear second peak near 0.0116 at theta = 0.42 well outside its error bars, while the dashed GLMM curve decays monotonically."
+data(nodes, package = "CASIdata")
+tau_grid <- seq(0.01, 0.99, by = 0.01)
+fit_g <- deconv(
+  tau = tau_grid,
+  X = data.frame(n = nodes$n, s = nodes$x),
+  family = "Binomial",
+  c0 = 1
+)
+glmm_fit <- glmer(
+  cbind(x, n - x) ~ 1 + (1 | id),
+  data = mutate(nodes, id = row_number()),
+  family = binomial
+)
+mu_logit <- unname(fixef(glmm_fit)[1])
+sd_logit <- as.numeric(attr(VarCorr(glmm_fit)$id, "stddev"))
+glmm_raw <- dnorm(qlogis(tau_grid), mean = mu_logit, sd = sd_logit) / (tau_grid * (1 - tau_grid))
+prior_df <- as_tibble(fit_g$stats) |>
+  mutate(glmm = glmm_raw / sum(glmm_raw))
+bar_df <- prior_df |>
+  filter(round(theta, 2) %in% round(c(0.01, seq(0.05, 0.95, by = 0.05)), 2))
+
+ggplot(prior_df, aes(x = theta)) +
+  geom_errorbar(
+    data = bar_df,
+    aes(ymin = g - SE.g, ymax = g + SE.g),
+    width = 0.012,
+    color = "steelblue"
+  ) +
+  geom_line(aes(y = g), linewidth = 0.9) +
+  geom_line(aes(y = glmm), linetype = "dashed", color = "firebrick", linewidth = 0.9)
+```
+
+###
+
+Look closely at the `±1 SE` error bars between `theta = 0.35` and `0.50`: the *g*-model's secondary hump at `theta = 0.42` (`g = 0.0116 ± 0.0015`) sits more than four standard errors above the monotonic GLMM curve (`0.0054`), confirming genuine two-group structure rather than sampling noise.
+
+### Exercise 11
+
+Polish that surgical-nodes prior graphic into a finished chart. Format the horizontal axis with `label_percent()`, display both priors in a top legend (`"Penalized Spline g-Model (deconvolveR)"` and `"Gaussian Logit-Normal GLMM (lme4)"`), keep the vertical `±1 SE` bars on the *g*-model, apply `theme_minimal()`, and include a clear title, a takeaway subtitle citing the `40.0%` low-risk mass (`theta <= 5%`) and the `42%` secondary malignancy mode missed by the unimodal GLMM, human-readable axis labels, and a source caption. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: prior-g-modeling-deconvolution-and-glmms-on-surgical-nodes-11
+#| echo: false
+learnr2::question(
+  "Polish that surgical-nodes prior graphic into a finished chart. Format the horizontal axis with label_percent(), display both priors in a top legend (\"Penalized Spline g-Model (deconvolveR)\" and \"Gaussian Logit-Normal GLMM (lme4)\"), keep the vertical +/-1 SE bars on the g-model, apply theme_minimal(), and include a clear title, a takeaway subtitle citing the 40.0% low-risk mass (theta <= 5%) and the 42% secondary malignancy mode missed by the unimodal GLMM, human-readable axis labels, and a source caption. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: prior-g-modeling-deconvolution-and-glmms-on-surgical-nodes-11-answer
+#| echo: true
+#| fig-alt: "Polished comparison of estimated prior probability mass per 1% grid step across positive-node risk theta (0% to 100%) for 844 intestinal cancer surgery patients, showing the penalized 5-parameter spline g-model with plus-or-minus 1 SE bars alongside the lme4 Gaussian logit-normal GLMM prior. Forty percent of patients fall at or below 5% malignancy risk under the g-model, which also captures a secondary 42% risk mode (probability 0.0116) that the monotonically decaying GLMM curve misses."
+data(nodes, package = "CASIdata")
+tau_grid <- seq(0.01, 0.99, by = 0.01)
+fit_g <- deconv(
+  tau = tau_grid,
+  X = data.frame(n = nodes$n, s = nodes$x),
+  family = "Binomial",
+  c0 = 1
+)
+glmm_fit <- glmer(
+  cbind(x, n - x) ~ 1 + (1 | id),
+  data = mutate(nodes, id = row_number()),
+  family = binomial
+)
+mu_logit <- unname(fixef(glmm_fit)[1])
+sd_logit <- as.numeric(attr(VarCorr(glmm_fit)$id, "stddev"))
+glmm_raw <- dnorm(qlogis(tau_grid), mean = mu_logit, sd = sd_logit) / (tau_grid * (1 - tau_grid))
+
+g_df <- as_tibble(fit_g$stats)
+bar_df <- g_df |>
+  filter(round(theta, 2) %in% round(c(0.01, seq(0.05, 0.95, by = 0.05)), 2))
+curves_df <- bind_rows(
+  tibble(
+    theta = tau_grid,
+    prob = g_df$g,
+    model = "Penalized Spline g-Model (deconvolveR)"
+  ),
+  tibble(
+    theta = tau_grid,
+    prob = glmm_raw / sum(glmm_raw),
+    model = "Gaussian Logit-Normal GLMM (lme4)"
+  )
+)
+
+ggplot() +
+  geom_errorbar(
+    data = bar_df,
+    aes(x = theta, ymin = g - SE.g, ymax = g + SE.g),
+    width = 0.012,
+    color = "#2b6cb0",
+    linewidth = 0.55
+  ) +
+  geom_line(
+    data = curves_df,
+    aes(x = theta, y = prob, color = model, linetype = model),
+    linewidth = 1
+  ) +
+  scale_x_continuous(labels = label_percent()) +
+  scale_color_manual(values = c(
+    "Gaussian Logit-Normal GLMM (lme4)" = "#c53030",
+    "Penalized Spline g-Model (deconvolveR)" = "#2b6cb0"
+  )) +
+  scale_linetype_manual(values = c(
+    "Gaussian Logit-Normal GLMM (lme4)" = "dashed",
+    "Penalized Spline g-Model (deconvolveR)" = "solid"
+  )) +
+  theme_minimal() +
+  theme(legend.position = "top") +
+  labs(
+    title = "Deconvolved Nodal Malignancy Prior Across Intestinal Cancer Patients",
+    subtitle = "40.0% of patients cluster at <= 5% risk, while penalized g-modeling recovers a\nsecondary 42% malignancy mode that a unimodal Gaussian GLMM misses",
+    x = "True Positive-Node Probability per Patient",
+    y = "Prior Probability Mass per 1% Grid Point",
+    color = NULL,
+    linetype = NULL,
+    caption = "Source: Intestinal cancer satellite lymph-node surgery study (n = 844 patients, Efron and Hastie 2016)"
+  )
+```
+
+###
+
+Even near `theta = 99%`, the spline *g*-model picks up a modest uptick (`0.0057`) for patients whose excised nodes are nearly all malignant, whereas a single normal random effect must compromise across the zero spike, the midrange hump, and the upper boundary simultaneously.
+
+### Exercise 12
+
+Describe out loud what your finished surgical-nodes prior graphic shows.
+
+```{r}
+#| label: prior-g-modeling-deconvolution-and-glmms-on-surgical-nodes-12
+#| echo: false
+learnr2::question(
+  "Describe out loud what your finished surgical-nodes prior graphic shows.",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+The chart plots prior probability mass per `1%` grid step from `1%` to `99%` positive-node probability across `844` intestinal cancer patients, comparing the penalized spline *g*-model with `±1 SE` error bars against the **lme4** Gaussian logit-normal GLMM. Under the *g*-model, `40.0%` of patients cluster at or below `5%` risk, followed by a trough near `23%` and a distinct second mode around `42%` risk that sits well above the monotonically falling GLMM curve.
+
+###
+
+Recovering a hidden bimodal susceptibility distribution from `844` noisy binomial counts exemplifies how exponential families, mild penalization, and delta-method inference work together in modern empirical Bayes analysis.
+
+### Exercise 13
+
+Commit `analysis.qmd` with the message below, and push.
+
+```default
+Compare penalized g-modeling and GLMM priors on surgical nodes
+```
+
+In the bash Terminal, run `git log --oneline -3`. CP/CR.
+
+```{r}
+#| label: prior-g-modeling-deconvolution-and-glmms-on-surgical-nodes-13
+#| echo: false
+learnr2::question(
+  "Commit analysis.qmd with the message below, and push. Compare penalized g-modeling and GLMM priors on surgical nodes In the bash Terminal, run git log --oneline -3. CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+8f4c21a (HEAD -> main, origin/main) Compare penalized g-modeling and GLMM priors on surgical nodes
+3b9e104 Initial commit
+```
+
+###
+
+Next we turn to `6,033` microarray *z*-scores to test *g*-modeling directly against marginal *f*-modeling via Tweedie's formula, before closing the book with the century-long arc from Fisher and Eddington's 1914–1920 estimation debate to modern data science.
+
+## Marginal f-modeling and the Eddington-Fisher epilogue
+
+Historically, empirical Bayes applications favored *f*-modeling—fitting a concave Poisson generalized linear model directly to binned counts of $Z_i \sim \mathcal{N}(\mu_i, 1)$ so Bayes rules such as Robbins's estimator, local false-discovery rates, and Tweedie's formula $E[\mu \mid z] = z + \frac{d}{dz}\log f(z)$ bypass explicit deconvolution. This section compares spike-and-slab *g*-modeling against Poisson-spline *f*-modeling across `6,033` prostate cancer genes in `data/prostz.csv`, and then simulates the Epilogue's 1914–1920 efficiency debate between Arthur Eddington's mean absolute deviation and R. A. Fisher's root-mean-square standard deviation across Gaussian and heavy-tailed distributions.
+
+### Exercise 1
+
+Download `prostz.csv` from `https://github.com/learnr2-tutorials/efron.inference/raw/refs/heads/main/inst/tutorials/bayesian-inference/data/prostz.csv` into your `data/` directory.
+
+In the bash Terminal, run `ls data`. CP/CR.
+
+```{r}
+#| label: marginal-f-modeling-and-the-eddington-fisher-epilogue-1
+#| echo: false
+learnr2::question(
+  "Download prostz.csv from https://github.com/learnr2-tutorials/efron.inference/raw/refs/heads/main/inst/tutorials/bayesian-inference/data/prostz.csv into your data/ directory. In the bash Terminal, run ls data. CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+empirical-bayes-strategies $ ls data
+prostz.csv
+```
+
+###
+
+Derived from Dinesh Singh et al.'s (2002) prostate cancer microarray study comparing `52` tumor patients against `50` healthy controls, `prostz.csv` stores standardized two-sample test statistics `z` for all `6,033` measured genes.
+
+### Exercise 2
+
+Start a new chunk in `analysis.qmd` that reads `data/prostz.csv` without column-type messages and summarizes `n_genes`, `mean_z` (rounded to `4` decimal places), `sd_z` (rounded to `3`), `min_z` and `max_z` (rounded to `2`), `n_abs_gt_2` (genes with `abs(z) > 2`), and `n_abs_gt_3` (`abs(z) > 3`). Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: marginal-f-modeling-and-the-eddington-fisher-epilogue-2
+#| echo: false
+learnr2::question(
+  "Start a new chunk in analysis.qmd that reads data/prostz.csv without column-type messages and summarizes n_genes, mean_z (rounded to 4 decimal places), sd_z (rounded to 3), min_z and max_z (rounded to 2), n_abs_gt_2 (genes with abs(z) > 2), and n_abs_gt_3 (abs(z) > 3). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: marginal-f-modeling-and-the-eddington-fisher-epilogue-2-answer
+#| echo: true
+read_csv("data/prostz.csv", show_col_types = FALSE) |>
+  summarize(
+    n_genes = n(),
+    mean_z = round(mean(z), 4),
+    sd_z = round(sd(z), 3),
+    min_z = round(min(z), 2),
+    max_z = round(max(z), 2),
+    n_abs_gt_2 = sum(abs(z) > 2),
+    n_abs_gt_3 = sum(abs(z) > 3)
+  )
+```
+
+###
+
+Across `6,033` genes, `z` centers at `0.0030` with `sd_z = 1.143` across `[-4.42, 5.29]`, and `449` genes exceed `|z| = 2` (`274` expected under $\mathcal{N}(0, 1)$) while `90` exceed `|z| = 3` (`16.3` expected under $\mathcal{N}(0, 1)$).
+
+### Exercise 3
+
+Fit a spike-and-slab *g*-model to `prostz$z` using `deconv(tau = seq(-4, 4, by = 0.2), X = prostz$z, family = "Normal", pDegree = 5, deltaAt = 0, aStart = 0.1)`, combining a point-mass atom at $\mu = 0$ with a `5`-df natural spline slab. Summarize `null_prob_g0` (estimated `g` at `theta == 0`), `se_g0`, `prob_abs_ge_2` (`sum(g[abs(theta) >= 2])`), rounded to `4` decimal places, and `expected_genes_ge_2` (`6033 * prob_abs_ge_2`, rounded to `1` decimal place). Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: marginal-f-modeling-and-the-eddington-fisher-epilogue-3
+#| echo: false
+learnr2::question(
+  "Fit a spike-and-slab g-model to prostz$z using deconv(tau = seq(-4, 4, by = 0.2), X = prostz$z, family = \"Normal\", pDegree = 5, deltaAt = 0, aStart = 0.1), combining a point-mass atom at mu = 0 with a 5-df natural spline slab. Summarize null_prob_g0 (estimated g at theta == 0), se_g0, prob_abs_ge_2 (sum(g[abs(theta) >= 2])), rounded to 4 decimal places, and expected_genes_ge_2 (6033 * prob_abs_ge_2, rounded to 1 decimal place). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: marginal-f-modeling-and-the-eddington-fisher-epilogue-3-answer
+#| echo: true
+prostz <- read_csv("data/prostz.csv", show_col_types = FALSE)
+tau_z <- seq(-4, 4, by = 0.2)
+g_prost <- deconv(
+  tau = tau_z,
+  X = prostz$z,
+  family = "Normal",
+  pDegree = 5,
+  deltaAt = 0,
+  aStart = 0.1
+)
+as_tibble(g_prost$stats) |>
+  summarize(
+    null_prob_g0 = round(g[abs(theta) < 1e-9], 4),
+    se_g0 = round(SE.g[abs(theta) < 1e-9], 4),
+    prob_abs_ge_2 = round(sum(g[abs(theta) >= 2]), 4),
+    expected_genes_ge_2 = round(nrow(prostz) * sum(g[abs(theta) >= 2]), 1)
+  )
+```
+
+###
+
+Under the theoretical $\mathcal{N}(\mu_i, 1)$ likelihood, spike-and-slab *g*-modeling places `84.19%` (`SE = 3.75%`) of genes exactly at $\mu_i = 0$ (rising to `94.6%` when rescaled by the `1.06` empirical null width) and estimates `2.48%` of genes—roughly `149.8` genes—to carry true effect sizes $|\mu_i| \ge 2$. Knowing that `150` strong genes exist still does not identify which individual genes they are without posterior shrinkage.
+
+### Exercise 4
+
+Now compare *g*-modeling's posterior expectation $E[\mu \mid z] = \sum \theta_j \hat{g}_j \phi(z - \theta_j) / \sum \hat{g}_j \phi(z - \theta_j)$ against *f*-modeling via Lindsey's Poisson regression (`glm(count ~ ns(z_mid, df = 5), family = poisson)` on `0.1`-wide histogram bins across `[-4.5, 4.5]`) plugged into Tweedie's formula $z + \frac{d}{dz}\log \hat{f}(z)$. Replace the code in that chunk to print `z`, `g_post_est`, and `f_tweedie_est` rounded to `3` decimal places at `z = c(-3.5, -2.5, -1.5, 0, 1.5, 2.5, 3.5)`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: marginal-f-modeling-and-the-eddington-fisher-epilogue-4
+#| echo: false
+learnr2::question(
+  "Now compare g-modeling's posterior expectation E[mu | z] = sum(theta_j * g_j * phi(z - theta_j)) / sum(g_j * phi(z - theta_j)) against f-modeling via Lindsey's Poisson regression (glm(count ~ ns(z_mid, df = 5), family = poisson) on 0.1-wide histogram bins across [-4.5, 4.5]) plugged into Tweedie's formula z + d/dz log f_hat(z). Replace the code in that chunk to print z, g_post_est, and f_tweedie_est rounded to 3 decimal places at z = c(-3.5, -2.5, -1.5, 0, 1.5, 2.5, 3.5). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: marginal-f-modeling-and-the-eddington-fisher-epilogue-4-answer
+#| echo: true
+prostz <- read_csv("data/prostz.csv", show_col_types = FALSE)
+tau_z <- seq(-4, 4, by = 0.2)
+g_prost <- deconv(
+  tau = tau_z,
+  X = prostz$z,
+  family = "Normal",
+  pDegree = 5,
+  deltaAt = 0,
+  aStart = 0.1
+)
+breaks_z <- seq(-4.5, 4.5, by = 0.1)
+mids_z <- breaks_z[-length(breaks_z)] + 0.05
+counts_z <- tabulate(findInterval(prostz$z, breaks_z, rightmost.closed = TRUE), nbins = length(mids_z))
+f_glm <- glm(count ~ ns(z_mid, df = 5), family = poisson, data = tibble(z_mid = mids_z, count = counts_z))
+
+tweedie_mean <- function(z_eval, model, eps = 1e-4) {
+  lp_hi <- predict(model, newdata = tibble(z_mid = z_eval + eps), type = "link")
+  lp_lo <- predict(model, newdata = tibble(z_mid = z_eval - eps), type = "link")
+  unname(z_eval + (lp_hi - lp_lo) / (2 * eps))
+}
+g_post_mean <- function(z_eval, g_vec) {
+  sapply(z_eval, function(z0) {
+    w <- g_vec * dnorm(z0 - tau_z)
+    sum(tau_z * w) / sum(w)
+  })
+}
+
+z_pts <- c(-3.5, -2.5, -1.5, 0, 1.5, 2.5, 3.5)
+tibble(
+  z = z_pts,
+  g_post_est = round(g_post_mean(z_pts, g_prost$stats[, "g"]), 3),
+  f_tweedie_est = round(tweedie_mean(z_pts, f_glm), 3)
+)
+```
+
+###
+
+Both strategies crush central noise near `z = 0` (`-0.003` and `-0.006`) and `|z| = 1.5` (`±0.18` vs raw `±1.50`), then release extreme candidates near `z = 3.5` back toward `+2.05` (*g*-model) and `+1.91` (*f*-model) after accounting for winner's-curse selection bias.
+
+### Exercise 5
+
+Compare the sampling variability of those two posterior-mean curves using `50` bootstrap resamples (`set.seed(1)`): multinomial parametric bootstrap `rmultinom(50, nrow(prostz), f_hat)` for `deconv(tau = tau_z, P = g_prost$P, Q = g_prost$Q, y = yb, family = "Normal", c0 = 1, aStart = g_prost$mle)` and `50` nonparametric resamples of `prostz$z` for Lindsey's Poisson spline. Print `z`, `g_post_est`, `f_tweedie_est`, `g_boot_se`, and `f_boot_se` rounded to `3` decimal places across `z_pts`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: marginal-f-modeling-and-the-eddington-fisher-epilogue-5
+#| echo: false
+learnr2::question(
+  "Compare the sampling variability of those two posterior-mean curves using 50 bootstrap resamples (set.seed(1)): multinomial parametric bootstrap rmultinom(50, nrow(prostz), f_hat) for deconv(tau = tau_z, P = g_prost$P, Q = g_prost$Q, y = yb, family = \"Normal\", c0 = 1, aStart = g_prost$mle) and 50 nonparametric resamples of prostz$z for Lindsey's Poisson spline. Print z, g_post_est, f_tweedie_est, g_boot_se, and f_boot_se rounded to 3 decimal places across z_pts. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: marginal-f-modeling-and-the-eddington-fisher-epilogue-5-answer
+#| echo: true
+prostz <- read_csv("data/prostz.csv", show_col_types = FALSE)
+tau_z <- seq(-4, 4, by = 0.2)
+g_prost <- deconv(
+  tau = tau_z,
+  X = prostz$z,
+  family = "Normal",
+  pDegree = 5,
+  deltaAt = 0,
+  aStart = 0.1
+)
+breaks_z <- seq(-4.5, 4.5, by = 0.1)
+mids_z <- breaks_z[-length(breaks_z)] + 0.05
+counts_z <- tabulate(findInterval(prostz$z, breaks_z, rightmost.closed = TRUE), nbins = length(mids_z))
+f_glm <- glm(count ~ ns(z_mid, df = 5), family = poisson, data = tibble(z_mid = mids_z, count = counts_z))
+
+tweedie_mean <- function(z_eval, model, eps = 1e-4) {
+  lp_hi <- predict(model, newdata = tibble(z_mid = z_eval + eps), type = "link")
+  lp_lo <- predict(model, newdata = tibble(z_mid = z_eval - eps), type = "link")
+  unname(z_eval + (lp_hi - lp_lo) / (2 * eps))
+}
+g_post_mean <- function(z_eval, g_vec) {
+  sapply(z_eval, function(z0) {
+    w <- g_vec * dnorm(z0 - tau_z)
+    sum(tau_z * w) / sum(w)
+  })
+}
+
+z_pts <- c(-3.5, -2.5, -1.5, 0, 1.5, 2.5, 3.5)
+f_hat_bins <- as.numeric(g_prost$P %*% g_prost$stats[, "g"])
+set.seed(1)
+y_stars <- rmultinom(50, size = nrow(prostz), prob = f_hat_bins / sum(f_hat_bins))
+g_boot <- apply(y_stars, 2, function(yb) {
+  gb <- deconv(tau = tau_z, P = g_prost$P, Q = g_prost$Q, y = yb, family = "Normal", c0 = 1, aStart = g_prost$mle)$stats[, "g"]
+  g_post_mean(z_pts, gb)
+})
+set.seed(1)
+f_boot <- replicate(50, {
+  zb <- sample(prostz$z, replace = TRUE)
+  cb <- tabulate(findInterval(zb, breaks_z, rightmost.closed = TRUE), nbins = length(mids_z))
+  mb <- glm(count ~ ns(z_mid, df = 5), family = poisson, data = tibble(z_mid = mids_z, count = cb))
+  tweedie_mean(z_pts, mb)
+})
+
+tibble(
+  z = z_pts,
+  g_post_est = round(g_post_mean(z_pts, g_prost$stats[, "g"]), 3),
+  f_tweedie_est = round(tweedie_mean(z_pts, f_glm), 3),
+  g_boot_se = round(apply(g_boot, 1, sd), 3),
+  f_boot_se = round(apply(f_boot, 1, sd), 3)
+)
+```
+
+###
+
+Fitting a Poisson GLM for *f*-modeling is convex and fast, yet differentiating $\log \hat{f}(z)$ in sparse histogram tails inflates `f_boot_se` more than `60%` above `g_boot_se` at `|z| = 3.5` (`0.227` vs `0.135` at `-3.5`, and `0.240` vs `0.147` at `+3.5`)—and unconstrained $\hat{f}(z)$ fits need not even correspond to a valid non-negative prior $g(\theta)$.
+
+### Exercise 6
+
+The book's Epilogue asks how modern prediction algorithms without parametric models connect back to mathematical statistics, recalling a pivotal 1914–1920 dispute: astrophysicist Arthur Eddington argued that the rescaled mean absolute deviation $\widehat{\sigma}_{\text{MAD}} = \sqrt{\pi / 2}\, \frac{1}{n}\sum |X_i - \bar{X}|$ estimates $\sigma$ more accurately than the sample root-mean-square `sd()`. Replace the code in your chunk to simulate `1,000` standard normal samples of size `n = 50` (`set.seed(1)`) and print `mean_rms`, `sd_rms`, `mean_mad`, `sd_mad`, `emp_rel_eff` (`var(rms) / var(mad)`), and Fisher's asymptotic Gaussian ratio `fisher_limit` (`1 / (pi - 2)`), all rounded to `3` decimal places. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: marginal-f-modeling-and-the-eddington-fisher-epilogue-6
+#| echo: false
+learnr2::question(
+  "The book's Epilogue asks how modern prediction algorithms without parametric models connect back to mathematical statistics, recalling a pivotal 1914-1920 dispute: astrophysicist Arthur Eddington argued that the rescaled mean absolute deviation sigma_MAD = sqrt(pi / 2) * mean(|X_i - X_bar|) estimates sigma more accurately than the sample root-mean-square sd(). Replace the code in your chunk to simulate 1,000 standard normal samples of size n = 50 (set.seed(1)) and print mean_rms, sd_rms, mean_mad, sd_mad, emp_rel_eff (var(rms) / var(mad)), and Fisher's asymptotic Gaussian ratio fisher_limit (1 / (pi - 2)), all rounded to 3 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: marginal-f-modeling-and-the-eddington-fisher-epilogue-6-answer
+#| echo: true
+set.seed(1)
+mat <- matrix(rnorm(1000 * 50), nrow = 1000, ncol = 50)
+centered <- mat - rowMeans(mat)
+rms <- sqrt(rowSums(centered^2) / 49)
+mad <- sqrt(pi / 2) * rowMeans(abs(centered))
+tibble(
+  mean_rms = round(mean(rms), 3),
+  sd_rms = round(sd(rms), 3),
+  mean_mad = round(mean(mad), 3),
+  sd_mad = round(sd(mad), 3),
+  emp_rel_eff = round(var(rms) / var(mad), 3),
+  fisher_limit = round(1 / (pi - 2), 3)
+)
+```
+
+###
+
+Under exact Gaussian errors, Fisher won decisively: `rms` achieves smaller sampling spread (`sd_rms = 0.101` vs `sd_mad = 0.107`), giving empirical variance ratio `0.900` at `n = 50` right beside Fisher's asymptotic efficiency `1 / (\pi - 2) = 0.876` (`87.6%`). Proving *why* no estimator could beat `rms` under normality led Fisher directly to the concepts of **sufficiency**, Fisher information, and optimal maximum likelihood estimation between 1920 and 1925.
+
+### Exercise 7
+
+John Tukey later showed that Fisher's optimality proof rested fragilely on exact Gaussian tails. Extend that `1,000`-sample, `n = 50` simulation (`set.seed(1)`) across `c(Inf, 30, 10, 5, 4, 3)`—scaling each Student-*t* sample by `sqrt((df - 2) / df)` so every distribution has unit population standard deviation `1`—and print `distribution`, `sd_rms`, `sd_mad`, and `rel_eff` (`var(rms) / var(mad)`) rounded to `3` decimal places. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: marginal-f-modeling-and-the-eddington-fisher-epilogue-7
+#| echo: false
+learnr2::question(
+  "John Tukey later showed that Fisher's optimality proof rested fragilely on exact Gaussian tails. Extend that 1,000-sample, n = 50 simulation (set.seed(1)) across c(Inf, 30, 10, 5, 4, 3)---scaling each Student-t sample by sqrt((df - 2) / df) so every distribution has unit population standard deviation 1---and print distribution, sd_rms, sd_mad, and rel_eff (var(rms) / var(mad)) rounded to 3 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: marginal-f-modeling-and-the-eddington-fisher-epilogue-7-answer
+#| echo: true
+set.seed(1)
+map_dfr(c(Inf, 30, 10, 5, 4, 3), function(nu) {
+  mat <- if (is.infinite(nu)) {
+    matrix(rnorm(1000 * 50), nrow = 1000, ncol = 50)
+  } else {
+    matrix(rt(1000 * 50, df = nu) * sqrt((nu - 2) / nu), nrow = 1000, ncol = 50)
+  }
+  centered <- mat - rowMeans(mat)
+  rms <- sqrt(rowSums(centered^2) / 49)
+  mad <- sqrt(pi / 2) * rowMeans(abs(centered))
+  tibble(
+    distribution = ifelse(is.infinite(nu), "Gaussian (Inf)", paste0("t (df = ", nu, ")")),
+    sd_rms = round(sd(rms), 3),
+    sd_mad = round(sd(mad), 3),
+    rel_eff = round(var(rms) / var(mad), 3)
+  )
+})
+```
+
+###
+
+Values of `rel_eff = Var(RMS) / Var(MAD)` below `1.000` favor Fisher's root-mean-square, while values above `1.000` favor Eddington's mean absolute deviation. By `df = 10`, milder Student-*t* tails already reverse Fisher's advantage (`rel_eff = 1.180`), and at `df = 3` squaring occasional outliers triples `sd_rms` to `0.300` while `sd_mad` stays at `0.145` (`rel_eff = 4.307`).
+
+### Exercise 8
+
+Record a spoken explanation describing what that Student-*t* comparison table shows for `sd_rms`, `sd_mad`, and `rel_eff` as degrees of freedom move from `Gaussian (Inf)` down to `t (df = 3)`.
+
+```{r}
+#| label: marginal-f-modeling-and-the-eddington-fisher-epilogue-8
+#| echo: false
+learnr2::question(
+  "Record a spoken explanation describing what that Student-t comparison table shows for sd_rms, sd_mad, and rel_eff as degrees of freedom move from Gaussian (Inf) down to t (df = 3).",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+At `Gaussian (Inf)` and `t (df = 30)`, Fisher's `rms` has slightly smaller standard deviation than Eddington's `mad`, giving variance ratios `0.900` and `0.960` below `1`. Once degrees of freedom drop to `10`, `5`, `4`, and `3`, `sd_rms` climbs nearly threefold from `0.101` to `0.300` while `sd_mad` rises modestly from `0.107` to `0.145`, pushing `rel_eff` up to `4.307` in favor of Eddington's estimator.
+
+###
+
+Efron and Hastie trace statistics across a three-pole triangle of **Applications**, **Mathematics**, and **Computation**: Fisher's mathematical optimality unified the discipline between 1920 and 1950, electronic computation reopened messy applied modeling from Tukey (1962) and the bootstrap (1979) through false-discovery rates and the lasso (1995–1996), and twenty-first-century data science now challenges inferential theory to establish optimality and uncertainty for black-box prediction algorithms.
+
+### Exercise 9
+
+Check how little departure from normality it takes to overturn `sd()` in practice by simulating Tukey's scale-contaminated normal model $(1 - \epsilon)\mathcal{N}(0, 1) + \epsilon\mathcal{N}(0, 3^2)$ (rescaled to unit population SD) across `contam_rate` $\epsilon \in \{0, 0.02, 0.05, 0.10\}$ (`1,000` samples of `n = 50`, `set.seed(1)`). Print `contam_rate`, `sd_rms`, `sd_mad`, and `rel_eff` rounded to `3` decimal places. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: marginal-f-modeling-and-the-eddington-fisher-epilogue-9
+#| echo: false
+learnr2::question(
+  "Check how little departure from normality it takes to overturn sd() in practice by simulating Tukey's scale-contaminated normal model (1 - eps) * N(0, 1) + eps * N(0, 3^2) (rescaled to unit population SD) across contam_rate eps in c(0, 0.02, 0.05, 0.10) (1,000 samples of n = 50, set.seed(1)). Print contam_rate, sd_rms, sd_mad, and rel_eff rounded to 3 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: marginal-f-modeling-and-the-eddington-fisher-epilogue-9-answer
+#| echo: true
+set.seed(1)
+map_dfr(c(0, 0.02, 0.05, 0.10), function(eps) {
+  z0 <- matrix(rnorm(1000 * 50), nrow = 1000, ncol = 50)
+  outliers <- matrix(rbinom(1000 * 50, 1, eps), nrow = 1000, ncol = 50)
+  mat <- z0 * ifelse(outliers == 1, 3, 1) / sqrt((1 - eps) + 9 * eps)
+  centered <- mat - rowMeans(mat)
+  rms <- sqrt(rowSums(centered^2) / 49)
+  mad <- sqrt(pi / 2) * rowMeans(abs(centered))
+  tibble(
+    contam_rate = eps,
+    sd_rms = round(sd(rms), 3),
+    sd_mad = round(sd(mad), 3),
+    rel_eff = round(var(rms) / var(mad), 3)
+  )
+})
+```
+
+###
+
+Replacing just `2%` of observations—on average `1` point out of `50`—with `3x`-wider Gaussian noise flips `Var(RMS) / Var(MAD)` from `0.900` to `1.646`, and `10%` contamination pushes Eddington's variance advantage past `2.130`. Parametric optimality and algorithmic robustness are partners rather than rivals once assumptions are audited empirically.
+
+### Exercise 10
+
+Make a rough plot of relative variance `Var(RMS) / Var(MAD)` from Exercise 7 across the ordered distributions `Gaussian (Inf)`, `t (df = 30)`, `t (df = 10)`, `t (df = 5)`, `t (df = 4)`, and `t (df = 3)` (`1,000` samples of `n = 50`, `set.seed(1)`), connecting the points with a line and adding horizontal reference lines at `1.000` and `1 / (pi - 2) = 0.876`. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: marginal-f-modeling-and-the-eddington-fisher-epilogue-10
+#| echo: false
+learnr2::question(
+  "Make a rough plot of relative variance Var(RMS) / Var(MAD) from Exercise 7 across the ordered distributions Gaussian (Inf), t (df = 30), t (df = 10), t (df = 5), t (df = 4), and t (df = 3) (1,000 samples of n = 50, set.seed(1)), connecting the points with a line and adding horizontal reference lines at 1.000 and 1 / (pi - 2) = 0.876. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: marginal-f-modeling-and-the-eddington-fisher-epilogue-10-answer
+#| echo: true
+#| fig-alt: "Line-and-point plot of relative variance Var(RMS) / Var(MAD) across six distributions ordered from Gaussian (Inf) to t (df = 3) for 1,000 simulated samples of size 50. The curve starts at 0.900 near the dotted 0.876 Fisher Gaussian limit, crosses the dashed equal-efficiency line 1.00 between t (df = 30) at 0.960 and t (df = 10) at 1.180, and climbs steeply to 4.307 at t (df = 3)."
+set.seed(1)
+eff_df <- map_dfr(c(Inf, 30, 10, 5, 4, 3), function(nu) {
+  mat <- if (is.infinite(nu)) {
+    matrix(rnorm(1000 * 50), nrow = 1000, ncol = 50)
+  } else {
+    matrix(rt(1000 * 50, df = nu) * sqrt((nu - 2) / nu), nrow = 1000, ncol = 50)
+  }
+  centered <- mat - rowMeans(mat)
+  rms <- sqrt(rowSums(centered^2) / 49)
+  mad <- sqrt(pi / 2) * rowMeans(abs(centered))
+  tibble(
+    distribution = ifelse(is.infinite(nu), "Gaussian (Inf)", paste0("t (df = ", nu, ")")),
+    rel_eff = var(rms) / var(mad)
+  )
+}) |>
+  mutate(distribution = fct_inorder(distribution))
+
+ggplot(eff_df, aes(x = distribution, y = rel_eff, group = 1)) +
+  geom_hline(yintercept = 1, linetype = "dashed") +
+  geom_hline(yintercept = 1 / (pi - 2), linetype = "dotted", color = "firebrick") +
+  geom_line(linewidth = 0.9) +
+  geom_point(size = 2.6)
+```
+
+###
+
+Plotting variance ratios from light tails on the left to heavy tails on the right shows both halves of the Epilogue's lesson in a single frame: Fisher's sufficiency bound governs clean Gaussian noise below `1.00`, while Eddington's L1 deviation dominates rapidly once fourth moments swell.
+
+### Exercise 11
+
+Polish that Eddington-versus-Fisher relative-efficiency graphic into a finished chart. Label each point with its `round(rel_eff, 2)` value, mark the `1.00` equal-variance threshold and Fisher's `0.876` asymptotic Gaussian bound with clear annotations, apply `theme_minimal()`, and include a clear title, a takeaway subtitle citing Fisher's `0.876` Gaussian limit (`0.90` at `n = 50`) and Eddington's `4.31x` variance advantage at `t (df = 3)`, readable axis labels, and a source caption. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: marginal-f-modeling-and-the-eddington-fisher-epilogue-11
+#| echo: false
+learnr2::question(
+  "Polish that Eddington-versus-Fisher relative-efficiency graphic into a finished chart. Label each point with its round(rel_eff, 2) value, mark the 1.00 equal-variance threshold and Fisher's 0.876 asymptotic Gaussian bound with clear annotations, apply theme_minimal(), and include a clear title, a takeaway subtitle citing Fisher's 0.876 Gaussian limit (0.90 at n = 50) and Eddington's 4.31x variance advantage at t (df = 3), readable axis labels, and a source caption. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: marginal-f-modeling-and-the-eddington-fisher-epilogue-11-answer
+#| echo: true
+#| fig-alt: "Polished chart of variance ratio Var(RMS) / Var(MAD) across six distributions ordered from Gaussian (Inf) through t (df = 30, 10, 5, 4, 3) across 1,000 Monte Carlo samples of size n = 50. Labeled values start at 0.90 for Gaussian (Inf) and 0.96 for t (df = 30) below the dashed 1.00 parity line and near the dotted 0.876 Fisher Gaussian bound, then rise to 1.18 at df = 10, 1.70 at df = 5, 2.65 at df = 4, and 4.31 at df = 3 where Eddington's MAD achieves more than fourfold lower variance."
+set.seed(1)
+eff_df <- map_dfr(c(Inf, 30, 10, 5, 4, 3), function(nu) {
+  mat <- if (is.infinite(nu)) {
+    matrix(rnorm(1000 * 50), nrow = 1000, ncol = 50)
+  } else {
+    matrix(rt(1000 * 50, df = nu) * sqrt((nu - 2) / nu), nrow = 1000, ncol = 50)
+  }
+  centered <- mat - rowMeans(mat)
+  rms <- sqrt(rowSums(centered^2) / 49)
+  mad <- sqrt(pi / 2) * rowMeans(abs(centered))
+  tibble(
+    distribution = ifelse(is.infinite(nu), "Gaussian (Inf)", paste0("t (df = ", nu, ")")),
+    rel_eff = var(rms) / var(mad)
+  )
+}) |>
+  mutate(
+    distribution = fct_inorder(distribution),
+    regime = ifelse(rel_eff < 1, "Fisher RMS Superior (< 1.00)", "Eddington MAD Superior (> 1.00)")
+  )
+
+ggplot(eff_df, aes(x = distribution, y = rel_eff, group = 1)) +
+  geom_hline(yintercept = 1, linetype = "dashed", color = "gray35", linewidth = 0.7) +
+  geom_hline(yintercept = 1 / (pi - 2), linetype = "dotted", color = "#c53030", linewidth = 0.8) +
+  geom_line(color = "#2d3748", linewidth = 0.95) +
+  geom_point(aes(color = regime), size = 3.2) +
+  geom_text(aes(label = sprintf("%.2f", rel_eff)), nudge_y = 0.22, size = 3.3, fontface = "bold") +
+  annotate(
+    "text",
+    x = 4.55,
+    y = 1.14,
+    label = "Equal variance (1.00)",
+    size = 3.1,
+    color = "gray25"
+  ) +
+  annotate(
+    "text",
+    x = 4.55,
+    y = 0.73,
+    label = "Fisher Gaussian bound (0.876)",
+    size = 3.1,
+    color = "#c53030"
+  ) +
+  scale_color_manual(values = c(
+    "Eddington MAD Superior (> 1.00)" = "#2b6cb0",
+    "Fisher RMS Superior (< 1.00)" = "#c53030"
+  )) +
+  coord_cartesian(ylim = c(0.6, 4.75)) +
+  theme_minimal() +
+  theme(legend.position = "top") +
+  labs(
+    title = "Variance Ratio of Fisher's Root-Mean-Square to Eddington's MAD",
+    subtitle = "Fisher's sd() wins near the 0.876 Gaussian bound (0.90 at n = 50), whereas\nEddington's MAD achieves 4.31x lower variance under heavy-tailed t (df = 3) errors",
+    x = "Error Distribution Ordered by Tail Heaviness (Unit Population SD)",
+    y = "Variance Ratio Var(RMS) / Var(MAD)",
+    color = NULL,
+    caption = "Source: Monte Carlo simulation of Eddington (1914) vs. Fisher (1920) debate (1,000 samples of n = 50, Efron and Hastie 2016)"
+  )
+```
+
+###
+
+Just as Fisher turned Eddington's empirical challenge into sufficiency and maximum likelihood theory a century ago, Efron and Hastie conclude that unifying computer-intensive data-science algorithms with principled inferential guarantees defines the central task of twenty-first-century statistics.
+
+### Exercise 12
+
+Describe out loud what your finished Eddington-versus-Fisher relative-efficiency graphic shows.
+
+```{r}
+#| label: marginal-f-modeling-and-the-eddington-fisher-epilogue-12
+#| echo: false
+learnr2::question(
+  "Describe out loud what your finished Eddington-versus-Fisher relative-efficiency graphic shows.",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+The chart plots the variance ratio `Var(RMS) / Var(MAD)` across six unit-SD error distributions ordered from `Gaussian (Inf)` on the left to `t (df = 3)` on the right across `1,000` samples of size `50`. Fisher's `sd()` wins under `Gaussian (Inf)` (`0.90`, near the `0.876` theoretical bound) and `t (df = 30)` (`0.96`), whereas Eddington's rescaled `MAD` crosses below `sd()`'s variance by `t (df = 10)` (`1.18`) and reaches `4.31` times lower variance at `t (df = 3)`.
+
+###
+
+Across all `21` chapters, statistical progress repeatedly follows that rhythm: ambitious algorithms expand what analysts can compute from complex data, and mathematical plus resampling inference follows close behind to clarify when those estimates can be trusted.
+
+## Summary
+
+This tutorial covered Chapter 21: Empirical Bayes Estimation Strategies and the Epilogue from [*Computer Age Statistical Inference: Algorithms, Evidence, and Data Science*](https://hastie.su.domains/CASI/) by Bradley Efron and Trevor Hastie. You have learned how penalized exponential-family *g*-modeling deconvolves hidden prior distributions across `844` cancer surgery patients, how *g*-modeling compares with generalized linear mixed models and marginal *f*-modeling across `6,033` prostate genes, and how Arthur Eddington and R. A. Fisher's efficiency debate frames modern data science.
+
+For deeper background on empirical Bayes deconvolution and the optimality debate revisited in the Epilogue, read Bradley Efron's [*Empirical Bayes Deconvolution Estimates*](https://doi.org/10.1093/biomet/asv068) in *Biometrika*, Balasubramanian Narasimhan and Bradley Efron's [*deconvolveR: A G-Modeling Program for Deconvolution and Empirical Bayes Estimation*](https://doi.org/10.18637/jss.v094.i11) in the *Journal of Statistical Software*, and R. A. Fisher's [*A Mathematical Examination of the Methods of Determining the Accuracy of an Observation by the Mean Error, and by the Mean Square Error*](https://doi.org/10.1093/mnras/80.8.758) in *Monthly Notices of the Royal Astronomical Society*.
+
+### Exercise 1
+
+Render one last time. Commit and push.
+
+Open your repo on GitHub, click `analysis.qmd`, and paste the URL of that page below.
+
+```{r}
+#| label: summary-1
+#| echo: false
+learnr2::question(
+  "Render one last time. Commit and push. Open your repo on GitHub, click analysis.qmd, and paste the URL of that page below.",
+  type = "reflection_editable",
+  show_text = FALSE
+)
+```
+
+###
+
+Your answer should look like `https://github.com/your-github-username/empirical-bayes-strategies/blob/main/analysis.qmd`.
+
+###
+
+Your completed notebook brings together penalized likelihood deconvolution, delta-method and parametric-bootstrap uncertainty, generalized linear mixed models, Tweedie marginal shrinkage, and Monte Carlo efficiency auditing in one reproducible workflow.
+
+### Exercise 2
+
+Publish your analysis to GitHub Pages. In a bash Terminal, run:
+
+```bash
+quarto publish gh-pages analysis.qmd
+```
+
+Paste the URL of your published page.
+
+```{r}
+#| label: summary-2
+#| echo: false
+learnr2::question(
+  "Publish your analysis to GitHub Pages. In a bash Terminal, run: quarto publish gh-pages analysis.qmd Paste the URL of your published page.",
+  type = "reflection_editable",
+  show_text = FALSE
+)
+```
+
+###
+
+Your answer should look like `https://your-github-username.github.io/empirical-bayes-strategies/`.
+
+###
+
+Whether estimating latent frailty priors across `844` surgical patients or benchmarking machine-learning predictors on massive datasets, pairing creative algorithms with honest inferential accuracy checks remains the unifying craft of statistical science.
+
+## Your Answers
+
+```{r}
+#| label: your-answers-1
+#| echo: false
+learnr2::question(
+  "How many minutes, approximately, did it take you to complete this
+  tutorial? For example, an hour and a half would be 90 minutes.",
+  type = "reflection_editable",
+  validate = "integer"
+)
+```
+
+```{r}
+#| label: your-answers-2
+#| echo: false
+learnr2::download_answers_button(filename_prefix = "empirical-bayes-strategies")
+```

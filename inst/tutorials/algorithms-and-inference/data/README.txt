@@ -1,0 +1,3 @@
+kidney.csv: Kidney function composite score (tot) and donor age (years) for 157 healthy volunteers, converted from https://hastie.su.domains/CASI_files/DATA/kidney.txt (Efron and Hastie 2016, Section 1.1, Figure 1.1).
+leukemia_gene136.csv: Normalized microarray expression for gene 136 across 72 acute leukemia patients (47 ALL and 25 AML), extracted from row 136 of https://hastie.su.domains/CASI_files/DATA/leukemia_big.csv (Golub et al. 1999; Efron and Hastie 2016, Section 1.2, Figure 1.4).
+leukemia_tstats.csv: Per-gene ALL mean, AML mean, and pooled two-sample t-statistic (AML minus ALL) across all 7,128 genes in https://hastie.su.domains/CASI_files/DATA/leukemia_big.csv (Golub et al. 1999; Efron and Hastie 2016, Section 1.2, Figure 1.5).

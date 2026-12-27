@@ -1,0 +1,1107 @@
+---
+title: "Algorithms and Inference"
+subtitle: "Pairing estimation algorithms with inferential accuracy checks through bootstrap kidney smoothing and 7,128-gene leukemia testing."
+format: live-html
+engine: knitr
+toc: true
+toc-depth: 2
+learnr2:
+  ordering: 1
+---
+
+{{< include _extensions/r-wasm/live/_knitr.qmd >}}
+
+```{r}
+#| label: setup
+#| include: false
+knitr::opts_chunk$set(out.width = "90%")
+library(tidyverse)
+library(broom)
+library(scales)
+```
+
+## Student Information
+
+```{r}
+#| label: student-information-1
+#| echo: false
+learnr2::student_info()
+```
+
+## Introduction
+
+This tutorial covers Chapter 1: Algorithms and Inference from [*Computer Age Statistical Inference: Algorithms, Evidence, and Data Science*](https://hastie.su.domains/CASI/) by Bradley Efron and Trevor Hastie. You will learn how statistical algorithms and inferential accuracy checks work together by comparing least-squares regression against bootstrap-calibrated local smoothing on volunteer kidney fitness and auditing a single leukemia gene *t*-test against all `7,128` microarray candidates.
+
+Open this tutorial in Chrome or Edge so voice recording works.
+
+### Exercise 1
+
+You should be doing this tutorial in a repo named `algorithms-and-inference`. If you are not, create one and then connect to it.
+
+Create a new file, `analysis.qmd`, with the title `"Algorithms and Inference"` and your name as the author. In a bash Terminal, render it:
+
+```bash
+quarto render analysis.qmd
+```
+
+Open `analysis.html` with Live Server (right-click it in the Explorer → **Open with Live Server**) and keep the tab open. It refreshes on every render. Going forward, we will just tell you to "Render" when we want you to take these steps.
+
+Create a `.gitignore` with `analysis_files` followed by a blank line. Commit and push. Use AI however you like.
+
+If `show_file()` fails, it is probably because you have not yet loaded `library(learnr2)` in the R Terminal.
+
+In the R Terminal, run `show_file(".gitignore")`. CP/CR.
+
+```{r}
+#| label: introduction-1
+#| echo: false
+learnr2::question(
+  "You should be doing this tutorial in a repo named algorithms-and-inference. If you are not, create one and then connect to it. Create a new file, analysis.qmd, with the title \"Algorithms and Inference\" and your name as the author. In a bash Terminal, render it: quarto render analysis.qmd Open analysis.html with Live Server (right-click it in the Explorer -> Open with Live Server) and keep the tab open. It refreshes on every render. Going forward, we will just tell you to \"Render\" when we want you to take these steps. Create a .gitignore with analysis_files followed by a blank line. Commit and push. Use AI however you like. If show_file() fails, it is probably because you have not yet loaded library(learnr2) in the R Terminal. In the R Terminal, run show_file(\".gitignore\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+analysis_files
+```
+
+###
+
+Statistical work divides into two distinct levels: an *algorithm* computes an estimate or decision from data (such as the sample average $\bar{x}$), while *inference* measures how trustworthy that calculation is (such as its standard error $\widehat{\text{se}}$). Remarkably, a single dataset supplies both the estimate and the measure of its own uncertainty.
+
+### Exercise 2
+
+Add a chunk to `analysis.qmd` that loads **[tidyverse](https://www.tidyverse.org/)**, **[broom](https://broom.tidymodels.org/)**, and **[scales](https://scales.r-lib.org/)**, with `#| message: false` so startup messages stay out of the rendered page. Add `execute: echo: false` to the YAML header. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: introduction-2
+#| echo: false
+learnr2::question(
+  "Add a chunk to analysis.qmd that loads tidyverse, broom, and scales, with #| message: false so startup messages stay out of the rendered page. Add execute: echo: false to the YAML header. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+#| message: false
+library(tidyverse)
+library(broom)
+library(scales)
+```
+
+###
+
+Loading **tidyverse** attaches **[readr](https://readr.tidyverse.org/)**, **[dplyr](https://dplyr.tidyverse.org/)**, **[purrr](https://purrr.tidyverse.org/)**, and **[ggplot2](https://ggplot2.tidyverse.org/)**, while **broom** turns fitted model objects into tidy tibbles and **scales** formats plot ticks cleanly. Companion datasets from the book also live in **[CASIdata](https://friendly.github.io/CASIdata/)**, which later tutorials load alongside specialized inference packages such as **[boot](https://cran.r-project.org/package=boot)** and **[locfdr](https://cran.r-project.org/package=locfdr)**.
+
+### Exercise 3
+
+Create a `data` directory at the top level of the `algorithms-and-inference` repo.
+
+In the bash Terminal, run `ls`. CP/CR.
+
+```{r}
+#| label: introduction-3
+#| echo: false
+learnr2::question(
+  "Create a data directory at the top level of the algorithms-and-inference repo. In the bash Terminal, run ls. CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+algorithms-and-inference $ ls
+analysis.html  analysis.qmd  data
+```
+
+###
+
+Electronic computers transformed statistics in two linked ways: automated sensors and microarrays began producing massive datasets, and researchers invented ambitious nonlinear algorithms to analyze them. Inferential theory constantly chases those algorithms to establish when their outputs are reliable and when they overfit noise.
+
+### Exercise 4
+
+In the R Terminal, run `?lowess`. CP/CR.
+
+```{r}
+#| label: introduction-4
+#| echo: false
+learnr2::question(
+  "In the R Terminal, run ?lowess. CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+Description:
+
+     This function performs the computations for the _LOWESS_ smoother
+     which uses locally-weighted polynomial regression (see the
+     references).
+
+Usage:
+
+     lowess(x, y = NULL, f = 2/3, iter = 3, delta = 0.01 * diff(range(x)))
+
+Arguments:
+
+       f: the smoother span. This gives the proportion of points in the
+          plot which influence the smooth at each value.  Larger values
+          give more smoothness.
+```
+
+###
+
+William Cleveland's `lowess()` smoother in base **[stats](https://stat.ethz.ch/R-manual/R-devel/library/stats/html/00Index.html)** slides along the horizontal axis fitting locally weighted polynomials with `iter = 3` robustness passes that down-weight outliers. Lowering the smoother span `f` from `2/3` to `1/3` lets the curve track local bends more closely at the cost of higher sampling variability.
+
+## Kidney donor fitness and bootstrap smoothing
+
+Transplant programs evaluate how steeply healthy kidney function declines with age when screening living donors, who were historically turned away past age `60`. This section analyzes `157` healthy volunteers in `data/kidney.csv` to compare Gauss's nineteenth-century least-squares formula against Cleveland's `lowess()` smoother paired with bootstrap standard errors.
+
+### Exercise 1
+
+Download `kidney.csv` from `https://github.com/learnr2-tutorials/efron.inference/raw/refs/heads/main/inst/tutorials/algorithms-and-inference/data/kidney.csv` into your `data/` directory.
+
+In the bash Terminal, run `ls data`. CP/CR.
+
+```{r}
+#| label: kidney-donor-fitness-and-bootstrap-smoothing-1
+#| echo: false
+learnr2::question(
+  "Download kidney.csv from https://github.com/learnr2-tutorials/efron.inference/raw/refs/heads/main/inst/tutorials/algorithms-and-inference/data/kidney.csv into your data/ directory. In the bash Terminal, run ls data. CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+algorithms-and-inference $ ls data
+kidney.csv
+```
+
+###
+
+Collected in Dr. Brian Myers's Stanford nephrology laboratory, `kidney.csv` records donor `age` in years alongside a standardized composite score `tot` combining several clinical markers of kidney filtration. Higher values of `tot` indicate stronger renal function.
+
+### Exercise 2
+
+Add a new chunk to `analysis.qmd` that reads `data/kidney.csv` without column-type messages and prints the tibble. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: kidney-donor-fitness-and-bootstrap-smoothing-2
+#| echo: false
+learnr2::question(
+  "Add a new chunk to analysis.qmd that reads data/kidney.csv without column-type messages and prints the tibble. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: kidney-donor-fitness-and-bootstrap-smoothing-2-answer
+#| echo: true
+read_csv("data/kidney.csv", show_col_types = FALSE)
+```
+
+###
+
+The file is sorted by `age`, starting with an `18`-year-old volunteer at `tot = 2.44` and two `19`-year-olds whose scores (`3.86` and `-1.22`) already span `5` composite units of person-to-person variation.
+
+### Exercise 3
+
+Replace the code in that chunk to summarize `data/kidney.csv` with `n_donors`, `min_age`, `mean_age`, `max_age`, `n_over_60` (volunteers with `age > 60`), `min_tot`, `mean_tot`, and `max_tot`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: kidney-donor-fitness-and-bootstrap-smoothing-3
+#| echo: false
+learnr2::question(
+  "Replace the code in that chunk to summarize data/kidney.csv with n_donors, min_age, mean_age, max_age, n_over_60 (volunteers with age > 60), min_tot, mean_tot, and max_tot. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: kidney-donor-fitness-and-bootstrap-smoothing-3-answer
+#| echo: true
+read_csv("data/kidney.csv", show_col_types = FALSE) |>
+  summarize(
+    n_donors = n(),
+    min_age = min(age),
+    mean_age = mean(age),
+    max_age = max(age),
+    n_over_60 = sum(age > 60),
+    min_tot = min(tot),
+    mean_tot = mean(tot),
+    max_tot = max(tot)
+  )
+```
+
+###
+
+Ages span `18` to `88` years around a mean of `36.4`, with only `19` of the `157` volunteers (`12.1%`) older than `60`. Because `tot` is a standardized composite score, its overall sample average sits at `-0.00019` across a range from `-6.45` to `5.19`.
+
+### Exercise 4
+
+Fit an ordinary least-squares linear regression of `tot` on `age` using `data/kidney.csv` and display a tidy table with `term`, `estimate`, `std.error`, `conf.low`, and `conf.high`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: kidney-donor-fitness-and-bootstrap-smoothing-4
+#| echo: false
+learnr2::question(
+  "Fit an ordinary least-squares linear regression of tot on age using data/kidney.csv and display a tidy table with term, estimate, std.error, conf.low, and conf.high. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: kidney-donor-fitness-and-bootstrap-smoothing-4-answer
+#| echo: true
+read_csv("data/kidney.csv", show_col_types = FALSE) |>
+  lm(tot ~ age, data = _) |>
+  tidy(conf.int = TRUE) |>
+  select(term, estimate, std.error, conf.low, conf.high)
+```
+
+###
+
+Gauss and Legendre's least-squares line $\widehat{\text{Tot}} = 2.86 - 0.0786 \cdot \text{Age}$ estimates a steady drop of `0.0786` composite units per year (`SE = 0.0091`, `95%` CI `[-0.0965, -0.0607]`), or `-0.786` units every decade.
+
+### Exercise 5
+
+Evaluate that linear regression and a cubic polynomial regression (`tot ~ poly(age, 3, raw = TRUE)`) at decade ages `20, 30, 40, 50, 60, 70, 80`, displaying `age`, `ols_fit`, `ols_se`, `cubic_fit`, and `cubic_se` rounded to `2` decimal places. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: kidney-donor-fitness-and-bootstrap-smoothing-5
+#| echo: false
+learnr2::question(
+  "Evaluate that linear regression and a cubic polynomial regression (tot ~ poly(age, 3, raw = TRUE)) at decade ages 20, 30, 40, 50, 60, 70, 80, displaying age, ols_fit, ols_se, cubic_fit, and cubic_se rounded to 2 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: kidney-donor-fitness-and-bootstrap-smoothing-5-answer
+#| echo: true
+kidney <- read_csv("data/kidney.csv", show_col_types = FALSE)
+grid <- tibble(age = seq(20, 80, by = 10))
+p1 <- predict(lm(tot ~ age, data = kidney), newdata = grid, se.fit = TRUE)
+p3 <- predict(lm(tot ~ poly(age, 3, raw = TRUE), data = kidney), newdata = grid, se.fit = TRUE)
+grid |>
+  mutate(
+    ols_fit = round(p1$fit, 2),
+    ols_se = round(p1$se.fit, 2),
+    cubic_fit = round(p3$fit, 2),
+    cubic_se = round(p3$se.fit, 2)
+  )
+```
+
+###
+
+Along the straight line, predicted kidney fitness drops from `1.29` (`SE = 0.21`) at age `20` to `-3.43` (`SE = 0.42`) at age `80`. Adding global quadratic and cubic terms barely alters those predictions (`1.25` to `-3.56`) while inflating the age-`80` standard error from `0.42` to `0.67`.
+
+### Exercise 6
+
+Now pair Cleveland's local smoother `lowess(age, tot, f = 1/3)` with `250` nonparametric bootstrap resamples (`set.seed(1)`) to compute standard errors without a closed-form formula. Replace the code in that chunk to interpolate each `lowess()` fit at ages `20, 30, ..., 80` (`approx(..., ties = mean, rule = 2)`) and print `age`, `ols_fit`, `ols_se`, `lowess_fit`, and `lowess_boot_se` rounded to `2` decimal places. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: kidney-donor-fitness-and-bootstrap-smoothing-6
+#| echo: false
+learnr2::question(
+  "Now pair Cleveland's local smoother lowess(age, tot, f = 1/3) with 250 nonparametric bootstrap resamples (set.seed(1)) to compute standard errors without a closed-form formula. Replace the code in that chunk to interpolate each lowess() fit at ages 20, 30, ..., 80 (approx(..., ties = mean, rule = 2)) and print age, ols_fit, ols_se, lowess_fit, and lowess_boot_se rounded to 2 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: kidney-donor-fitness-and-bootstrap-smoothing-6-answer
+#| echo: true
+kidney <- read_csv("data/kidney.csv", show_col_types = FALSE)
+ages <- seq(20, 80, by = 10)
+lowess_grid <- function(df) {
+  lw <- lowess(df$age, df$tot, f = 1 / 3)
+  approx(lw$x, lw$y, xout = ages, ties = mean, rule = 2)$y
+}
+p1 <- predict(lm(tot ~ age, data = kidney), newdata = tibble(age = ages), se.fit = TRUE)
+set.seed(1)
+boot_draws <- replicate(250, lowess_grid(kidney[sample(nrow(kidney), replace = TRUE), ]))
+tibble(
+  age = ages,
+  ols_fit = round(p1$fit, 2),
+  ols_se = round(p1$se.fit, 2),
+  lowess_fit = round(lowess_grid(kidney), 2),
+  lowess_boot_se = round(apply(boot_draws, 1, sd), 2)
+)
+```
+
+###
+
+The `lowess()` curve starts higher at age `20` (`1.66` vs `1.29`) and flattens around age `30` (`0.65` vs `0.50`) before tracking the linear decline from age `60` (`-1.91` vs `-1.86`) to age `80` (`-3.50` vs `-3.43`). Extra local flexibility roughly doubles uncertainty at every decade (`lowess_boot_se` of `0.65` vs `0.21` at age `20`, and `0.64` vs `0.42` at age `80`).
+
+### Exercise 7
+
+Record a spoken explanation describing what that decade-by-decade comparison table shows for both the fitted kidney scores and their standard errors.
+
+```{r}
+#| label: kidney-donor-fitness-and-bootstrap-smoothing-7
+#| echo: false
+learnr2::question(
+  "Record a spoken explanation describing what that decade-by-decade comparison table shows for both the fitted kidney scores and their standard errors.",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+From age `20` to age `80`, both models show kidney fitness falling by roughly `5` composite units, from `1.29` to `-3.43` under linear regression and from `1.66` to `-3.50` under `lowess()`. At every decade, the `lowess()` bootstrap standard errors (`0.26` to `0.65`) are about twice as large as the linear regression standard errors (`0.15` to `0.42`), peaking at ages `20` and `80`.
+
+###
+
+Comparing parametric and nonparametric columns side by side makes the bias-variance trade-off concrete: a rigid line borrows strength globally across all `157` donors, whereas a local smoother relies only on the nearest third of donors around each age.
+
+### Exercise 8
+
+In your own words, restate the distinction from the recent knowledge drops between a statistical algorithm and statistical inference, using `lowess()` and the bootstrap as your example.
+
+```{r}
+#| label: kidney-donor-fitness-and-bootstrap-smoothing-8
+#| echo: false
+learnr2::question(
+  "In your own words, restate the distinction from the recent knowledge drops between a statistical algorithm and statistical inference, using lowess() and the bootstrap as your example.",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+An algorithm is the computational rule that produces an estimate from the data, such as `lowess()` tracing a local regression curve through the `157` kidney donors. Statistical inference assesses how accurate that estimate is, which the bootstrap accomplishes by resampling the `157` donors with replacement `250` times and measuring how much the refitted curves vary at each age.
+
+###
+
+Before electronic computers, statisticians restricted themselves to algorithms whose standard errors had algebraic formulas. Resampling unlocked accuracy assessment for arbitrary algorithms at the price of repeating the computation hundreds of times.
+
+### Exercise 9
+
+Check how sensitive local smoothing is to the span parameter `f` before plotting. Replace the code in that chunk to compute `250`-resample bootstrap standard errors (`set.seed(1)`) at ages `30`, `50`, and `70` for three `lowess()` spans: `f = 0.20`, `f = 1/3`, and `f = 2/3`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: kidney-donor-fitness-and-bootstrap-smoothing-9
+#| echo: false
+learnr2::question(
+  "Check how sensitive local smoothing is to the span parameter f before plotting. Replace the code in that chunk to compute 250-resample bootstrap standard errors (set.seed(1)) at ages 30, 50, and 70 for three lowess() spans: f = 0.20, f = 1/3, and f = 2/3. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: kidney-donor-fitness-and-bootstrap-smoothing-9-answer
+#| echo: true
+kidney <- read_csv("data/kidney.csv", show_col_types = FALSE)
+ages_check <- c(30, 50, 70)
+map_dfr(c(0.20, 1 / 3, 2 / 3), function(span) {
+  set.seed(1)
+  draws <- replicate(250, {
+    d <- kidney[sample(nrow(kidney), replace = TRUE), ]
+    lw <- lowess(d$age, d$tot, f = span)
+    approx(lw$x, lw$y, xout = ages_check, ties = mean, rule = 2)$y
+  })
+  tibble(
+    span = round(span, 2),
+    se_age30 = round(sd(draws[1, ]), 3),
+    se_age50 = round(sd(draws[2, ]), 3),
+    se_age70 = round(sd(draws[3, ]), 3)
+  )
+})
+```
+
+###
+
+Widening the neighborhood from `f = 0.20` to `f = 0.67` cuts the bootstrap standard error in half at age `30` (`0.351` down to `0.175`) and shrinks age-`70` uncertainty from `0.625` to `0.369`, approaching the `0.337` OLS standard error.
+
+### Exercise 10
+
+Make a rough plot of `tot` against `age` from `data/kidney.csv` showing the `157` donor points, the first `25` bootstrap `lowess(f = 1/3)` curves (`set.seed(1)`) as thin translucent lines, and the original `lowess(f = 1/3)` curve as a thick dark line on top. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: kidney-donor-fitness-and-bootstrap-smoothing-10
+#| echo: false
+learnr2::question(
+  "Make a rough plot of tot against age from data/kidney.csv showing the 157 donor points, the first 25 bootstrap lowess(f = 1/3) curves (set.seed(1)) as thin translucent lines, and the original lowess(f = 1/3) curve as a thick dark line on top. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: kidney-donor-fitness-and-bootstrap-smoothing-10-answer
+#| echo: true
+#| fig-alt: "Scatterplot of composite kidney fitness tot (-6.5 to 5.2) against donor age (18 to 88) for 157 volunteers, overlaid with 25 thin blue bootstrap lowess curves and one thick black lowess curve. The resampled curves cluster tightly around 0.6 near ages 25 to 35 where donors are dense, then fan out widely between -1.5 and -5.0 past age 70 where donors are scarce."
+kidney <- read_csv("data/kidney.csv", show_col_types = FALSE)
+grid_x <- seq(min(kidney$age), max(kidney$age), by = 1)
+set.seed(1)
+boot_25 <- map_dfr(1:25, function(b) {
+  d <- kidney[sample(nrow(kidney), replace = TRUE), ]
+  lw <- lowess(d$age, d$tot, f = 1 / 3)
+  tibble(rep = b, age = grid_x, tot = approx(lw$x, lw$y, xout = grid_x, ties = mean, rule = 2)$y)
+})
+orig_lw <- lowess(kidney$age, kidney$tot, f = 1 / 3)
+orig_df <- tibble(age = orig_lw$x, tot = orig_lw$y) |> distinct()
+
+ggplot(kidney, aes(x = age, y = tot)) +
+  geom_point(alpha = 0.5) +
+  geom_line(data = boot_25, aes(group = rep), color = "steelblue", alpha = 0.35) +
+  geom_line(data = orig_df, linewidth = 1.1, color = "black")
+```
+
+###
+
+Notice how the `25` resampled curves braid tightly between ages `25` and `40`—repeatedly reproducing the young-adult plateau—yet flare apart at both age extremes whenever a bootstrap sample omits or duplicates the handful of oldest volunteers.
+
+### Exercise 11
+
+Polish that kidney analysis into a finished chart comparing the least-squares regression line against the `lowess(f = 1/3)` curve with vertical `±2` bootstrap-SE error bars (`250` resamples, `set.seed(1)`) at decade ages `20` through `80`. Apply `theme_minimal()` with the legend on top, and include a clear title, a takeaway subtitle citing the `-0.79`-per-decade linear slope and the early-adult plateau, human-readable axis labels, and a source caption. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: kidney-donor-fitness-and-bootstrap-smoothing-11
+#| echo: false
+learnr2::question(
+  "Polish that kidney analysis into a finished chart comparing the least-squares regression line against the lowess(f = 1/3) curve with vertical +/-2 bootstrap-SE error bars (250 resamples, set.seed(1)) at decade ages 20 through 80. Apply theme_minimal() with the legend on top, and include a clear title, a takeaway subtitle citing the -0.79-per-decade linear slope and the early-adult plateau, human-readable axis labels, and a source caption. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: kidney-donor-fitness-and-bootstrap-smoothing-11-answer
+#| echo: true
+#| fig-alt: "Scatterplot of kidney composite score (-6.5 to 5.2) by donor age (18 to 88 years) for 157 healthy volunteers comparing the ordinary least-squares line against the lowess (f = 1/3) curve with plus-or-minus 2 bootstrap SE error bars at ages 20 to 80. Kidney fitness drops 0.79 units per decade overall, with lowess showing a brief plateau near 0.65 between ages 25 and 35 and wider error bars (+/-1.3 units) at ages 20 and 80."
+kidney <- read_csv("data/kidney.csv", show_col_types = FALSE)
+ages <- seq(20, 80, by = 10)
+lowess_at <- function(df, xout) {
+  lw <- lowess(df$age, df$tot, f = 1 / 3)
+  approx(lw$x, lw$y, xout = xout, ties = mean, rule = 2)$y
+}
+set.seed(1)
+boot_se <- apply(
+  replicate(250, lowess_at(kidney[sample(nrow(kidney), replace = TRUE), ], ages)),
+  1,
+  sd
+)
+bars_df <- tibble(
+  age = ages,
+  fit = lowess_at(kidney, ages),
+  ymin = fit - 2 * boot_se,
+  ymax = fit + 2 * boot_se
+)
+curves_df <- bind_rows(
+  tibble(
+    age = seq(18, 88, by = 1),
+    tot = predict(lm(tot ~ age, data = kidney), newdata = tibble(age = seq(18, 88, by = 1))),
+    model = "Linear Regression (OLS)"
+  ),
+  tibble(
+    age = seq(18, 88, by = 1),
+    tot = lowess_at(kidney, seq(18, 88, by = 1)),
+    model = "Local Polynomial (lowess, f = 1/3)"
+  )
+)
+
+ggplot(kidney, aes(x = age, y = tot)) +
+  geom_point(color = "gray45", alpha = 0.65, size = 1.8) +
+  geom_errorbar(
+    data = bars_df,
+    aes(x = age, y = fit, ymin = ymin, ymax = ymax),
+    width = 1.6,
+    color = "#b83280",
+    linewidth = 0.65
+  ) +
+  geom_line(data = curves_df, aes(color = model), linewidth = 1) +
+  theme_minimal() +
+  theme(legend.position = "top") +
+  labs(
+    title = "Composite Kidney Function by Donor Age Among Healthy Volunteers",
+    subtitle = "Fitness declines 0.79 units per decade overall, with a plateau near ages 25-35\nand bootstrap +/-2 SE bars doubling linear-model uncertainty",
+    x = "Volunteer Donor Age (years)",
+    y = "Composite Kidney Fitness Score (tot)",
+    color = NULL,
+    caption = "Source: Myers Stanford nephrology laboratory kidney donor study (n = 157; Efron and Hastie, 2016)"
+  )
+```
+
+###
+
+Notice that even with `±2` bootstrap standard errors (`±1.30` units at age `20` and `±1.28` at age `80`), the local smoother and straight line virtually coincide from age `45` onward, showing that renal decline past middle age is remarkably linear while early-adult curvature remains noisy.
+
+### Exercise 12
+
+Describe out loud what your finished kidney-fitness graphic shows.
+
+```{r}
+#| label: kidney-donor-fitness-and-bootstrap-smoothing-12
+#| echo: false
+learnr2::question(
+  "Describe out loud what your finished kidney-fitness graphic shows.",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+The scatterplot plots composite kidney fitness `tot` against donor age from `18` to `88` years for `157` volunteers, comparing the straight least-squares line with the `lowess()` local polynomial curve and `±2` bootstrap-SE error bars. Kidney function falls `0.79` units per decade overall, with `lowess()` flattening briefly around ages `25` to `35` before matching the linear decline past age `45`, while the error bars widen sharply at ages `20` and `80` where fewer donors were measured.
+
+###
+
+Visualizing an algorithm's estimate together with its bootstrap error bars prevents over-interpreting wiggles at the edges of the data where local sample sizes thin out.
+
+### Exercise 13
+
+Commit `analysis.qmd` with the message below, and push.
+
+```default
+Compare linear and bootstrap lowess kidney models
+```
+
+In the bash Terminal, run `git log --oneline -3`. CP/CR.
+
+```{r}
+#| label: kidney-donor-fitness-and-bootstrap-smoothing-13
+#| echo: false
+learnr2::question(
+  "Commit analysis.qmd with the message below, and push. Compare linear and bootstrap lowess kidney models In the bash Terminal, run git log --oneline -3. CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+a41c90e (HEAD -> main, origin/main) Compare linear and bootstrap lowess kidney models
+2d8f113 Initial commit
+```
+
+###
+
+Computer-age methodology reshapes hypothesis testing just as sharply as regression: when microarrays test thousands of genes at once, a classic single-test *p*-value no longer measures how surprised we should be.
+
+## Leukemia gene 136 and 7,128-gene multiplicity
+
+Cancer genomics studies compare acute lymphoblastic leukemia (`ALL`, `47` patients) with acute myeloid leukemia (`AML`, `25` patients, which carries a poorer prognosis) across `7,128` genes simultaneously. This section tests `gene 136` on its own first and then places it inside all `7,128` two-sample *t*-statistics to expose both multiplicity and failure of the textbook Student-*t* null curve.
+
+### Exercise 1
+
+Download `leukemia_gene136.csv` from `https://github.com/learnr2-tutorials/efron.inference/raw/refs/heads/main/inst/tutorials/algorithms-and-inference/data/leukemia_gene136.csv` into your `data/` directory.
+
+In the bash Terminal, run `ls data`. CP/CR.
+
+```{r}
+#| label: leukemia-gene-136-and-7-128-gene-multiplicity-1
+#| echo: false
+learnr2::question(
+  "Download leukemia_gene136.csv from https://github.com/learnr2-tutorials/efron.inference/raw/refs/heads/main/inst/tutorials/algorithms-and-inference/data/leukemia_gene136.csv into your data/ directory. In the bash Terminal, run ls data. CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+algorithms-and-inference $ ls data
+kidney.csv  leukemia_gene136.csv
+```
+
+###
+
+Extracted from Golub et al.'s (1999) landmark leukemia microarray study, `leukemia_gene136.csv` stores normalized gene-136 activity (`expression`) and clinical subtype (`ALL` versus `AML`) for all `72` patients.
+
+### Exercise 2
+
+Start a new chunk in `analysis.qmd` that reads `data/leukemia_gene136.csv` without column-type messages and summarizes `patients`, `mean_expr`, `sd_expr`, and `median_expr` for each `group`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: leukemia-gene-136-and-7-128-gene-multiplicity-2
+#| echo: false
+learnr2::question(
+  "Start a new chunk in `analysis.qmd` that reads data/leukemia_gene136.csv without column-type messages and summarizes patients, mean_expr, sd_expr, and median_expr for each group. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: leukemia-gene-136-and-7-128-gene-multiplicity-2-answer
+#| echo: true
+read_csv("data/leukemia_gene136.csv", show_col_types = FALSE) |>
+  summarize(
+    patients = n(),
+    mean_expr = mean(expression),
+    sd_expr = sd(expression),
+    median_expr = median(expression),
+    .by = group
+  )
+```
+
+###
+
+Mean expression rises from `0.752` (`SD = 0.275`, median `0.733`) across the `47` `ALL` patients to `0.950` (`SD = 0.243`, median `0.968`) across the `25` `AML` patients, a raw shift of `+0.197` units (`0.75` within-group standard deviations).
+
+### Exercise 3
+
+Compute the classical pooled-variance two-sample *t*-test comparing `AML` minus `ALL` on `data/leukemia_gene136.csv` (`var.equal = TRUE`), displaying `diff_aml_all`, `t_stat`, `df`, `p_value`, `conf_low`, and `conf_high`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: leukemia-gene-136-and-7-128-gene-multiplicity-3
+#| echo: false
+learnr2::question(
+  "Compute the classical pooled-variance two-sample t-test comparing AML minus ALL on data/leukemia_gene136.csv (var.equal = TRUE), displaying diff_aml_all, t_stat, df, p_value, conf_low, and conf_high. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: leukemia-gene-136-and-7-128-gene-multiplicity-3-answer
+#| echo: true
+read_csv("data/leukemia_gene136.csv", show_col_types = FALSE) |>
+  mutate(group = factor(group, levels = c("AML", "ALL"))) |>
+  t.test(expression ~ group, data = _, var.equal = TRUE) |>
+  tidy() |>
+  transmute(
+    diff_aml_all = estimate,
+    t_stat = statistic,
+    df = parameter,
+    p_value = p.value,
+    conf_low = conf.low,
+    conf_high = conf.high
+  )
+```
+
+###
+
+On `70` degrees of freedom, the pooled two-sample statistic reaches `t = 3.01` with two-sided `p = 0.0036` (`95%` CI `[0.0668, 0.328]`). Evaluated as a single pre-specified hypothesis, `p = 0.0036` would routinely be declared strong evidence of elevated `AML` activity.
+
+### Exercise 4
+
+Verify whether non-normality in `gene 136` explains that small *p*-value by running `500` random permutations (`set.seed(1)`) of the `group` labels on `data/leukemia_gene136.csv` and printing `obs_diff`, `perm_se`, and two-sided `perm_p`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: leukemia-gene-136-and-7-128-gene-multiplicity-4
+#| echo: false
+learnr2::question(
+  "Verify whether non-normality in gene 136 explains that small p-value by running 500 random permutations (set.seed(1)) of the group labels on data/leukemia_gene136.csv and printing obs_diff, perm_se, and two-sided perm_p. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: leukemia-gene-136-and-7-128-gene-multiplicity-4-answer
+#| echo: true
+leuk <- read_csv("data/leukemia_gene136.csv", show_col_types = FALSE)
+obs_diff <- mean(leuk$expression[leuk$group == "AML"]) - mean(leuk$expression[leuk$group == "ALL"])
+set.seed(1)
+perm_diffs <- replicate(500, {
+  shuffled <- sample(leuk$group)
+  mean(leuk$expression[shuffled == "AML"]) - mean(leuk$expression[shuffled == "ALL"])
+})
+tibble(
+  obs_diff = obs_diff,
+  perm_se = sd(perm_diffs),
+  perm_p = mean(abs(perm_diffs) >= abs(obs_diff))
+)
+```
+
+###
+
+Randomly shuffling labels confirms the single-gene result (`perm_se = 0.0667`, two-sided `perm_p = 0.0020`). The inferential trap is not Gaussian distributional shape for `gene 136`—it is hunting across thousands of candidate genes at once.
+
+### Exercise 5
+
+Download `leukemia_tstats.csv` from `https://github.com/learnr2-tutorials/efron.inference/raw/refs/heads/main/inst/tutorials/algorithms-and-inference/data/leukemia_tstats.csv` into your `data/` directory.
+
+In the bash Terminal, run `ls data`. CP/CR.
+
+```{r}
+#| label: leukemia-gene-136-and-7-128-gene-multiplicity-5
+#| echo: false
+learnr2::question(
+  "Download leukemia_tstats.csv from https://github.com/learnr2-tutorials/efron.inference/raw/refs/heads/main/inst/tutorials/algorithms-and-inference/data/leukemia_tstats.csv into your data/ directory. In the bash Terminal, run ls data. CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+algorithms-and-inference $ ls data
+kidney.csv  leukemia_gene136.csv  leukemia_tstats.csv
+```
+
+###
+
+Each of the `7,128` rows in `leukemia_tstats.csv` stores one gene's `ALL` mean, `AML` mean, and pooled two-sample `t_stat` (`AML` minus `ALL`) across the same `72` leukemia patients.
+
+### Exercise 6
+
+Replace the code in your working chunk to read `data/leukemia_tstats.csv` and summarize `n_genes`, `mean_t`, `sd_t`, `theoretical_t70_sd` (`sqrt(70 / 68)`), `n_exceeding_gene136` (genes with `t_stat > 3.01401`), `pct_exceeding_gene136`, and `n_exceeding_fdr_cut` (genes with `abs(t_stat) > 6.16`). Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: leukemia-gene-136-and-7-128-gene-multiplicity-6
+#| echo: false
+learnr2::question(
+  "Replace the code in your working chunk to read data/leukemia_tstats.csv and summarize n_genes, mean_t, sd_t, theoretical_t70_sd (sqrt(70 / 68)), n_exceeding_gene136 (genes with t_stat > 3.01401), pct_exceeding_gene136, and n_exceeding_fdr_cut (genes with abs(t_stat) > 6.16). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: leukemia-gene-136-and-7-128-gene-multiplicity-6-answer
+#| echo: true
+read_csv("data/leukemia_tstats.csv", show_col_types = FALSE) |>
+  summarize(
+    n_genes = n(),
+    mean_t = mean(t_stat),
+    sd_t = sd(t_stat),
+    theoretical_t70_sd = sqrt(70 / 68),
+    n_exceeding_gene136 = sum(t_stat > 3.01401),
+    pct_exceeding_gene136 = mean(t_stat > 3.01401),
+    n_exceeding_fdr_cut = sum(abs(t_stat) > 6.16)
+  )
+```
+
+###
+
+Seen inside all `7,128` candidates, `gene 136` looks ordinary: `414` other genes (`5.81%`) have an even larger positive `t_stat` (`841` two-sided with `|t| > 3.014`), whereas only `94` two-sided genes (`46` positive) clear the stringent `6.16` false-discovery-rate cutoff. Even more striking, the empirical spread across genes (`sd_t = 2.15`) is more than double the textbook $t_{70}$ null standard deviation (`1.015`).
+
+### Exercise 7
+
+Describe out loud what that `7,128`-gene summary table reveals about `gene 136` and about the spread of `t_stat` compared with the theoretical $t_{70}$ distribution.
+
+```{r}
+#| label: leukemia-gene-136-and-7-128-gene-multiplicity-7
+#| echo: false
+learnr2::question(
+  "Describe out loud what that 7,128-gene summary table reveals about gene 136 and about the spread of t_stat compared with the theoretical t70 distribution.",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+Across all `7,128` genes, `414` genes (`5.8%`) exceed gene 136's `t = 3.014` in the positive tail alone, and only `94` genes have `|t|` above the `6.16` false-discovery threshold. Meanwhile, the empirical standard deviation of the `t`-statistics is `2.15`, more than twice the theoretical $t_{70}$ standard deviation of `1.015`.
+
+###
+
+Two distinct forces inflate `7,128`-gene microarray histograms simultaneously: thousands of null candidates generate extreme values by chance, and unmodeled batch or patient correlations widen even truly null genes beyond textbook Student-*t* limits.
+
+### Exercise 8
+
+Quantify how sharply empirical tail counts depart from textbook $t_{70}$ expectations across four two-sided thresholds: `c(2.00, 3.014, 4.50, 6.16)`. Replace the code in that chunk to display `cutoff`, `observed_genes`, `expected_under_t70` (`7128 * 2 * pt(-cutoff, df = 70)`), and `obs_to_expected_ratio`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: leukemia-gene-136-and-7-128-gene-multiplicity-8
+#| echo: false
+learnr2::question(
+  "Quantify how sharply empirical tail counts depart from textbook t70 expectations across four two-sided thresholds: c(2.00, 3.014, 4.50, 6.16). Replace the code in that chunk to display cutoff, observed_genes, expected_under_t70 (7128 * 2 * pt(-cutoff, df = 70)), and obs_to_expected_ratio. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: leukemia-gene-136-and-7-128-gene-multiplicity-8-answer
+#| echo: true
+t_df <- read_csv("data/leukemia_tstats.csv", show_col_types = FALSE)
+tibble(cutoff = c(2.00, 3.014, 4.50, 6.16)) |>
+  mutate(
+    observed_genes = map_int(cutoff, ~ sum(abs(t_df$t_stat) > .x)),
+    expected_under_t70 = round(nrow(t_df) * 2 * pt(-cutoff, df = 70), 2),
+    obs_to_expected_ratio = round(observed_genes / (nrow(t_df) * 2 * pt(-cutoff, df = 70)), 1)
+  )
+```
+
+###
+
+Under pure independent $t_{70}$ noise, `25.6` genes out of `7,128` would exceed `|t| = 3.014` by luck alone (`842` observed, `32.9` times null expectation), whereas only `0.0029` genes are expected past `6.16` (`94` observed).
+
+### Exercise 9
+
+Build a rough histogram (`binwidth = 0.5`) of `t_stat` across all `7,128` genes in `data/leukemia_tstats.csv`, overlaying the expected null count curve (`7128 * 0.5 * dt(x, df = 70)`) and a dashed vertical line at `3.014`. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: leukemia-gene-136-and-7-128-gene-multiplicity-9
+#| echo: false
+learnr2::question(
+  "Build a rough histogram (binwidth = 0.5) of t_stat across all 7,128 genes in data/leukemia_tstats.csv, overlaying the expected null count curve (7128 * 0.5 * dt(x, df = 70)) and a dashed vertical line at 3.014. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: leukemia-gene-136-and-7-128-gene-multiplicity-9-answer
+#| echo: true
+#| fig-alt: "Histogram of 7,128 two-sample leukemia t-statistics (-10 to +14, binwidth 0.5) overlaid with the theoretical t70 expected count curve peaking near 1,400 and a dashed line at 3.014. The empirical histogram peaks much lower (around 780 genes per bin) and spreads far wider across the center and tails than the narrow theoretical t70 curve."
+read_csv("data/leukemia_tstats.csv", show_col_types = FALSE) |>
+  ggplot(aes(x = t_stat)) +
+  geom_histogram(binwidth = 0.5, fill = "gray75", color = "white") +
+  stat_function(fun = ~ 7128 * 0.5 * dt(.x, df = 70), color = "firebrick", linewidth = 0.9) +
+  geom_vline(xintercept = 3.014, linetype = "dashed")
+```
+
+###
+
+Look at the center near `t = 0`, where non-differential genes dominate: the theoretical $t_{70}$ curve towers near `1,410` genes per bin while the actual histogram peaks near `780`, proving that even the central null core is substantially wider than textbook Student-*t* theory predicts.
+
+### Exercise 10
+
+Polish that `7,128`-gene histogram into a finished graphic (`xlim(-10, 10)`, `binwidth = 0.5`). Overlay the scaled $t_{70}$ theoretical null curve, mark `Gene 136 (t = 3.01)` and the two-sided false-discovery thresholds (`±6.16`) with labeled or styled vertical lines, format the y-axis with `label_comma()`, apply `theme_minimal()`, and add a clear title, a takeaway subtitle citing the `414` genes exceeding `t = 3.01` and the `2.15` empirical SD, readable axis labels, and a source caption (`7,119` of `7,128` genes inside `[-10, 10]`). Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: leukemia-gene-136-and-7-128-gene-multiplicity-10
+#| echo: false
+learnr2::question(
+  "Polish that 7,128-gene histogram into a finished graphic (xlim(-10, 10), binwidth = 0.5). Overlay the scaled t70 theoretical null curve, mark Gene 136 (t = 3.01) and the two-sided false-discovery thresholds (+/-6.16) with labeled or styled vertical lines, format the y-axis with label_comma(), apply theme_minimal(), and add a clear title, a takeaway subtitle citing the 414 genes exceeding t = 3.01 and the 2.15 empirical SD, readable axis labels, and a source caption (7,119 of 7,128 genes inside [-10, 10]). Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: leukemia-gene-136-and-7-128-gene-multiplicity-10-answer
+#| echo: true
+#| fig-alt: "Histogram of two-sample t-statistics between -10 and +10 across 7,119 of 7,128 leukemia genes (binwidth 0.5), overlaid with a tall red Student-t (df = 70) theoretical null curve, a dashed blue line at Gene 136 (t = 3.01), and dotted purple lines at the +/-6.16 false-discovery cutoffs. Four hundred fourteen genes surpass t = 3.01, and the empirical distribution (SD = 2.15) is roughly twice as wide as the theoretical t70 null."
+read_csv("data/leukemia_tstats.csv", show_col_types = FALSE) |>
+  filter(between(t_stat, -10, 10)) |>
+  ggplot(aes(x = t_stat)) +
+  geom_histogram(binwidth = 0.5, fill = "#cbd5e0", color = "white") +
+  stat_function(
+    fun = ~ 7128 * 0.5 * dt(.x, df = 70),
+    color = "#c53030",
+    linewidth = 1
+  ) +
+  geom_vline(xintercept = 3.014, linetype = "dashed", color = "#2b6cb0", linewidth = 0.8) +
+  geom_vline(xintercept = c(-6.16, 6.16), linetype = "dotted", color = "#6b46c1", linewidth = 0.8) +
+  annotate("text", x = 3.25, y = 1150, label = "Gene 136\n(t = 3.01)", hjust = 0, size = 3.1, color = "#2b6cb0") +
+  annotate("text", x = 6.35, y = 850, label = "FDR cut\n(t = 6.16)", hjust = 0, size = 3.1, color = "#6b46c1") +
+  scale_y_continuous(labels = label_comma()) +
+  theme_minimal() +
+  labs(
+    title = "Two-Sample Leukemia t-Statistics Across 7,128 Microarray Genes",
+    subtitle = "414 genes exceed Gene 136 (t = 3.01), and empirical spread (SD = 2.15)\ndoubles the narrow Student-t70 null curve",
+    x = "Pooled Two-Sample t-Statistic (AML Minus ALL)",
+    y = "Number of Genes per 0.5-Unit Bin",
+    caption = "Source: Golub et al. (1999) acute leukemia microarray study (7,119 of 7,128 genes in [-10, 10]; 9 extreme genes outside)"
+  )
+```
+
+###
+
+False-discovery-rate theory (developed fully in Chapter 15) blends frequentist, Bayesian, and empirical Bayes ideas to estimate an empirical null directly from the central peak of all `7,128` genes, pushing the reliable discovery threshold out to `|t| > 6.16`.
+
+### Exercise 11
+
+Describe out loud what your finished `7,128`-gene leukemia graphic shows.
+
+```{r}
+#| label: leukemia-gene-136-and-7-128-gene-multiplicity-11
+#| echo: false
+learnr2::question(
+  "Describe out loud what your finished 7,128-gene leukemia graphic shows.",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+The histogram displays two-sample `t`-statistics (`AML` minus `ALL`) across `7,119` of the `7,128` leukemia genes between `-10` and `+10`, compared against the tall red theoretical $t_{70}$ null curve. Gene 136 at `t = 3.01` sits well inside the right tail with `414` genes above it, the empirical histogram (`SD = 2.15`) is roughly twice as wide as the textbook Student-*t* curve, and only extreme genes beyond `±6.16` clear the false-discovery cutoff.
+
+###
+
+New algorithms such as local regression, neural networks, and boosting often originate in applied science or engineering, and statistical inference completes the cycle by establishing their uncertainty and false-positive limits.
+
+## Summary
+
+This tutorial covered Chapter 1: Algorithms and Inference from [*Computer Age Statistical Inference: Algorithms, Evidence, and Data Science*](https://hastie.su.domains/CASI/) by Bradley Efron and Trevor Hastie. You have learned how statistical algorithms and inferential accuracy checks work together by comparing least-squares regression against bootstrap-calibrated local smoothing on volunteer kidney fitness and auditing a single leukemia gene *t*-test against all `7,128` microarray candidates.
+
+For deeper background on the methods introduced in this chapter, read William S. Cleveland's [*Robust Locally Weighted Regression and Smoothing Scatterplots*](https://doi.org/10.1080/01621459.1979.10481038) in the *Journal of the American Statistical Association* and Todd R. Golub et al.'s [*Molecular Classification of Cancer: Class Discovery and Class Prediction by Gene Expression Monitoring*](https://doi.org/10.1126/science.286.5439.531) in *Science*.
+
+### Exercise 1
+
+Render one last time. Commit and push.
+
+Open your repo on GitHub, click `analysis.qmd`, and paste the URL of that page below.
+
+```{r}
+#| label: summary-1
+#| echo: false
+learnr2::question(
+  "Render one last time. Commit and push. Open your repo on GitHub, click analysis.qmd, and paste the URL of that page below.",
+  type = "reflection_editable",
+  show_text = FALSE
+)
+```
+
+###
+
+Your answer should look like `https://github.com/your-github-username/algorithms-and-inference/blob/main/analysis.qmd`.
+
+###
+
+Your completed page contrasts two hallmarks of computer-age inference: `250` bootstrap resamples quantifying local-regression uncertainty on `157` kidney donors without algebraic formulas, and `7,128` parallel gene statistics exposing why single-test *p*-values fail under large-scale screening.
+
+### Exercise 2
+
+Publish your analysis to GitHub Pages. In a bash Terminal, run:
+
+```bash
+quarto publish gh-pages analysis.qmd
+```
+
+Paste the URL of your published page.
+
+```{r}
+#| label: summary-2
+#| echo: false
+learnr2::question(
+  "Publish your analysis to GitHub Pages. In a bash Terminal, run: quarto publish gh-pages analysis.qmd Paste the URL of your published page.",
+  type = "reflection_editable",
+  show_text = FALSE
+)
+```
+
+###
+
+Your answer should look like `https://your-github-username.github.io/algorithms-and-inference/`.
+
+###
+
+Throughout modern data science, algorithmic invention acts as the hare and statistical inference acts as the tortoise that catches up to establish accuracy, calibration, and error control.
+
+## Your Answers
+
+```{r}
+#| label: your-answers-1
+#| echo: false
+learnr2::question(
+  "How many minutes, approximately, did it take you to complete this
+  tutorial? For example, an hour and a half would be 90 minutes.",
+  type = "reflection_editable",
+  validate = "integer"
+)
+```
+
+```{r}
+#| label: your-answers-2
+#| echo: false
+learnr2::download_answers_button(filename_prefix = "algorithms-and-inference")
+```

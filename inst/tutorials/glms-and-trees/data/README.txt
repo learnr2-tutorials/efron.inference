@@ -1,0 +1,1 @@
+spam.csv: Hewlett-Packard Labs email classification dataset (4,601 emails, binary spam indicator, official CASI testid indicator for 1,536 test and 3,065 training emails, and 57 word, character, and capital-run predictors), copied from https://hastie.su.domains/CASI_files/DATA/SPAM.csv (Hopkins et al. 1999; Efron and Hastie 2016, Chapters 8, 12, 16, and 17).
