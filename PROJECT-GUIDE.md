@@ -112,12 +112,11 @@ statistical inference.
   `system.file(..., package = "efron.inference")`. Keep bootstrap and
   permutation resamples around `200` to `500` and ensemble fits compact
   so every tutorial renders in under 15 seconds with no `cache: true`.
-- **Voice questions:** Every tutorial instructs students in the
-  Introduction to open the tutorial in Chrome or Edge and includes 4 to
-  5 spoken reflection questions
-  (`allow_audio = TRUE, allow_text = FALSE, max_seconds = 45`)
-  describing newly created graphics, summary tables, and recent
-  knowledge drops.
+- **Voice questions:** every tutorial has three
+  (`allow_audio = TRUE, allow_text = FALSE, max_seconds = 45`), usually
+  one after each topic’s finished plot and one on a recent knowledge
+  drop. The Introduction tells students to open the tutorial in Chrome
+  or Edge.
 - **Help-page exercises:** Each of the first two tutorials (Chapters 1
   and 2) has exactly one help-page exercise (`?<function>`); Chapters 3
   to 21 have none.
