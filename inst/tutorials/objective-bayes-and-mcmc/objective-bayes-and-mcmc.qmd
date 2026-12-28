@@ -1262,7 +1262,7 @@ Unsorted, the African American panel looks like a sawtooth, and the person label
 
 ### Exercise 10
 
-Improve the plot. Show the panels in a fixed order with their group sizes, sort the people in each panel by their main cluster share, show the y-axis as percentages, and hide the person labels. Put the legend on top and add a title, a subtitle that states the main finding, axis labels, a source caption, and a minimal theme. Render.
+Improve the plot. Show the panels in a fixed order with their group sizes, sort the people in each panel by their main cluster share, and hide the person labels. Add a title, a subtitle with the main finding, axis labels, a source caption, and a minimal theme. Render.
 
 Take a screenshot of the plot in your rendered page and paste it below.
 
@@ -1270,7 +1270,7 @@ Take a screenshot of the plot in your rendered page and paste it below.
 #| label: gibbs-sampling-and-population-admixture-mcmc-10
 #| echo: false
 learnr2::question(
-  "Improve the plot. Show the panels in a fixed order with their group sizes, sort the people in each panel by their main cluster share, show the y-axis as percentages, and hide the person labels. Put the legend on top and add a title, a subtitle that states the main finding, axis labels, a source caption, and a minimal theme. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  "Improve the plot. Show the panels in a fixed order with their group sizes, sort the people in each panel by their main cluster share, and hide the person labels. Add a title, a subtitle with the main finding, axis labels, a source caption, and a minimal theme. Render. Take a screenshot of the plot in your rendered page and paste it below.",
   type = "reflection",
   allow_image = TRUE,
   allow_text = FALSE,
