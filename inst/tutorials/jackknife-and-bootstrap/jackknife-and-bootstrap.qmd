@@ -41,9 +41,7 @@ learnr2::student_info()
 
 ## Introduction
 
-This tutorial covers Chapter 10: The Jackknife and the Bootstrap from [*Computer Age Statistical Inference: Algorithms, Evidence, and Data Science*](https://hastie.su.domains/CASI/) by Bradley Efron and Trevor Hastie. You will learn how leave-one-out jackknife derivatives and bootstrap resampling automate standard-error estimation across volunteer kidney local smoothing, five-exam student eigenratios, non-smooth sample quantiles, and parametric exponential-family density fits.
-
-Open this tutorial in Chrome or Edge so voice recording works.
+This tutorial covers Chapter 10: The Jackknife and the Bootstrap from [*Computer Age Statistical Inference: Algorithms, Evidence, and Data Science*](https://hastie.su.domains/CASI/) by Bradley Efron and Trevor Hastie. You will compare jackknife and bootstrap standard errors on kidney donors, exam scores, and sample quantiles, and use parametric models to sharpen the bootstrap. Open this tutorial in Chrome or Edge, so that its voice questions work.
 
 ### Exercise 1
 
@@ -81,7 +79,7 @@ analysis_files
 
 ###
 
-Exact closed-form standard errors exist for sample averages and linear regressions, while Taylor-series delta approximations grow formidable even for routine nonlinear summaries. Quenouille and Tukey's jackknife (`1956`–`1958`) and Efron's bootstrap (`1979`) replaced bespoke algebraic derivatives with automated recomputation on the observed sample.
+Exact standard errors exist for averages and linear regressions, but formulas for other statistics quickly get hard. The jackknife, from the 1950s, and the bootstrap, from 1979, replace that algebra by recomputing the statistic on altered versions of the sample.
 
 ### Exercise 2
 
@@ -112,7 +110,7 @@ library(scales)
 
 ###
 
-Loading **MASS** first supplies multivariate normal simulation without masking **dplyr**, while **tidyverse** attaches **[readr](https://readr.tidyverse.org/)**, **[tidyr](https://tidyr.tidyverse.org/)**, **[purrr](https://purrr.tidyverse.org/)**, and **[ggplot2](https://ggplot2.tidyverse.org/)**. **CASIdata** ships companion datasets from the book, **boot** orchestrates nonparametric and parametric resampling workflows, and **scales** formats plot axes.
+**MASS** simulates multivariate normal data, and **boot** runs nonparametric and parametric resampling. **CASIdata** holds the book's companion datasets, including `student_score`.
 
 ### Exercise 3
 
@@ -139,11 +137,11 @@ analysis.html  analysis.qmd  data
 
 ###
 
-Both the jackknife and the bootstrap wrap a master algorithm around any estimator $\hat{\theta} = s(x)$ computed on an independent sample $x = (x_1, \dots, x_n)$. Rather than deriving a new variance formula for each algorithm $s(\cdot)$, the computer re-evaluates $s(\cdot)$ across deleted or resampled datasets directly.
+Both methods wrap one master algorithm around any estimator computed from an independent sample. Instead of deriving a new variance formula, the computer recomputes the estimator on deleted or resampled datasets.
 
 ## Eigenratio resampling and influence functions on student scores
 
-Given an estimator $\hat{\theta} = s(x)$, the leave-one-out jackknife removes one observation at a time to form $\hat{\theta}_{(i)} = s(x_{(i)})$ and scales their spread by $\widehat{\text{se}}_{\text{jack}} = \sqrt{\frac{n - 1}{n} \sum_{i = 1}^n (\hat{\theta}_{(i)} - \hat{\theta}_{(\cdot)})^2}$, whereas the nonparametric bootstrap draws size-$n$ samples $x^*$ with replacement from the empirical distribution $\hat{F}$. This section tests where those two standard errors agree and diverge on `157` volunteer kidney donors before comparing jackknife, nonparametric bootstrap, parametric normal bootstrap, and empirical influence diagnostics on the `22`-student five-exam eigenratio.
+The jackknife recomputes a statistic with one observation left out at a time, while the bootstrap recomputes it on samples drawn with replacement. This section compares the two on 157 kidney donors and on an eigenratio from the exam scores of 22 students.
 
 ### Exercise 1
 
@@ -170,11 +168,11 @@ kidney.csv
 
 ###
 
-Collected in Dr. Brian Myers's Stanford nephrology laboratory, `kidney.csv` pairs volunteer donor `age` (`18` to `88` years) with a composite renal filtration score `tot` across `n = 157` healthy adults, treating each pair $(x_i, y_i)$ as one draw from a bivariate distribution $F$ in the plane.
+`kidney.csv` comes from Dr. Brian Myers's nephrology lab at Stanford and pairs the `age` of 157 healthy volunteers with `tot`, a composite score of kidney function. Each pair counts as one draw from a distribution in the plane.
 
 ### Exercise 2
 
-Add a new chunk to `analysis.qmd` that reads `data/kidney.csv` without column-type messages and compares three standard-error estimates for two smooth statistics—`mean(tot)` and `cor(age, tot)`—displaying `statistic`, `estimate`, `analytic_se` (`sd(tot) / sqrt(n)` for the mean and the bivariate fourth-moment plug-in Taylor formula $\widehat{\text{se}}_{\text{taylor}}$ for the correlation), leave-one-out `jack_se`, and `250`-resample nonparametric `boot_se` (`boot()` with `set.seed(1)`), all rounded to `3` decimal places. Render.
+Add a new chunk that reads `data/kidney.csv`, with no column-type message, and compares three standard errors for the mean of `tot` and the correlation of `age` and `tot`: a formula, the jackknife, and 250 bootstrap resamples with `set.seed(1)`. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -182,7 +180,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: eigenratio-resampling-and-influence-functions-on-student-scores-2
 #| echo: false
 learnr2::question(
-  "Add a new chunk to analysis.qmd that reads data/kidney.csv without column-type messages and compares three standard-error estimates for two smooth statistics---mean(tot) and cor(age, tot)---displaying statistic, estimate, analytic_se (sd(tot) / sqrt(n) for the mean and the bivariate fourth-moment plug-in Taylor formula se_hat_taylor for the correlation), leave-one-out jack_se, and 250-resample nonparametric boot_se (boot() with set.seed(1)), all rounded to 3 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Add a new chunk that reads data/kidney.csv, with no column-type message, and compares three standard errors for the mean of tot and the correlation of age and tot: a formula, the jackknife, and 250 bootstrap resamples with set.seed(1). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -223,11 +221,11 @@ tibble(
 
 ###
 
-Tukey chose the $(n - 1) / n$ prefactor in $\widehat{\text{se}}_{\text{jack}}$ specifically so that $\hat{\theta}_{(i)} - \hat{\theta}_{(\cdot)} = (\bar{x} - x_i) / (n - 1)$ reproduces the textbook sample-mean standard error `0.175` identically. On the smooth correlation $r = -0.572$, the automatic jackknife (`0.058`) and `250`-draw bootstrap (`0.060`) match the six-term fourth-moment Taylor formula (`0.057`) without requiring a line of calculus.
+For the mean, the jackknife reproduces the textbook standard error, 0.175, exactly. For the correlation of -0.572, the jackknife and the bootstrap match the Taylor-series formula without any calculus.
 
 ### Exercise 3
 
-Now test the jackknife against the bootstrap on a locally nonsmooth algorithm: replace the code in that chunk to evaluate `lowess(age, tot, f = 1/3)` in base **[stats](https://stat.ethz.ch/R-manual/R-devel/library/stats/html/00Index.html)** at eight benchmark ages `c(20, 25, 30, 40, 50, 60, 70, 80)` (`approx(..., ties = mean, rule = 2)`), displaying `age`, `lowess_fit`, leave-one-out `jack_se`, `250`-resample nonparametric `boot_se` (`set.seed(1)`), and `jack_to_boot` (`jack_se / boot_se`), rounding the first three columns to `3` decimal places and `jack_to_boot` to `2`. Render.
+Replace the code to fit a lowess curve of `tot` on `age` with a span of 1/3, and compare its jackknife and bootstrap standard errors at ages 20, 25, 30, 40, 50, 60, 70, and 80. Use 250 resamples and `set.seed(1)`. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -235,7 +233,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: eigenratio-resampling-and-influence-functions-on-student-scores-3
 #| echo: false
 learnr2::question(
-  "Now test the jackknife against the bootstrap on a locally nonsmooth algorithm: replace the code in that chunk to evaluate lowess(age, tot, f = 1/3) in base stats at eight benchmark ages c(20, 25, 30, 40, 50, 60, 70, 80) (approx(..., ties = mean, rule = 2)), displaying age, lowess_fit, leave-one-out jack_se, 250-resample nonparametric boot_se (set.seed(1)), and jack_to_boot (jack_se / boot_se), rounding the first three columns to 3 decimal places and jack_to_boot to 2. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code to fit a lowess curve of tot on age with a span of 1/3, and compare its jackknife and bootstrap standard errors at ages 20, 25, 30, 40, 50, 60, 70, and 80. Use 250 resamples and set.seed(1). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -269,11 +267,11 @@ tibble(
 
 ###
 
-Look straight at `age = 25`: while `jack_se` tracks `boot_se` within `9%` across ages `30` through `80` (`0.238` vs `0.262` at age `30`, `0.322` vs `0.307` at age `50`), it spikes wildly to `0.923` at age `25`—`2.34` times the `0.395` bootstrap standard error! Dropping a single donor shifts discrete `1/3`-span neighborhood cutoffs and robustness weights around age `25`, inflating local finite-difference slopes far beyond true global sampling variability.
+The jackknife roughly matches the bootstrap at most ages, but at age 25 it is 2.34 times as large. Dropping one donor shifts the lowess neighborhoods there, which exaggerates the jackknife's estimate.
 
 ### Exercise 4
 
-Turn to `student_score` in **CASIdata** (`data(student_score, package = "CASIdata")`, `22` students tested on `mech`, `vecs`, `alg`, `analy`, and `stat`) to examine a genuinely nonlinear multivariate statistic: the principal-component eigenratio $\hat{\theta} = \hat{\lambda}_1 / \sum_{j = 1}^5 \hat{\lambda}_j$. Replace the code in that chunk to compute the ordered eigenvalues of `cor(student_score)` and `cov(student_score)`, displaying `component` (`1` to `5`), `cor_eig`, `cor_share`, `cor_cum`, and `cov_share` rounded to `3` decimal places. Render.
+Replace the code to load `student_score` from **CASIdata**, with 22 students' scores on five exams, and show the eigenvalues of its correlation matrix with each one's share and cumulative share. Add the shares from the covariance matrix. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -281,7 +279,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: eigenratio-resampling-and-influence-functions-on-student-scores-4
 #| echo: false
 learnr2::question(
-  "Turn to student_score in CASIdata (data(student_score, package = \"CASIdata\"), 22 students tested on mech, vecs, alg, analy, and stat) to examine a genuinely nonlinear multivariate statistic: the principal-component eigenratio theta_hat = lambda_hat_1 / sum_{j=1}^5 lambda_hat_j. Replace the code in that chunk to compute the ordered eigenvalues of cor(student_score) and cov(student_score), displaying component (1 to 5), cor_eig, cor_share, cor_cum, and cov_share rounded to 3 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code to load student_score from CASIdata, with 22 students' scores on five exams, and show the eigenvalues of its correlation matrix with each one's share and cumulative share. Add the shares from the covariance matrix. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -307,11 +305,11 @@ tibble(
 
 ###
 
-Across the `5 x 5` sample correlation matrix (`sum = 5.000`), the leading eigenvalue `3.463` accounts for an eigenratio of $\hat{\theta} = 0.693$ (`0.699` on the unstandardized covariance matrix), while the remaining four components trail off from `0.132` down to `0.039`. Nearly `70%` of standardized variation across all five closed-book and open-book mathematics exams compresses into a single linear combination.
+The first eigenvalue, 3.463, takes 0.693 of the total, so nearly 70% of the variation across the five exams falls along one combination. This share, the eigenratio, is the statistic whose accuracy we want.
 
 ### Exercise 5
 
-Assess the accuracy of that correlation-matrix eigenratio $\hat{\theta} = 0.693$ under three distinct resampling plans: the `22`-drop leave-one-out jackknife, `500` nonparametric bootstrap replications (`boot()` with `set.seed(1)`), and `500` multivariate-normal parametric bootstrap replications simulating $x^* \sim N_5(\hat{\mu}, \hat{\Sigma}_{\text{MLE}})$ via `mvrnorm()` (`set.seed(1)`, with $\hat{\Sigma}_{\text{MLE}} = \frac{21}{22} S$). Replace the code in that chunk to display `method`, `replications`, `estimate`, `mean_rep`, `se`, and `iqr_rep`, rounding the four numeric summary columns to `3` decimal places. Render.
+Replace the code to estimate the standard error of that eigenratio three ways: the jackknife, 500 nonparametric bootstrap resamples, and 500 parametric bootstrap samples from a multivariate normal fit by maximum likelihood. Use `set.seed(1)` for each bootstrap. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -319,7 +317,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: eigenratio-resampling-and-influence-functions-on-student-scores-5
 #| echo: false
 learnr2::question(
-  "Assess the accuracy of that correlation-matrix eigenratio theta_hat = 0.693 under three distinct resampling plans: the 22-drop leave-one-out jackknife, 500 nonparametric bootstrap replications (boot() with set.seed(1)), and 500 multivariate-normal parametric bootstrap replications simulating x* ~ N_5(mu_hat, Sigma_hat_MLE) via mvrnorm() (set.seed(1), with Sigma_hat_MLE = (21 / 22) * S). Replace the code in that chunk to display method, replications, estimate, mean_rep, se, and iqr_rep, rounding the four numeric summary columns to 3 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code to estimate the standard error of that eigenratio three ways: the jackknife, 500 nonparametric bootstrap resamples, and 500 parametric bootstrap samples from a multivariate normal fit by maximum likelihood. Use set.seed(1) for each bootstrap. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -360,44 +358,19 @@ tibble(
 
 ###
 
-Standard errors step systematically downward across the three rows: `0.083` under the leave-one-out jackknife (illustrating Efron and Stein's `1981` upward-bias theorem for jackknife variance), `0.076` under `500` nonparametric bootstrap draws, and `0.070` under `500` multivariate-normal parametric bootstrap draws. Notice too that raw `loo_theta` values cluster tightly (`iqr_rep = 0.014`) only because each drop alters weight by $1 / 21$, which the $\sqrt{(n - 1) / n \cdot \sum}$ prefactor rescales back to full-sample uncertainty.
+The standard errors step down from 0.083 for the jackknife to 0.076 for the nonparametric bootstrap and 0.070 for the parametric one. The jackknife's estimate tends to run high, as Efron and Stein showed.
 
 ### Exercise 6
 
-Record a spoken explanation describing what that three-method eigenratio table shows for the standard errors and replication means across the jackknife, nonparametric bootstrap, and parametric multivariate-normal bootstrap.
+Replace the code to compare how far jackknife and bootstrap weight vectors move from equal weights on the 22 students, using 500 multinomial draws with `set.seed(1)`. Add the jackknife standard error and that of the infinitesimal jackknife. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
 ```{r}
 #| label: eigenratio-resampling-and-influence-functions-on-student-scores-6
 #| echo: false
 learnr2::question(
-  "Record a spoken explanation describing what that three-method eigenratio table shows for the standard errors and replication means across the jackknife, nonparametric bootstrap, and parametric multivariate-normal bootstrap.",
-  type = "reflection",
-  allow_audio = TRUE,
-  allow_text = FALSE,
-  max_seconds = 45,
-  show_text = FALSE
-)
-```
-
-###
-
-For the observed correlation eigenratio of `0.693`, the leave-one-out jackknife produces the largest standard error at `0.083`, the `500`-draw nonparametric bootstrap gives `0.076`, and the `500`-draw multivariate-normal parametric bootstrap gives the smallest standard error at `0.070`. Replication means stay close to the sample estimate across all three plans (`0.693`, `0.691`, and `0.685`), while the two bootstrap distributions span interquartile ranges near `0.10`.
-
-###
-
-Parametric families act as statistical regularizers that smooth out extreme observations before resampling: simulating from $N_5(\hat{\mu}, \hat{\Sigma}_{\text{MLE}})$ trims `se` from `0.076` to `0.070`, yet that discount is suspect if one outlying student inflates the empirical correlation structure.
-
-### Exercise 7
-
-Compare the geometry of jackknife and bootstrap weight vectors on the `22`-student resampling simplex $S_{22} = \{P \ge 0 : \sum_{i = 1}^{22} P_i = 1\}$ around uniform weight $P_0 = (1/22, \dots, 1/22)'$. Replace the code in that chunk to compute `jack_step_dist` ($\|P_{(i)} - P_0\| = 1 / \sqrt{n(n - 1)}$), `boot_rms_theory` ($\sqrt{(n - 1) / n^2}$), `boot_rms_emp` across `500` multinomial vectors `rmultinom(500, n, P0) / n` (`set.seed(1)`), `step_ratio` (`boot_rms_theory / jack_step_dist`), `jack_se`, and Jaeckel's infinitesimal-jackknife `inf_jack_se` evaluated on weighted correlation matrices `cov.wt(student_score, wt = w, cor = TRUE)$cor` along $P_i(\epsilon) = (1 - \epsilon) P_0 + \epsilon P_{(i)}$ at $\epsilon = 10^{-4}$ (rounding `step_ratio` to `2` decimal places and the other five columns to `4`). Render.
-
-In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
-
-```{r}
-#| label: eigenratio-resampling-and-influence-functions-on-student-scores-7
-#| echo: false
-learnr2::question(
-  "Compare the geometry of jackknife and bootstrap weight vectors on the 22-student resampling simplex S_22 = {P >= 0 : sum_{i=1}^{22} P_i = 1} around uniform weight P_0 = (1/22, ..., 1/22)'. Replace the code in that chunk to compute jack_step_dist (||P_(i) - P_0|| = 1 / sqrt(n * (n - 1))), boot_rms_theory (sqrt((n - 1) / n^2)), boot_rms_emp across 500 multinomial vectors rmultinom(500, n, P_0) / n (set.seed(1)), step_ratio (boot_rms_theory / jack_step_dist), jack_se, and Jaeckel's infinitesimal-jackknife inf_jack_se evaluated on weighted correlation matrices cov.wt(student_score, wt = w, cor = TRUE)$cor along P_i(epsilon) = (1 - epsilon) * P_0 + epsilon * P_(i) at epsilon = 1e-4 (rounding step_ratio to 2 decimal places and the other five columns to 4). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code to compare how far jackknife and bootstrap weight vectors move from equal weights on the 22 students, using 500 multinomial draws with set.seed(1). Add the jackknife standard error and that of the infinitesimal jackknife. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -406,7 +379,7 @@ learnr2::question(
 ###
 
 ```{r}
-#| label: eigenratio-resampling-and-influence-functions-on-student-scores-7-answer
+#| label: eigenratio-resampling-and-influence-functions-on-student-scores-6-answer
 #| echo: true
 data(student_score, package = "CASIdata")
 n <- nrow(student_score)
@@ -443,17 +416,17 @@ tibble(
 
 ###
 
-On $S_{22}$, each jackknife point $P_{(i)}$ sits only `0.0465` Euclidean units from uniform weight $P_0$, whereas a multinomial bootstrap vector $P^* = N / n$ steps `4.48` times farther (`0.2083` theoretical, `0.2089` empirical, scaling as $\sqrt{n - 1}$). Because $\widehat{\text{se}}_{\text{jack}} = \sqrt{\sum D_i^2 / n^2}$ averages finite-difference directional slopes $D_i = (S(P_{(i)}) - S(P_0)) / \|P_{(i)} - P_0\|$ right around $P_0$ (approaching Jaeckel's exact tangent slope `inf_jack_se = 0.0718` as $\epsilon \to 0$), jackknifing is a local linear approximation on the simplex while bootstrapping explores global nonlinear curvature across $S_n$.
+Each jackknife weight vector sits only 0.0465 from equal weights, while a bootstrap vector moves 4.48 times farther. The jackknife measures local slopes near the data, while the bootstrap explores the statistic's curvature much farther out.
 
-### Exercise 8
+### Exercise 7
 
-In your own words, restate from the recent knowledge drops why the jackknife acts as a local linear directional derivative on the resampling simplex whereas the bootstrap takes much larger multinomial steps.
+In your own words, how do the jackknife and the bootstrap differ in how far they move from the observed data?
 
 ```{r}
-#| label: eigenratio-resampling-and-influence-functions-on-student-scores-8
+#| label: eigenratio-resampling-and-influence-functions-on-student-scores-7
 #| echo: false
 learnr2::question(
-  "In your own words, restate from the recent knowledge drops why the jackknife acts as a local linear directional derivative on the resampling simplex whereas the bootstrap takes much larger multinomial steps.",
+  "In your own words, how do the jackknife and the bootstrap differ in how far they move from the observed data?",
   type = "reflection",
   allow_audio = TRUE,
   allow_text = FALSE,
@@ -464,23 +437,23 @@ learnr2::question(
 
 ###
 
-Each leave-one-out jackknife vector $P_{(i)}$ moves a tiny distance $1 / \sqrt{n(n - 1)}$ (`0.0465` for $n = 22$) away from the uniform weight center $P_0$, so the jackknife standard error simply averages local directional derivatives of the statistic $S(P)$ near $P_0$. A bootstrap resample draws multinomial weights $N / n$ whose typical distance $\sqrt{(n - 1) / n^2}$ (`0.2083`) is $\sqrt{n - 1}$ times larger, shaking the sample globally across the simplex rather than relying on local linearity.
+Each jackknife sample drops one observation, a tiny step from the original weights, so the jackknife averages local slopes of the statistic. A bootstrap sample reweights the data much more, 4.48 times farther here, so it also captures the statistic's curvature.
 
 ###
 
-Jaeckel's (`1972`) infinitesimal jackknife turns out to equal Hampel's (`1974`) empirical influence-function standard error $\sqrt{\sum \widehat{\text{IF}}(x_i)^2 / n^2}$, linking simplex directional derivatives directly to outlier diagnostics for individual observations.
+Jaeckel's infinitesimal jackknife, from 1972, equals the standard error from Hampel's empirical influence function. That links the jackknife to measures of how much each observation matters.
 
-### Exercise 9
+### Exercise 8
 
-Audit which individual students drive $\hat{\theta} = 0.693$ by computing the leave-one-out empirical influence values `emp_inf = (n - 1) * (theta_hat - loo_theta)` across all `22` rows of `student_score`. Replace the code in that chunk to display the `8` students with the largest `abs(emp_inf)`, printing `student`, `loo_theta` (rounded to `3` decimal places), `emp_inf` (rounded to `2` decimal places), and the five exam columns `mech` through `stat`. Render.
+Replace the code to compute each student's empirical influence on the eigenratio from the jackknife, and show the eight most influential students with their exam scores. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
 ```{r}
-#| label: eigenratio-resampling-and-influence-functions-on-student-scores-9
+#| label: eigenratio-resampling-and-influence-functions-on-student-scores-8
 #| echo: false
 learnr2::question(
-  "Audit which individual students drive theta_hat = 0.693 by computing the leave-one-out empirical influence values emp_inf = (n - 1) * (theta_hat - loo_theta) across all 22 rows of student_score. Replace the code in that chunk to display the 8 students with the largest abs(emp_inf), printing student, loo_theta (rounded to 3 decimal places), emp_inf (rounded to 2 decimal places), and the five exam columns mech through stat. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code to compute each student's empirical influence on the eigenratio from the jackknife, and show the eight most influential students with their exam scores. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -489,7 +462,7 @@ learnr2::question(
 ###
 
 ```{r}
-#| label: eigenratio-resampling-and-influence-functions-on-student-scores-9-answer
+#| label: eigenratio-resampling-and-influence-functions-on-student-scores-8-answer
 #| echo: true
 data(student_score, package = "CASIdata")
 eigenratio <- function(mat) {
@@ -512,19 +485,19 @@ as_tibble(student_score) |>
 
 ###
 
-`Student 7` (`0` in `mech`, `9` in `analy`, `14` in `stat`) towers over the entire cohort with `emp_inf = 1.23`—more than double `Student 22` (`0.56`, consistently high across all five tests)—because deleting `Student 7` alone drops $\hat{\theta}$ from `0.693` down to `0.634`. Conversely, students with lopsided subject profiles such as `Student 19` (`31` in `mech` versus `68` in `stat`, `emp_inf = -0.53`) weaken single-factor alignment so removing them lifts `loo_theta` to `0.718`.
+One student, Student 7, has an influence of 1.23, more than double any other. Removing that student alone lowers the eigenratio to 0.634.
 
-### Exercise 10
+### Exercise 9
 
-Trace how `Student 7`'s high influence shapes the `500` nonparametric bootstrap replications (`set.seed(1)` using `replicate(500, sample.int(22, 22, replace = TRUE))`): group the `500` resamples by how many copies of `Student 7` they contain (`"0"`, `"1"`, or `"2+"`) and summarize `resamples`, `share`, `mean_theta`, `sd_theta`, and `min_theta` rounded to `3` decimal places. Render.
+Replace the code to draw 500 bootstrap resamples of the 22 students, using `set.seed(1)`, and group them by how many copies of Student 7 they contain: 0, 1, or 2 or more. Show each group's size, share, and eigenratio mean, SD, and minimum. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
 ```{r}
-#| label: eigenratio-resampling-and-influence-functions-on-student-scores-10
+#| label: eigenratio-resampling-and-influence-functions-on-student-scores-9
 #| echo: false
 learnr2::question(
-  "Trace how Student 7's high influence shapes the 500 nonparametric bootstrap replications (set.seed(1) using replicate(500, sample.int(22, 22, replace = TRUE))): group the 500 resamples by how many copies of Student 7 they contain (\"0\", \"1\", or \"2+\") and summarize resamples, share, mean_theta, sd_theta, and min_theta rounded to 3 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code to draw 500 bootstrap resamples of the 22 students, using set.seed(1), and group them by how many copies of Student 7 they contain: 0, 1, or 2 or more. Show each group's size, share, and eigenratio mean, SD, and minimum. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -533,7 +506,7 @@ learnr2::question(
 ###
 
 ```{r}
-#| label: eigenratio-resampling-and-influence-functions-on-student-scores-10-answer
+#| label: eigenratio-resampling-and-influence-functions-on-student-scores-9-answer
 #| echo: true
 data(student_score, package = "CASIdata")
 eigenratio <- function(mat) {
@@ -563,19 +536,19 @@ tibble(
 
 ###
 
-Under $\text{Binomial}(22, 1/22)$, any student has probability $(21/22)^{22} = 0.359$ of being omitted completely (`0.358`, or `179` of `500` draws here), and in those `179` resamples `mean_theta` drops to `0.630` with a left tail reaching `0.450`—versus `0.754` across the `150` draws containing `2+` copies of `Student 7`. Applying the jackknife formula across the `22` omit-$i$ bootstrap subsets (*jackknife-after-bootstrap*) further reveals an uncertainty of `0.019` on $\widehat{\text{se}}_{\text{boot}} = 0.076$ itself with only `n = 22` students.
+Any one student is left out of about 36% of bootstrap samples. Without Student 7, the mean eigenratio falls to 0.630, with a left tail down to 0.450.
 
-### Exercise 11
+### Exercise 10
 
-Make a rough plot comparing the `500` nonparametric bootstrap eigenratio replications (`set.seed(1)`) against the `500` multivariate-normal parametric bootstrap replications (`set.seed(1)`) as overlapping translucent histograms (`binwidth = 0.025`), marking the observed $\hat{\theta} = 0.693$ with a dashed vertical line. Render.
+Replace the code with a rough plot of the nonparametric and parametric bootstrap eigenratios as overlapping translucent histograms in bins of 0.025, with a dashed line at 0.693. Render.
 
 Take a screenshot of the plot in your rendered page and paste it below.
 
 ```{r}
-#| label: eigenratio-resampling-and-influence-functions-on-student-scores-11
+#| label: eigenratio-resampling-and-influence-functions-on-student-scores-10
 #| echo: false
 learnr2::question(
-  "Make a rough plot comparing the 500 nonparametric bootstrap eigenratio replications (set.seed(1)) against the 500 multivariate-normal parametric bootstrap replications (set.seed(1)) as overlapping translucent histograms (binwidth = 0.025), marking the observed theta_hat = 0.693 with a dashed vertical line. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  "Replace the code with a rough plot of the nonparametric and parametric bootstrap eigenratios as overlapping translucent histograms in bins of 0.025, with a dashed line at 0.693. Render. Take a screenshot of the plot in your rendered page and paste it below.",
   type = "reflection",
   allow_image = TRUE,
   allow_text = FALSE,
@@ -586,7 +559,7 @@ learnr2::question(
 ###
 
 ```{r}
-#| label: eigenratio-resampling-and-influence-functions-on-student-scores-11-answer
+#| label: eigenratio-resampling-and-influence-functions-on-student-scores-10-answer
 #| echo: true
 #| fig-alt: "Overlapping translucent histograms (binwidth 0.025) comparing 500 nonparametric bootstrap eigenratio draws against 500 parametric multivariate-normal bootstrap draws from 0.44 to 0.87, with a dashed vertical line at the observed 0.693. Both distributions skew noticeably toward the left tail below 0.60, with the nonparametric histogram spreading slightly wider into both extremes than the parametric normal histogram."
 data(student_score, package = "CASIdata")
@@ -614,19 +587,19 @@ tibble(
 
 ###
 
-Both resampling distributions exhibit an elongated left tail extending down to `0.45` while bunching tightly below `0.87` on the right, warning immediately that classical symmetric intervals $\hat{\theta} \pm 1.96 \widehat{\text{se}}$ misstate coverage for bounded eigenvalue shares.
+Both distributions have a long left tail reaching 0.45 and stop short on the right. A symmetric interval of 1.96 standard errors would misstate the coverage.
 
-### Exercise 12
+### Exercise 11
 
-Polish that eigenratio resampling visualization into a finished chart. Plot the `500` nonparametric bootstrap replications (`set.seed(1)`) as a stacked histogram (`binwidth = 0.025`, `boundary = 0.45`) colored by whether each resample `Includes Student 7 (n = 321)` or `Omits Student 7 (n = 179)`, overlay the `500`-draw multivariate-normal parametric bootstrap frequency polygon (`geom_freqpoly()`, `binwidth = 0.025`, `boundary = 0.45`), add vertical reference lines at $\hat{\theta} = 0.693$ and $\hat{\theta}_{(-7)} = 0.634$, apply `theme_minimal()` with the legend on top, and include a clear title, a takeaway subtitle citing $\hat{\theta} = 0.693$, the three standard errors (`0.083` jackknife, `0.076` nonparametric, `0.070` parametric), and `Student 7`'s leverage (`emp_inf = 1.23`), readable axis labels, and a source caption. Render.
+Improve the plot. Stack the nonparametric histogram, in bins of 0.025 from 0.45, by whether each resample includes Student 7, draw the parametric bootstrap as a frequency polygon, and mark 0.693 and 0.634. Add a title, a subtitle that states the main finding, axis labels, and a source caption. Use `theme_minimal()` with the legend on top. Render.
 
 Take a screenshot of the plot in your rendered page and paste it below.
 
 ```{r}
-#| label: eigenratio-resampling-and-influence-functions-on-student-scores-12
+#| label: eigenratio-resampling-and-influence-functions-on-student-scores-11
 #| echo: false
 learnr2::question(
-  "Polish that eigenratio resampling visualization into a finished chart. Plot the 500 nonparametric bootstrap replications (set.seed(1)) as a stacked histogram (binwidth = 0.025, boundary = 0.45) colored by whether each resample Includes Student 7 (n = 321) or Omits Student 7 (n = 179), overlay the 500-draw multivariate-normal parametric bootstrap frequency polygon (geom_freqpoly(), binwidth = 0.025, boundary = 0.45), add vertical reference lines at theta_hat = 0.693 and theta_hat_(-7) = 0.634, apply theme_minimal() with the legend on top, and include a clear title, a takeaway subtitle citing theta_hat = 0.693, the three standard errors (0.083 jackknife, 0.076 nonparametric, 0.070 parametric), and Student 7's leverage (emp_inf = 1.23), readable axis labels, and a source caption. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  "Improve the plot. Stack the nonparametric histogram, in bins of 0.025 from 0.45, by whether each resample includes Student 7, draw the parametric bootstrap as a frequency polygon, and mark 0.693 and 0.634. Add a title, a subtitle that states the main finding, axis labels, and a source caption. Use theme_minimal() with the legend on top. Render. Take a screenshot of the plot in your rendered page and paste it below.",
   type = "reflection",
   allow_image = TRUE,
   allow_text = FALSE,
@@ -637,7 +610,7 @@ learnr2::question(
 ###
 
 ```{r}
-#| label: eigenratio-resampling-and-influence-functions-on-student-scores-12-answer
+#| label: eigenratio-resampling-and-influence-functions-on-student-scores-11-answer
 #| echo: true
 #| fig-alt: "Stacked histogram of 500 nonparametric bootstrap correlation eigenratio replications (0.45 to 0.87, binwidth 0.025) colored by whether Student 7 is included (321 draws, concentrated near 0.70 to 0.78) or omitted (179 draws, shifted left around 0.634 down to 0.45), overlaid with a green 500-draw multivariate-normal parametric bootstrap frequency polygon, a solid line at theta_hat = 0.693, and a dashed red line at theta_hat_(-7) = 0.634. Standard errors step from 0.083 (jackknife) to 0.076 (nonparametric) and 0.070 (parametric), while omitting high-influence Student 7 (emp_inf = 1.23) generates the skewed left tail."
 data(student_score, package = "CASIdata")
@@ -693,17 +666,17 @@ tibble(eigenratio = np_draws, group = s7_status) |>
 
 ###
 
-Splitting the histogram bars by `Student 7`'s inclusion reveals the exact mechanism behind the non-Gaussian bootstrap shape: the `321` resamples containing `Student 7` pile up near `0.70`–`0.78`, whereas the `179` resamples omitting `Student 7` center around `0.634` and stretch down to `0.450` (`65` draws below `0.60`), a multimodal outlier effect smoothed over by the green parametric normal curve.
+Resamples that include Student 7 pile up near 0.70 to 0.78, while those that omit the student center near 0.634. The smooth parametric curve hides this split.
 
-### Exercise 13
+### Exercise 12
 
-Describe out loud what your finished student-score eigenratio bootstrap graphic shows.
+Describe what this graphic shows.
 
 ```{r}
-#| label: eigenratio-resampling-and-influence-functions-on-student-scores-13
+#| label: eigenratio-resampling-and-influence-functions-on-student-scores-12
 #| echo: false
 learnr2::question(
-  "Describe out loud what your finished student-score eigenratio bootstrap graphic shows.",
+  "Describe what this graphic shows.",
   type = "reflection",
   allow_audio = TRUE,
   allow_text = FALSE,
@@ -714,13 +687,13 @@ learnr2::question(
 
 ###
 
-The stacked histogram shows `500` nonparametric bootstrap replications of the five-exam correlation eigenratio around the observed `0.693`, overlaid with a green `500`-draw multivariate-normal parametric bootstrap polygon. Standard errors step from `0.083` under the jackknife to `0.076` under nonparametric bootstrap and `0.070` under parametric normal bootstrap, while the `179` resamples that omit high-leverage `Student 7` (`emp_inf = 1.23`) shift left around `0.634` and create a long left tail down to `0.45`.
+The histogram shows 500 bootstrap eigenratios around the observed 0.693, with a parametric bootstrap curve on top. The 179 resamples that omit Student 7 shift left, around 0.634, and form a long left tail down to 0.45.
 
 ###
 
-Classical normal theory never let analysts see the sampling distribution of a complicated statistic on small, outlier-prone data, whereas a `500`-draw bootstrap histogram exposes skewness immediately and motivates Chapter 11's bias-corrected confidence intervals.
+Classical normal theory never showed analysts the sampling distribution of a complicated statistic. A bootstrap histogram shows its skewness at a glance.
 
-### Exercise 14
+### Exercise 13
 
 Commit `analysis.qmd` with the message below, and push.
 
@@ -731,7 +704,7 @@ Compare jackknife and bootstrap eigenratio accuracy on exam scores
 In the bash Terminal, run `git log --oneline -3`. CP/CR.
 
 ```{r}
-#| label: eigenratio-resampling-and-influence-functions-on-student-scores-14
+#| label: eigenratio-resampling-and-influence-functions-on-student-scores-13
 #| echo: false
 learnr2::question(
   "Commit analysis.qmd with the message below, and push. Compare jackknife and bootstrap eigenratio accuracy on exam scores In the bash Terminal, run git log --oneline -3. CP/CR.",
@@ -749,11 +722,11 @@ learnr2::question(
 
 ###
 
-Local jackknife derivatives merely exaggerated `lowess()` uncertainty at age `25`, yet on piecewise-constant order statistics such as the sample median, leave-one-out deletion fails outright.
+The jackknife only exaggerated the lowess standard error at one age. For a statistic that jumps, such as the median, it fails outright.
 
 ## When the jackknife fails and parametric bootstrap smoothing
 
-Order statistics jump discontinuously across sample sizes $n$ and $n - 1$: for any odd sample size $n = 2m + 1$, deleting one observation leaves an even sample whose median can equal only $\frac{1}{2}(x_{(m)} + x_{(m + 1)})$ or $\frac{1}{2}(x_{(m + 1)} + x_{(m + 2)})$—at most two distinct numbers across all $n$ leave-one-out drops. This section demonstrates that failure on clinical glomerular filtration rates (`gfr.csv`, `n = 211`), compares robust trimmed means and sample quantiles under nonparametric resampling, and then pairs exponential-family density models with `B = 300` parametric bootstrap draws to cut estimation variance.
+The median of an odd-sized sample can take at most two values when one observation is left out, so the jackknife fails on it. This section shows that failure on 211 filtration rates, then uses parametric bootstrap models to reduce variance.
 
 ### Exercise 1
 
@@ -780,11 +753,11 @@ gfr.csv  kidney.csv
 
 ###
 
-Recorded in Myers's Stanford nephrology clinic, `gfr.csv` stores integer glomerular filtration rates (`gfr`, in `mL/min/1.73 m^2`) for `211` chronic kidney disease patients spanning `28` to `108`.
+`gfr.csv` stores whole-number filtration rates for 211 kidney patients, from 28 to 108. Whole numbers create ties, which matter for statistics like the median.
 
 ### Exercise 2
 
-Start a new chunk in `analysis.qmd` that reads both `data/kidney.csv` (`n = 157` continuous `tot` scores) and `data/gfr.csv` (`n = 211` integer `gfr` values) without column-type messages and tabulates every distinct leave-one-out value $\hat{\theta}_{(i)}$ across three order statistics: `median(tot)` on `kidney.csv`, `median(gfr)` on `gfr.csv`, and the `20th` percentile `quantile(gfr, 0.20)` on `gfr.csv`, displaying `statistic`, `n_obs`, `distinct_loo`, `loo_values` (comma-separated rounded values), `jack_se`, and `500`-draw nonparametric `boot_se` (`set.seed(1)`), rounding standard errors to `3` decimal places. Render.
+Start a new chunk that reads `data/kidney.csv` and `data/gfr.csv`, with no column-type messages. For the median of `tot`, the median of `gfr`, and the 20th percentile of `gfr`, list the distinct leave-one-out values, and compare the jackknife standard error with 500 bootstrap resamples, using `set.seed(1)`. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -792,7 +765,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: when-the-jackknife-fails-and-parametric-bootstrap-smoothing-2
 #| echo: false
 learnr2::question(
-  "Start a new chunk in analysis.qmd that reads both data/kidney.csv (n = 157 continuous tot scores) and data/gfr.csv (n = 211 integer gfr values) without column-type messages and tabulates every distinct leave-one-out value theta_hat_(i) across three order statistics: median(tot) on kidney.csv, median(gfr) on gfr.csv, and the 20th percentile quantile(gfr, 0.20) on gfr.csv, displaying statistic, n_obs, distinct_loo, loo_values (comma-separated rounded values), jack_se, and 500-draw nonparametric boot_se (set.seed(1)), rounding standard errors to 3 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Start a new chunk that reads data/kidney.csv and data/gfr.csv, with no column-type messages. For the median of tot, the median of gfr, and the 20th percentile of gfr, list the distinct leave-one-out values, and compare the jackknife standard error with 500 bootstrap resamples, using set.seed(1). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -831,11 +804,11 @@ bind_rows(
 
 ###
 
-Every row exposes Rupert Miller's (`1964`) classic warning that the jackknife is untrustworthy on sample quantiles: across `157` continuous `tot` scores, `median(tot[-i])` visits only two numbers (`-0.05` `78` times and `-0.03` `79` times), collapsing `jack_se` to `0.094` versus `boot_se = 0.244`. On integer `gfr` (`n = 211`), `7` patients tied at `52` force `x_(105) = x_(106) = x_(107) = 52` so those two values collide into a single constant (`distinct_loo = 1`, `jack_se = 0` versus `boot_se = 0.897`!), while at `q20(gfr)` (`44`) two distinct leave-one-out values (`44` and `44.8`) blow `jack_se` up to `4.670`—nearly four times `boot_se = 1.221`.
+Rupert Miller warned in 1964 that the jackknife cannot be trusted on quantiles. Here the median of `gfr` takes one leave-one-out value, so its jackknife standard error is 0, against 0.897 from the bootstrap.
 
 ### Exercise 3
 
-Contrast smooth robust location estimators (`mean()` with `trim = 0`, `0.10`, and `0.20`, whose continuous piecewise-linear influence function $\text{IF}_\alpha(x) = (W_\alpha(x) - \hat{\theta}_{\text{wins}}(\alpha)) / (1 - 2\alpha)$ uses the Winsorized sample $W_\alpha(x)$) against three non-smooth `gfr` quantiles (`median`, `20th` percentile, and `80th` percentile). Replace the code in that chunk to display `estimator`, `estimate` (rounded to `1` decimal place), `distinct_loo`, `jack_se`, `500`-draw nonparametric `boot_se` (`set.seed(1)`), and Winsorized influence-function `inf_se` (`NA` for quantiles, with standard errors rounded to `2` decimal places). Render.
+Replace the code to compare the mean and the 10% and 20% trimmed means of `gfr` with its median and 20th and 80th percentiles. Show the jackknife, bootstrap, and influence-function standard errors, with 500 resamples and `set.seed(1)`. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -843,7 +816,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: when-the-jackknife-fails-and-parametric-bootstrap-smoothing-3
 #| echo: false
 learnr2::question(
-  "Contrast smooth robust location estimators (mean() with trim = 0, 0.10, and 0.20, whose continuous piecewise-linear influence function IF_alpha(x) = (W_alpha(x) - theta_hat_wins(alpha)) / (1 - 2 * alpha) uses the Winsorized sample W_alpha(x)) against three non-smooth gfr quantiles (median, 20th percentile, and 80th percentile). Replace the code in that chunk to display estimator, estimate (rounded to 1 decimal place), distinct_loo, jack_se, 500-draw nonparametric boot_se (set.seed(1)), and Winsorized influence-function inf_se (NA for quantiles, with standard errors rounded to 2 decimal places). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code to compare the mean and the 10% and 20% trimmed means of gfr with its median and 20th and 80th percentiles. Show the jackknife, bootstrap, and influence-function standard errors, with 500 resamples and set.seed(1). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -893,44 +866,19 @@ map_dfr(specs, function(sp) {
 
 ###
 
-Across the three smooth estimators (`20` to `56` distinct leave-one-out values), `jack_se`, `boot_se`, and Winsorized `inf_se` agree within `0.04` units, and trimming the outer `20%` of each tail pulls the center estimate from `54.3` to `52.8` while shrinking `boot_se` from `0.97` down to `0.83` by bounding right-tail leverage. Once $\alpha \to 0.50$, the influence curve turns into a discontinuous $\pm 1 / (2 f(\theta))$ square wave, breaking `jack_se` completely (`0` on the median and `4.67` on both `20th` and `80th` percentiles) while `boot_se` stays well-calibrated (`0.90`, `1.22`, and `1.40`).
+For the smooth estimates, the three standard errors agree within 0.04. For the quantiles, the jackknife breaks down, giving 0 for the median and 4.67 for both percentiles, while the bootstrap stays sensible.
 
 ### Exercise 4
 
-Record a spoken explanation describing what that six-row `gfr` table shows for distinct leave-one-out values and for jackknife versus bootstrap standard errors across smooth trimmed means and non-smooth quantiles.
+Replace the code to tabulate the values of the median of `gfr` across 500 bootstrap resamples, using `set.seed(1)`, with each value's count and share. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
 ```{r}
 #| label: when-the-jackknife-fails-and-parametric-bootstrap-smoothing-4
 #| echo: false
 learnr2::question(
-  "Record a spoken explanation describing what that six-row gfr table shows for distinct leave-one-out values and for jackknife versus bootstrap standard errors across smooth trimmed means and non-smooth quantiles.",
-  type = "reflection",
-  allow_audio = TRUE,
-  allow_text = FALSE,
-  max_seconds = 45,
-  show_text = FALSE
-)
-```
-
-###
-
-For the sample mean and the `10%` and `20%` trimmed means, leave-one-out deletion produces `20` to `56` distinct values, and the jackknife, bootstrap, and Winsorized influence standard errors agree closely around `0.82` to `0.97`, with the `20%` trimmed mean achieving the lowest bootstrap standard error at `0.83`. For the non-smooth quantiles, leave-one-out values collapse to `1` value for the median (`jack_se = 0` versus `boot_se = 0.90`) and `2` values for the `20th` and `80th` percentiles (`jack_se = 4.67` versus `boot_se = 1.22` and `1.40`).
-
-###
-
-Notice a hidden subtlety from Chapter 10's discussion of robust estimation: using bootstrap standard errors in a table like this to *pick* the `20%` trimmed mean as the winner introduces selection optimism, a post-selection inference question taken up in Chapter 20.
-
-### Exercise 5
-
-Inspect why `500` nonparametric bootstrap resamples (`set.seed(1)`) succeed on `median(gfr)` where all `211` jackknife drops returned `52`: replace the code in that chunk to tabulate each `boot_median` value observed across the `500` resamples alongside `resamples` and `share` (rounded to `3` decimal places). Render.
-
-In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
-
-```{r}
-#| label: when-the-jackknife-fails-and-parametric-bootstrap-smoothing-5
-#| echo: false
-learnr2::question(
-  "Inspect why 500 nonparametric bootstrap resamples (set.seed(1)) succeed on median(gfr) where all 211 jackknife drops returned 52: replace the code in that chunk to tabulate each boot_median value observed across the 500 resamples alongside resamples and share (rounded to 3 decimal places). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code to tabulate the values of the median of gfr across 500 bootstrap resamples, using set.seed(1), with each value's count and share. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -939,7 +887,7 @@ learnr2::question(
 ###
 
 ```{r}
-#| label: when-the-jackknife-fails-and-parametric-bootstrap-smoothing-5-answer
+#| label: when-the-jackknife-fails-and-parametric-bootstrap-smoothing-4-answer
 #| echo: true
 gfr <- read_csv("data/gfr.csv", show_col_types = FALSE)$gfr
 set.seed(1)
@@ -950,19 +898,19 @@ tibble(boot_median = replicate(500, median(sample(gfr, length(gfr), replace = TR
 
 ###
 
-Because multinomial resampling moves $\mathcal{O}(1 / \sqrt{n})$ across the empirical CDF rather than shifting rank by $\pm 1$, the `500` bootstrap medians visit `7` distinct integers from `50` (`1.4%`) to `56` (`0.2%`), concentrating at `51` (`19.8%`), `52` (`36.6%`), and `53` (`38.4%`) to recover the true sampling spread `0.90`.
+The bootstrap medians take 7 different values, most often 52 and 53. Resampling shifts the whole sample, not just one rank, so it recovers the median's real spread.
 
-### Exercise 6
+### Exercise 5
 
-Now examine the *parametric bootstrap* ($\hat{f}_{\hat{\mu}} \to x^* \to \hat{\theta}^*$) on `gfr.csv` by partitioning all `211` observations into `K = 32` three-unit bins across `breaks = seq(13, 109, by = 3)` with midpoints `mid = seq(14.5, 107.5, by = 3)` (Lindsey's method). Fit four parametric models—`d = 2` Normal, `3`-parameter shifted Gamma (`optim()` continuous MLE mapped to expected bin counts `211 * diff(pgamma(...))`), `d = 5` Poisson polynomial exponential family, and `d = 7` Poisson polynomial exponential family—and display `gfr_mid`, `raw_count`, `fit_d2`, `fit_gamma3`, `fit_d5`, and `fit_d7` rounded to `2` decimal places across the nine benchmark midpoints `seq(20.5, 92.5, by = 9)`. Render.
+Replace the code to bin `gfr` into 32 bins of width 3 from 13 to 109, and fit four models to the counts: a normal, a shifted gamma, and Poisson polynomial models of degree 5 and 7. Show the raw and fitted counts at nine midpoints from 20.5 to 92.5. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
 ```{r}
-#| label: when-the-jackknife-fails-and-parametric-bootstrap-smoothing-6
+#| label: when-the-jackknife-fails-and-parametric-bootstrap-smoothing-5
 #| echo: false
 learnr2::question(
-  "Now examine the parametric bootstrap (f_hat -> x* -> theta_hat*) on gfr.csv by partitioning all 211 observations into K = 32 three-unit bins across breaks = seq(13, 109, by = 3) with midpoints mid = seq(14.5, 107.5, by = 3) (Lindsey's method). Fit four parametric models---d = 2 Normal, 3-parameter shifted Gamma (optim() continuous MLE mapped to expected bin counts 211 * diff(pgamma(...))), d = 5 Poisson polynomial exponential family, and d = 7 Poisson polynomial exponential family---and display gfr_mid, raw_count, fit_d2, fit_gamma3, fit_d5, and fit_d7 rounded to 2 decimal places across the nine benchmark midpoints seq(20.5, 92.5, by = 9). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code to bin gfr into 32 bins of width 3 from 13 to 109, and fit four models to the counts: a normal, a shifted gamma, and Poisson polynomial models of degree 5 and 7. Show the raw and fitted counts at nine midpoints from 20.5 to 92.5. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -971,7 +919,7 @@ learnr2::question(
 ###
 
 ```{r}
-#| label: when-the-jackknife-fails-and-parametric-bootstrap-smoothing-6-answer
+#| label: when-the-jackknife-fails-and-parametric-bootstrap-smoothing-5-answer
 #| echo: true
 gfr_df <- read_csv("data/gfr.csv", show_col_types = FALSE)
 x <- gfr_df$gfr
@@ -1004,19 +952,19 @@ bins_32 |>
 
 ###
 
-At modal bins `47.5` (`20` patients) and `56.5` (`21` patients), the symmetric `d = 2` Normal fit peaks too low (`16.4` and `17.8`) while spilling `1.04` expected patients into the empty lower tail at `20.5`. The `3`-parameter shifted Gamma (`20.1` and `17.2`) and `d = 5` and `d = 7` polynomial exponential families (`21.8` / `19.0` and `21.4` / `20.8`) capture the sharp central peak and asymmetric right tail simultaneously.
+At the tallest bins, the normal fit is too low, and it puts patients in the empty lower tail. The shifted gamma and the degree 5 and 7 models capture both the sharp peak and the right tail.
 
-### Exercise 7
+### Exercise 6
 
-Quantify the bias-variance trade-off across those density fits with `B = 300` bootstrap replications (`set.seed(1)` for each model): simulate Poisson count vectors $y^*_k \sim \text{Poisson}(\hat{\mu}_k)$ to refit the `d = 2`, `d = 5`, and `d = 7` Poisson polynomial models, simulate shifted-Gamma samples of size `211` to refit `gamma3`, and draw `300` nonparametric resamples of `gfr` to measure raw bin-count standard errors. Display `gfr_mid`, `se_d2`, `se_gamma3`, `se_d5`, `se_d7`, and `se_nonparam` rounded to `2` decimal places across `seq(20.5, 92.5, by = 9)`. Render.
+Replace the code to compare standard errors of the fitted counts from 300 parametric bootstrap samples of each model, using `set.seed(1)`, with those of the raw counts from 300 nonparametric resamples. Show them at the same nine midpoints. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
 ```{r}
-#| label: when-the-jackknife-fails-and-parametric-bootstrap-smoothing-7
+#| label: when-the-jackknife-fails-and-parametric-bootstrap-smoothing-6
 #| echo: false
 learnr2::question(
-  "Quantify the bias-variance trade-off across those density fits with B = 300 bootstrap replications (set.seed(1) for each model): simulate Poisson count vectors y*_k ~ Poisson(mu_hat_k) to refit the d = 2, d = 5, and d = 7 Poisson polynomial models, simulate shifted-Gamma samples of size 211 to refit gamma3, and draw 300 nonparametric resamples of gfr to measure raw bin-count standard errors. Display gfr_mid, se_d2, se_gamma3, se_d5, se_d7, and se_nonparam rounded to 2 decimal places across seq(20.5, 92.5, by = 9). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code to compare standard errors of the fitted counts from 300 parametric bootstrap samples of each model, using set.seed(1), with those of the raw counts from 300 nonparametric resamples. Show them at the same nine midpoints. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -1025,7 +973,7 @@ learnr2::question(
 ###
 
 ```{r}
-#| label: when-the-jackknife-fails-and-parametric-bootstrap-smoothing-7-answer
+#| label: when-the-jackknife-fails-and-parametric-bootstrap-smoothing-6-answer
 #| echo: true
 gfr_df <- read_csv("data/gfr.csv", show_col_types = FALSE)
 x <- gfr_df$gfr
@@ -1075,19 +1023,19 @@ bins_32 |>
 
 ###
 
-As polynomial degree rises toward `32`, the parametric bootstrap merges continuously into the `32`-parameter nonparametric multinomial bootstrap—showing that *"nonparametric"* is another name for *"very highly parameterized."* At modal bins `47.5` and `56.5`, raw `se_nonparam` reaches `4.14` and `4.32`, whereas `se_d5` (`2.16` and `1.91`) and `se_gamma3` (`1.02` and `1.01`) cut density-ordinate uncertainty more than in half while avoiding zero-SE collapse (`0`) in empty tail bins `20.5` and `92.5`.
+At the tallest bins, the degree 5 model cuts the standard error of the raw counts by more than half. As a model's degree grows, its parametric bootstrap approaches the nonparametric one.
 
-### Exercise 8
+### Exercise 7
 
-Check Efron and Hastie's observation that nonparametric resampling competes far better on cumulative-distribution functionals (such as quantiles) than on local density heights: compare `B = 300` parametric bootstrap quantile standard errors (`set.seed(1)`) under `d = 2` Normal, `3`-parameter shifted Gamma, and `d = 5` Poisson polynomial density fits against `300`-draw `se_nonparam` across `probs = c(0.10, 0.25, 0.50, 0.75, 0.90)`, displaying `quantile_p`, `sample_gfr`, `se_norm_d2`, `se_gamma_3p`, `se_poly_d5`, and `se_nonparam` rounded to `2` decimal places. Render.
+Replace the code to compare bootstrap standard errors for the 10th, 25th, 50th, 75th, and 90th percentiles of `gfr` under the normal, shifted gamma, and degree 5 models, and from nonparametric resampling. Use 300 samples and `set.seed(1)`. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
 ```{r}
-#| label: when-the-jackknife-fails-and-parametric-bootstrap-smoothing-8
+#| label: when-the-jackknife-fails-and-parametric-bootstrap-smoothing-7
 #| echo: false
 learnr2::question(
-  "Check Efron and Hastie's observation that nonparametric resampling competes far better on cumulative-distribution functionals (such as quantiles) than on local density heights: compare B = 300 parametric bootstrap quantile standard errors (set.seed(1)) under d = 2 Normal, 3-parameter shifted Gamma, and d = 5 Poisson polynomial density fits against 300-draw se_nonparam across probs = c(0.10, 0.25, 0.50, 0.75, 0.90), displaying quantile_p, sample_gfr, se_norm_d2, se_gamma_3p, se_poly_d5, and se_nonparam rounded to 2 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code to compare bootstrap standard errors for the 10th, 25th, 50th, 75th, and 90th percentiles of gfr under the normal, shifted gamma, and degree 5 models, and from nonparametric resampling. Use 300 samples and set.seed(1). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -1096,7 +1044,7 @@ learnr2::question(
 ###
 
 ```{r}
-#| label: when-the-jackknife-fails-and-parametric-bootstrap-smoothing-8-answer
+#| label: when-the-jackknife-fails-and-parametric-bootstrap-smoothing-7-answer
 #| echo: true
 gfr_df <- read_csv("data/gfr.csv", show_col_types = FALSE)
 x <- gfr_df$gfr
@@ -1140,19 +1088,19 @@ tibble(
 
 ###
 
-Because integrating bin counts into a cumulative distribution averages away bin-to-bin noise, `se_nonparam` (`0.89` at the median, `1.04` at `q25`, `1.59` at `q75`) nearly matches parametric `se_poly_d5` (`0.92`, `0.86`, `1.22`) and `se_gamma_3p` (`1.16`, `1.00`, `1.46`), paying only a modest premium out in the sparse `90th` percentile (`2.76` versus `2.17` and `2.02`).
+For percentiles, the nonparametric bootstrap nearly matches the parametric ones, 0.89 against 0.92 at the median. Adding up bin counts into a cumulative distribution averages away much of the noise in single bins.
 
-### Exercise 9
+### Exercise 8
 
-Make a rough plot of the `32`-bin `gfr` histogram (`geom_col(width = 3)` across `13` to `109`) overlaid with the fitted curves and `±1` parametric-bootstrap standard-error ribbons (`B = 300`, `set.seed(1)`) for the `d = 2` Normal, `d = 5` Poisson polynomial, and `d = 7` Poisson polynomial exponential families. Render.
+Replace the code with a rough plot of the 32-bin histogram of `gfr`, overlaid with the normal and degree 5 and 7 fits and ribbons of one parametric bootstrap standard error. Use 300 samples and `set.seed(1)`. Render.
 
 Take a screenshot of the plot in your rendered page and paste it below.
 
 ```{r}
-#| label: when-the-jackknife-fails-and-parametric-bootstrap-smoothing-9
+#| label: when-the-jackknife-fails-and-parametric-bootstrap-smoothing-8
 #| echo: false
 learnr2::question(
-  "Make a rough plot of the 32-bin gfr histogram (geom_col(width = 3) across 13 to 109) overlaid with the fitted curves and +/-1 parametric-bootstrap standard-error ribbons (B = 300, set.seed(1)) for the d = 2 Normal, d = 5 Poisson polynomial, and d = 7 Poisson polynomial exponential families. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  "Replace the code with a rough plot of the 32-bin histogram of gfr, overlaid with the normal and degree 5 and 7 fits and ribbons of one parametric bootstrap standard error. Use 300 samples and set.seed(1). Render. Take a screenshot of the plot in your rendered page and paste it below.",
   type = "reflection",
   allow_image = TRUE,
   allow_text = FALSE,
@@ -1163,7 +1111,7 @@ learnr2::question(
 ###
 
 ```{r}
-#| label: when-the-jackknife-fails-and-parametric-bootstrap-smoothing-9-answer
+#| label: when-the-jackknife-fails-and-parametric-bootstrap-smoothing-8-answer
 #| echo: true
 #| fig-alt: "Histogram of 211 glomerular filtration rates across 32 three-unit bins from 13 to 109 peaking at 31 patients in the bin centered at 50.5, overlaid with fitted curves and +/-1 parametric-bootstrap SE ribbons (B = 300) for d = 2 Normal, d = 5 Poisson polynomial, and d = 7 Poisson polynomial models. The d = 2 curve peaks too low near 18 with a narrow band, whereas d = 5 and d = 7 rise near 22.5 to 23 at the mode with progressively wider ribbons."
 gfr_df <- read_csv("data/gfr.csv", show_col_types = FALSE)
@@ -1196,19 +1144,19 @@ ggplot(bins_32, aes(x = mid, y = count)) +
 
 ###
 
-Notice how closely the `d = 5` and `d = 7` curves coincide from `gfr = 25` to `105`: adding two extra polynomial powers past `d = 5` barely moves the fitted shape while widening the parametric bootstrap ribbon around the mode and upper tail.
+The degree 5 and 7 curves nearly coincide. The two extra terms barely move the fit, but they widen its bootstrap ribbon.
 
-### Exercise 10
+### Exercise 9
 
-Polish that `gfr` bootstrap comparison into a finished graphic contrasting nonparametric bin uncertainty against parametric exponential-family smoothing (`B = 300`, `set.seed(1)`). Plot the `32` `3`-unit histogram bars in soft slate gray with vertical `±1` nonparametric-bootstrap SE bars on raw bin counts, overlay fitted curves for `Normal (d = 2)`, `Poly. Exp. Family (d = 5)`, and `Poly. Exp. Family (d = 7)` along with translucent `±1` parametric-bootstrap SE ribbons for `d = 2` and `d = 5`, apply `theme_minimal()` with the legend on top, and include a clear title, a takeaway subtitle citing how `d = 5` halves peak bootstrap SE (`2.19` vs `5.04` nonparametric at `mid = 50.5`) while avoiding `d = 2` bias, clinical axis labels (`mL/min/1.73 m^2`), and a source caption. Render.
+Improve the plot. Add error bars of one nonparametric bootstrap standard error to the raw bins, and show ribbons only for the normal and degree 5 fits. Add a title, a subtitle that states the main finding, axis labels with units, and a source caption. Use `theme_minimal()` with the legend on top. Render.
 
 Take a screenshot of the plot in your rendered page and paste it below.
 
 ```{r}
-#| label: when-the-jackknife-fails-and-parametric-bootstrap-smoothing-10
+#| label: when-the-jackknife-fails-and-parametric-bootstrap-smoothing-9
 #| echo: false
 learnr2::question(
-  "Polish that gfr bootstrap comparison into a finished graphic contrasting nonparametric bin uncertainty against parametric exponential-family smoothing (B = 300, set.seed(1)). Plot the 32 3-unit histogram bars in soft slate gray with vertical +/-1 nonparametric-bootstrap SE bars on raw bin counts, overlay fitted curves for Normal (d = 2), Poly. Exp. Family (d = 5), and Poly. Exp. Family (d = 7) along with translucent +/-1 parametric-bootstrap SE ribbons for d = 2 and d = 5, apply theme_minimal() with the legend on top, and include a clear title, a takeaway subtitle citing how d = 5 halves peak bootstrap SE (2.19 vs 5.04 nonparametric at mid = 50.5) while avoiding d = 2 bias, clinical axis labels (mL/min/1.73 m^2), and a source caption. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  "Improve the plot. Add error bars of one nonparametric bootstrap standard error to the raw bins, and show ribbons only for the normal and degree 5 fits. Add a title, a subtitle that states the main finding, axis labels with units, and a source caption. Use theme_minimal() with the legend on top. Render. Take a screenshot of the plot in your rendered page and paste it below.",
   type = "reflection",
   allow_image = TRUE,
   allow_text = FALSE,
@@ -1219,7 +1167,7 @@ learnr2::question(
 ###
 
 ```{r}
-#| label: when-the-jackknife-fails-and-parametric-bootstrap-smoothing-10-answer
+#| label: when-the-jackknife-fails-and-parametric-bootstrap-smoothing-9-answer
 #| echo: true
 #| fig-alt: "Histogram of glomerular filtration rate (mL/min/1.73 m^2) across 32 three-unit bins for 211 nephrology patients with gray vertical +/-1 nonparametric-bootstrap SE error bars peaking at 31 +/- 5.04 patients at midpoint 50.5, overlaid with dotted red Normal (d = 2), solid blue Polynomial Exponential Family (d = 5), and dashed green Polynomial Exponential Family (d = 7) curves plus shaded +/-1 parametric-bootstrap SE bands for d = 2 and d = 5. Degree-5 exponential-family smoothing cuts peak bootstrap SE more than in half (2.19 vs 5.04) while capturing the asymmetric peak and right tail missed by the Normal fit."
 gfr_df <- read_csv("data/gfr.csv", show_col_types = FALSE)
@@ -1279,17 +1227,17 @@ ggplot(bins_np, aes(x = mid, y = count)) +
 
 ###
 
-Placing raw nonparametric `±1` SE bars (`±5.04` at `mid = 50.5`, `±4.14` at `47.5`, and `±4.32` at `56.5`) directly behind the `d = 5` parametric-bootstrap band (`±2.19` at `50.5`) makes parametric regularization tangible: borrowing strength smoothly across neighboring bins cuts density-estimation standard errors by more than `50%` without imposing Gaussian symmetry.
+At the bin centered on 50.5, the degree 5 model cuts the standard error from 5.04 to 2.19. Borrowing strength from neighboring bins halves the uncertainty without forcing a symmetric shape.
 
-### Exercise 11
+### Exercise 10
 
-Describe out loud what your finished `gfr` parametric-versus-nonparametric bootstrap smoothing graphic shows.
+Describe what this graphic shows.
 
 ```{r}
-#| label: when-the-jackknife-fails-and-parametric-bootstrap-smoothing-11
+#| label: when-the-jackknife-fails-and-parametric-bootstrap-smoothing-10
 #| echo: false
 learnr2::question(
-  "Describe out loud what your finished gfr parametric-versus-nonparametric bootstrap smoothing graphic shows.",
+  "Describe what this graphic shows.",
   type = "reflection",
   allow_audio = TRUE,
   allow_text = FALSE,
@@ -1300,17 +1248,17 @@ learnr2::question(
 
 ###
 
-The chart displays glomerular filtration rates across `32` three-unit bins for `211` nephrology patients with vertical `±1` nonparametric-bootstrap error bars on raw bin counts, compared against `d = 2` Normal, `d = 5` polynomial exponential-family, and `d = 7` polynomial exponential-family curves from `300` parametric bootstrap draws. At the modal bin centered at `50.5` (`31` patients), the `d = 5` polynomial model cuts the bootstrap standard error more than in half from `5.04` (nonparametric) to `2.19`, while closely tracking the skewed peak and right tail that the `d = 2` Normal curve misses.
+The chart shows filtration rates for 211 patients in 32 bins, with nonparametric error bars on the raw counts and three fitted curves. At the bin centered on 50.5, the degree 5 model cuts the standard error from 5.04 to 2.19, and it follows the skewed peak that the normal curve misses.
 
 ###
 
-Replacing handwritten Taylor expansions with automated resampling turned the electronic computer into a universal accuracy engine, setting the stage for Chapter 11's bootstrap confidence intervals when resampled distributions depart sharply from normality.
+Replacing handwritten Taylor expansions with resampling made the computer a general engine for measuring accuracy.
 
 ## Summary
 
-This tutorial covered Chapter 10: The Jackknife and the Bootstrap from [*Computer Age Statistical Inference: Algorithms, Evidence, and Data Science*](https://hastie.su.domains/CASI/) by Bradley Efron and Trevor Hastie. You have learned how leave-one-out jackknife derivatives and bootstrap resampling automate standard-error estimation across volunteer kidney local smoothing, five-exam student eigenratios, non-smooth sample quantiles, and parametric exponential-family density fits.
+This tutorial covered Chapter 10: The Jackknife and the Bootstrap from [*Computer Age Statistical Inference: Algorithms, Evidence, and Data Science*](https://hastie.su.domains/CASI/) by Bradley Efron and Trevor Hastie. You compared jackknife and bootstrap standard errors for a lowess curve, an exam-score eigenratio, and sample quantiles, and used parametric bootstrap models to reduce the variance of a density estimate.
 
-For deeper background on the methods introduced in this chapter, read Bradley Efron's [*Bootstrap Methods: Another Look at the Jackknife*](https://doi.org/10.1214/aos/1176344552) in *The Annals of Statistics* and Frank R. Hampel's [*The Influence Curve and Its Role in Robust Estimation*](https://doi.org/10.1080/01621459.1974.10482962) in the *Journal of the American Statistical Association*.
+For more, read Bradley Efron's [*Bootstrap Methods: Another Look at the Jackknife*](https://doi.org/10.1214/aos/1176344552) and Frank R. Hampel's [*The Influence Curve and Its Role in Robust Estimation*](https://doi.org/10.1080/01621459.1974.10482962).
 
 ### Exercise 1
 
@@ -1334,7 +1282,7 @@ Your answer should look like `https://github.com/your-github-username/jackknife-
 
 ###
 
-Your completed page connects local directional derivatives on the resampling simplex (`Student 7`'s `1.23` empirical influence on the `0.693` five-exam eigenratio and the jackknife breakdown on `gfr` quantiles) with `300`- to `500`-draw nonparametric and parametric bootstrap accuracy estimates.
+Your page shows where the jackknife works, on smooth statistics, and where it fails, on quantiles, beside bootstrap estimates that hold up in both cases.
 
 ### Exercise 2
 
@@ -1362,7 +1310,7 @@ Your answer should look like `https://your-github-username.github.io/jackknife-a
 
 ###
 
-Standard errors summarize spread with a single number, and Chapter 11 takes the next computer-age step: turning skewed bootstrap histograms directly into second-order accurate confidence intervals without Gaussian assumptions.
+A standard error compresses a whole bootstrap distribution into one number. When that distribution is skewed, as the eigenratio's is, the histogram carries information that the number hides.
 
 ## Your Answers
 

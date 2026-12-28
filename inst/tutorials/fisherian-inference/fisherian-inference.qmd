@@ -40,9 +40,7 @@ learnr2::student_info()
 
 ## Introduction
 
-This tutorial covers Chapter 4: Fisherian Inference and Maximum Likelihood Estimation from [*Computer Age Statistical Inference: Algorithms, Evidence, and Data Science*](https://hastie.su.domains/CASI/) by Bradley Efron and Trevor Hastie. You will learn how maximum likelihood estimation, Fisher information curvature, conditional ancillarity, and permutation randomization unify parametric fitting on `211` kidney-filtration patients with exact testing on `45` ulcer-surgery patients and `72` acute-leukemia microarrays.
-
-Open this tutorial in Chrome or Edge so voice recording works.
+This tutorial covers Chapter 4: Fisherian Inference and Maximum Likelihood Estimation from [*Computer Age Statistical Inference: Algorithms, Evidence, and Data Science*](https://hastie.su.domains/CASI/) by Bradley Efron and Trevor Hastie. You will fit distributions by maximum likelihood to 211 kidney patients and run exact conditional and permutation tests on 45 ulcer patients and 72 leukemia patients. Open this tutorial in Chrome or Edge, so that its voice questions work.
 
 ### Exercise 1
 
@@ -80,7 +78,7 @@ analysis_files
 
 ###
 
-Ronald Fisher rejected subjective Bayesian priors yet dismissed rigid Neyman-Wald decision rules as overly mechanical, staking out a distinctive middle ground across twentieth-century statistics. Treating the observed data $x$ as fixed and varying the parameter vector $\mu$ inside the log-likelihood $\ell_x(\mu) = \log f_\mu(x)$ turns one mathematical function into both an estimator and an uncertainty gauge.
+Fisher rejected subjective priors but also distrusted rigid decision rules, and he took a middle path between Bayesian and frequentist thinking. Holding the data fixed and varying the parameters turns the log-likelihood into both an estimator and a measure of its accuracy.
 
 ### Exercise 2
 
@@ -110,7 +108,7 @@ library(scales)
 
 ###
 
-Attaching **MASS** before **tidyverse** ensures **[dplyr](https://dplyr.tidyverse.org/)**'s `select()` verb masks `MASS::select()` rather than the reverse, saving subtle column-selection errors downstream. Alongside **[readr](https://readr.tidyverse.org/)**, **[purrr](https://purrr.tidyverse.org/)**, and **[ggplot2](https://ggplot2.tidyverse.org/)**, base **[stats](https://stat.ethz.ch/R-manual/R-devel/library/stats/html/00Index.html)** and **MASS** supply numerical likelihood optimization for datasets archived in **[CASIdata](https://friendly.github.io/CASIdata/)**.
+Loading **MASS** before **tidyverse** lets the `select()` of **[dplyr](https://dplyr.tidyverse.org/)** mask the one in **MASS**, rather than the reverse. Base R's **[stats](https://stat.ethz.ch/R-manual/R-devel/library/stats/html/00Index.html)** package does the numerical maximization of each likelihood.
 
 ### Exercise 3
 
@@ -137,11 +135,11 @@ analysis.html  analysis.qmd  data
 
 ###
 
-Maximum likelihood estimation $\hat{\mu} = \arg\max_\mu \ell_x(\mu)$ earned iconic status for three complementary reasons: a single numerical optimizer computes it automatically without custom algebra, its large-sample variance hits the theoretical minimum, and it equals the Bayesian posterior mode under a flat prior $g(\mu)$.
+The maximum likelihood estimate, or MLE, is popular for three reasons. A computer can find it automatically, its variance in large samples is as small as possible, and it is the peak of the Bayesian posterior under a flat prior.
 
 ## Maximum likelihood and Fisher information on kidney filtration
 
-Nephrologists measure glomerular filtration rate (`gfr`, in milliliters per minute) to evaluate how briskly a patient's kidneys filter waste from blood plasma. This section fits Normal, two-parameter Gamma, and three-parameter shifted-Gamma densities by maximum likelihood to `211` patients in `data/gfr.csv` and audits estimator precision through Fisher information curvature.
+Glomerular filtration rate, `gfr`, measures how fast the kidneys filter blood, in milliliters per minute. This section fits three distributions to 211 patients by maximum likelihood and measures the precision of each estimate.
 
 ### Exercise 1
 
@@ -168,11 +166,11 @@ gfr.csv
 
 ###
 
-Each of the `211` observations in `gfr.csv` records an individual kidney patient's glomerular filtration rate in `mL/min`, treated under model $x_i \stackrel{\text{iid}}{\sim} f_\mu(x)$ as an independent draw from an unknown clinical population density.
+Each of the 211 rows is one patient's filtration rate in mL/min. We treat the patients as independent draws from one unknown population distribution.
 
 ### Exercise 2
 
-Add a new chunk to `analysis.qmd` that reads `data/gfr.csv` without column-type messages and prints the tibble. Render.
+Add a new chunk that reads `data/gfr.csv`, with no column-type message, and prints it. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -180,7 +178,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: maximum-likelihood-and-fisher-information-on-kidney-filtration-2
 #| echo: false
 learnr2::question(
-  "Add a new chunk to analysis.qmd that reads data/gfr.csv without column-type messages and prints the tibble. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Add a new chunk that reads data/gfr.csv, with no column-type message, and prints it. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -196,11 +194,11 @@ read_csv("data/gfr.csv", show_col_types = FALSE)
 
 ###
 
-Patient `1` opens near the top of the sample at `108 mL/min` and patient `8` reaches `105 mL/min`, whereas most of the remaining first ten patients cluster tightly between `59` and `71 mL/min`.
+Most of the first ten patients have rates between 59 and 71 mL/min, while two are far higher. A few high values like these give the data a long right tail.
 
 ### Exercise 3
 
-Replace the code in that chunk to summarize `data/gfr.csv` with `patients`, `min_gfr`, `median_gfr`, `mean_gfr` (rounded to `1` decimal place), `max_gfr`, `mle_sigma` (the Gaussian MLE $\sqrt{\frac{1}{n}\sum (x_i - \bar{x})^2}$ rounded to `1` decimal place), and `skewness` (standardized third central moment rounded to `2` decimal places). Render.
+Replace the code with a one-row summary of `gfr`: the number of patients, the minimum, median, mean, and maximum, the normal MLE of the standard deviation, and the skewness. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -208,7 +206,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: maximum-likelihood-and-fisher-information-on-kidney-filtration-3
 #| echo: false
 learnr2::question(
-  "Replace the code in that chunk to summarize data/gfr.csv with patients, min_gfr, median_gfr, mean_gfr (rounded to 1 decimal place), max_gfr, mle_sigma (the Gaussian MLE sqrt(mean((gfr - mean(gfr))^2)) rounded to 1 decimal place), and skewness (standardized third central moment rounded to 2 decimal places). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code with a one-row summary of gfr: the number of patients, the minimum, median, mean, and maximum, the normal MLE of the standard deviation, and the skewness. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -233,11 +231,11 @@ read_csv("data/gfr.csv", show_col_types = FALSE) |>
 
 ###
 
-Filtration rates span `28` to `108 mL/min` with positive skewness `1.19`, pulling the Gaussian MLE center $\hat{\theta} = 54.3$ well above the median `52`. Dividing squared deviations by $n = 211$ rather than $n - 1 = 210$ shifts $\hat{\sigma}$ only from `13.72` to `13.69` (`13.7` to one decimal place), illustrating how $O(1/n)$ MLE bias vanishes beside $O(1/\sqrt{n})$ standard error.
+Rates are skewed to the right, with a skewness of 1.19, so the mean sits above the median. The MLE of the standard deviation divides by the number of patients rather than one less, which matters little with 211 patients.
 
 ### Exercise 4
 
-Compare the Gaussian location MLE (`Sample mean (Normal MLE)`) against the `Sample median` on `data/gfr.csv` using both theoretical normal-sampling Fisher bounds and `500` nonparametric bootstrap resamples (`set.seed(1)`). Replace the code in that chunk to display `estimator`, `estimate` (rounded to `1` decimal place), `normal_se` ($\hat{\sigma}/\sqrt{n}$ for the mean vs $\hat{\sigma}\sqrt{\pi/(2n)}$ for the median, rounded to `3` decimal places), `rel_efficiency` (`1` vs `2 / pi`, rounded to `3` decimal places), and `boot_se` (rounded to `3` decimal places). Render.
+Replace the code to compare the sample mean, which is the normal MLE, with the sample median as estimates of the center of `gfr`. Show each one's standard error under normal theory and from 500 bootstrap resamples, using `set.seed(1)`. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -245,7 +243,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: maximum-likelihood-and-fisher-information-on-kidney-filtration-4
 #| echo: false
 learnr2::question(
-  "Compare the Gaussian location MLE (Sample mean (Normal MLE)) against the Sample median on data/gfr.csv using both theoretical normal-sampling Fisher bounds and 500 nonparametric bootstrap resamples (set.seed(1)). Replace the code in that chunk to display estimator, estimate (rounded to 1 decimal place), normal_se (sigma_hat/sqrt(n) for the mean vs sigma_hat*sqrt(pi/(2*n)) for the median, rounded to 3 decimal places), rel_efficiency (1 vs 2 / pi, rounded to 3 decimal places), and boot_se (rounded to 3 decimal places). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code to compare the sample mean, which is the normal MLE, with the sample median as estimates of the center of gfr. Show each one's standard error under normal theory and from 500 bootstrap resamples, using set.seed(1). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -275,17 +273,11 @@ tibble(
 
 ###
 
-For truly normal observations $x_i \sim \mathcal{N}(\theta, \sigma^2)$, per-observation Fisher information is $I_\theta = 1/\sigma^2$ and the Cramér–Rao bound $\text{Var}_\theta(\tilde{\theta}) \ge 1/(n I_\theta) = \sigma^2/n$ gives `normal_se = 0.942` for $\bar{x}$ versus `1.181` (`1.18` displayed) for the sample median (`63.7%` relative efficiency). On skewed `gfr` data, however, resampling reveals a smaller bootstrap standard error for the median (`0.897`) than for the mean (`0.970`, displayed as `0.97`), showing that an MLE's optimality holds only inside its assumed parametric family.
+Under normal theory, the median is only 63.7% as efficient as the mean. On the skewed `gfr` data, though, the bootstrap gives the median the smaller standard error, so an MLE is best only inside its assumed family.
 
 ### Exercise 5
 
-Fit three candidate density families to `data/gfr.csv` by maximizing $\ell_x(\mu) = \sum_{i=1}^{211} \log f_\mu(x_i)$: a `2`-parameter `Normal` $(\theta, \sigma)$, a `2`-parameter `Gamma (2-parameter)` $(\sigma, \nu)$ anchored at zero, and Efron and Hastie's `3`-parameter `Shifted Gamma (3-parameter)` with lower threshold $\lambda < \min(x)$, scale $\sigma > 0$, and shape $\nu > 0$:
-
-$$
-f_\mu(x) = \frac{(x - \lambda)^{\nu - 1} e^{-(x - \lambda)/\sigma}}{\sigma^\nu \Gamma(\nu)} \quad \text{for } x \ge \lambda
-$$
-
-Replace the code in that chunk to display `model`, `params`, `log_lik` (rounded to the nearest integer), `gain_vs_normal` (log-likelihood gain over Normal, rounded to `1` decimal place), and `aic` ($-2\ell_x(\hat{\mu}) + 2k$, rounded to the nearest integer). Render.
+Replace the code to fit three distributions to `gfr` by maximum likelihood: a normal, a gamma, and a three-parameter gamma shifted by a lower threshold. Show each model's log-likelihood, its gain over the normal, and its AIC. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -293,7 +285,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: maximum-likelihood-and-fisher-information-on-kidney-filtration-5
 #| echo: false
 learnr2::question(
-  "Fit three candidate density families to data/gfr.csv by maximizing the log-likelihood: a 2-parameter Normal, a 2-parameter Gamma anchored at zero, and Efron and Hastie's 3-parameter Shifted Gamma with lower threshold lambda < min(x), scale sigma > 0, and shape nu > 0. Replace the code in that chunk to display model, params, log_lik (rounded to the nearest integer), gain_vs_normal (log-likelihood gain over Normal, rounded to 1 decimal place), and aic (-2 * log_lik + 2 * params, rounded to the nearest integer). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code to fit three distributions to gfr by maximum likelihood: a normal, a gamma, and a three-parameter gamma shifted by a lower threshold. Show each model's log-likelihood, its gain over the normal, and its AIC. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -331,11 +323,11 @@ tibble(
 
 ###
 
-Accommodating right skew lifts the maximized log-likelihood by `14` points from `-851` (`Normal`) to `-838` (`Gamma (2-parameter)`), and freeing the lower cutoff $\lambda$ adds `3` more log-likelihood points to reach `-834` (`17` points above `Normal`), cutting `AIC` by `32` points from `1707` to `1675`. Unlike the Normal model, neither Gamma family has a closed-form algebraic solution, which is why 1920s critics favored method-of-moments formulas before computers made numerical optimization routine.
+Allowing for right skew raises the log-likelihood from -851 for the normal to -838 for the gamma, and freeing the threshold lifts it to -834. Neither gamma fit has a formula, so a computer has to find its maximum numerically.
 
 ### Exercise 6
 
-Inspect the `3`-parameter shifted-Gamma MLE $(\hat{\lambda}, \hat{\sigma}, \hat{\nu})$ alongside its observed Fisher-information standard errors—computed by inverting the numerical Hessian matrix $I(x) = -\ddot{\ell}_x(\hat{\mu})$—and `200`-resample nonparametric bootstrap standard errors (`set.seed(1)`). Replace the code in that chunk to display `parameter`, `mle`, `fisher_se`, and `boot_se` rounded to `2` decimal places. Render.
+Replace the code to show the shifted gamma's three MLEs, each with two standard errors: one from the observed Fisher information, by inverting the Hessian, and one from 200 bootstrap resamples, using `set.seed(1)`. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -343,7 +335,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: maximum-likelihood-and-fisher-information-on-kidney-filtration-6
 #| echo: false
 learnr2::question(
-  "Inspect the 3-parameter shifted-Gamma MLE (lambda, sigma, nu) alongside its observed Fisher-information standard errors—computed by inverting the numerical Hessian matrix—and 200-resample nonparametric bootstrap standard errors (set.seed(1)). Replace the code in that chunk to display parameter, mle, fisher_se, and boot_se rounded to 2 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code to show the shifted gamma's three MLEs, each with two standard errors: one from the observed Fisher information, by inverting the Hessian, and one from 200 bootstrap resamples, using set.seed(1). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -377,17 +369,17 @@ tibble(
 
 ###
 
-Maximizing the shifted-Gamma log-likelihood places the lower filtration threshold at $\hat{\lambda} = 21.11$ (`21.1` displayed, `fisher_se = 4.24`), scale at $\hat{\sigma} = 5.38$ (`fisher_se = 1.02`), and shape at $\hat{\nu} = 6.16$ (`fisher_se = 1.88`), implying plug-in mean $\hat{\lambda} + \hat{\sigma}\hat{\nu} = 54.3\text{ mL/min}$. Notice how closely the inverted-Hessian standard errors match the `200`-resample bootstrap standard errors (`4.70` displayed as `4.7`, `1.14`, and `2.67`), with slightly wider bootstrap spread on `shape (nu)` reflecting upper-tail outliers that deviate from an exact Gamma tail.
+These standard errors come from the curvature of the log-likelihood at its peak, where a sharper peak means more Fisher information and a smaller standard error. They match the bootstrap closely, 4.24 against 4.70 for the threshold.
 
 ### Exercise 7
 
-Record a spoken explanation describing what the three-model likelihood comparison table and the shifted-Gamma parameter table show.
+In your own words, how is the curvature of the log-likelihood related to the standard error of an MLE?
 
 ```{r}
 #| label: maximum-likelihood-and-fisher-information-on-kidney-filtration-7
 #| echo: false
 learnr2::question(
-  "Record a spoken explanation describing what the three-model likelihood comparison table and the shifted-Gamma parameter table show.",
+  "In your own words, how is the curvature of the log-likelihood related to the standard error of an MLE?",
   type = "reflection",
   allow_audio = TRUE,
   allow_text = FALSE,
@@ -398,48 +390,23 @@ learnr2::question(
 
 ###
 
-Across the `211` kidney patients, the maximized log-likelihood improves by `17` points from `-851` (`AIC = 1707`) for the symmetric Normal model to `-838` for the two-parameter Gamma and `-834` (`AIC = 1675`) for the three-parameter shifted Gamma. In the shifted-Gamma fit, the MLEs are `21.1` for location, `5.38` for scale, and `6.16` for shape, with inverted-Hessian Fisher standard errors (`4.24`, `1.02`, and `1.88`) closely tracking the nonparametric bootstrap standard errors (`4.7`, `1.14`, and `2.67`).
+A sharply curved peak in the log-likelihood carries a lot of Fisher information. More information means a smaller variance for the MLE, and so a smaller standard error.
 
 ###
 
-Plug-in MLE invariance $\hat{\theta} = T(\hat{\mu})$ works cleanly when $\mu$ has three coordinates on `211` patients, whereas in high dimensions—such as taking $\max_i \hat{\mu}_i = 5.29$ across `6,033` prostate genes—unregularized plug-in MLEs suffer severe selection bias.
+One over the Fisher information is also the Cramér-Rao bound, the smallest variance any unbiased estimator can reach under the model.
 
 ### Exercise 8
 
-In your own words, restate from the recent knowledge drops how Fisher information connects the curvature of the log-likelihood function to the variance of a maximum likelihood estimator and the Cramér–Rao bound.
+Replace the code with a rough histogram of `gfr` in 5 mL/min bins starting at 20, overlaid with the normal and shifted gamma fits scaled to counts. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
 
 ```{r}
 #| label: maximum-likelihood-and-fisher-information-on-kidney-filtration-8
 #| echo: false
 learnr2::question(
-  "In your own words, restate from the recent knowledge drops how Fisher information connects the curvature of the log-likelihood function to the variance of a maximum likelihood estimator and the Cramer-Rao bound.",
-  type = "reflection",
-  allow_audio = TRUE,
-  allow_text = FALSE,
-  max_seconds = 45,
-  show_text = FALSE
-)
-```
-
-###
-
-Fisher information equals both the variance of the score function $\dot{\ell}_x(\theta)$ and the expected negative second derivative $-\ddot{\ell}_x(\theta)$ that measures how sharply curved the log-likelihood peak is. A steeper log-likelihood peak yields larger total Fisher information $n I_\theta$ and a smaller large-sample MLE variance $1 / (n I_\theta)$, which also forms the Cramér–Rao lower bound that no unbiased estimator can beat under that parametric model.
-
-###
-
-Reducing complex samples to $\hat{\theta} \dot{\sim} \mathcal{N}(\theta, 1/(nI_\theta))$ embodied Fisher's ambition for an automatic inductive logic where point estimate and normal error bar emerge together from one likelihood surface.
-
-### Exercise 9
-
-Build a rough histogram (`binwidth = 5`, `boundary = 20`) of `gfr` from `data/gfr.csv`, overlaid with expected count curves (`211 * 5 * density`) for both the Normal MLE and the `3`-parameter shifted-Gamma MLE. Render.
-
-Take a screenshot of the plot in your rendered page and paste it below.
-
-```{r}
-#| label: maximum-likelihood-and-fisher-information-on-kidney-filtration-9
-#| echo: false
-learnr2::question(
-  "Build a rough histogram (binwidth = 5, boundary = 20) of gfr from data/gfr.csv, overlaid with expected count curves (211 * 5 * density) for both the Normal MLE and the 3-parameter shifted-Gamma MLE. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  "Replace the code with a rough histogram of gfr in 5 mL/min bins starting at 20, overlaid with the normal and shifted gamma fits scaled to counts. Render. Take a screenshot of the plot in your rendered page and paste it below.",
   type = "reflection",
   allow_image = TRUE,
   allow_text = FALSE,
@@ -450,7 +417,7 @@ learnr2::question(
 ###
 
 ```{r}
-#| label: maximum-likelihood-and-fisher-information-on-kidney-filtration-9-answer
+#| label: maximum-likelihood-and-fisher-information-on-kidney-filtration-8-answer
 #| echo: true
 #| fig-alt: "Histogram of glomerular filtration rate gfr from 25 to 110 mL/min across 211 patients in 5-unit bins, peaking at 40 patients between 50 and 55 mL/min, overlaid with a solid black Normal MLE count curve and a dashed blue shifted-Gamma MLE count curve. The shifted-Gamma curve rises from zero at 21.1 mL/min to a higher peak near 34 and stretches further into the right tail than the symmetric Normal curve."
 gfr_df <- read_csv("data/gfr.csv", show_col_types = FALSE)
@@ -481,19 +448,19 @@ ggplot(gfr_df, aes(x = gfr)) +
 
 ###
 
-Multiplying each fitted density by $n \times \text{binwidth} = 211 \times 5 = 1,055$ places both curves directly on the patient-count scale: the symmetric Normal curve leaks noticeable probability below `28 mL/min` where zero patients appear and peaks near `30.7` patients, whereas the shifted Gamma stays zero up to $\hat{\lambda} = 21.1$ and climbs to `33.9`.
+Scaling each density by the number of patients and the bin width puts both curves on the count scale. The normal curve puts patients below 28 mL/min, where there are none, while the shifted gamma is zero below 21.1.
 
-### Exercise 10
+### Exercise 9
 
-Polish that `gfr` histogram (`binwidth = 5`, `boundary = 20`) and its Normal and shifted-Gamma MLE curves into a finished graphic. Apply `theme_minimal()` with the legend on top, distinguish the two fitted families by color and linetype, and include a clear title, a takeaway subtitle citing the `17`-point log-likelihood improvement (`-834` vs `-851`) and the residual central peak gap (`40` observed vs `34` fitted), human-readable axis labels with `mL/min` units, and a source caption (`n = 211`). Render.
+Improve the plot. Show the two fits in different colors and line types, with the legend on top. Add a title, a subtitle that states the main finding, axis labels with units, and a source caption. Use `theme_minimal()`. Render.
 
 Take a screenshot of the plot in your rendered page and paste it below.
 
 ```{r}
-#| label: maximum-likelihood-and-fisher-information-on-kidney-filtration-10
+#| label: maximum-likelihood-and-fisher-information-on-kidney-filtration-9
 #| echo: false
 learnr2::question(
-  "Polish that gfr histogram (binwidth = 5, boundary = 20) and its Normal and shifted-Gamma MLE curves into a finished graphic. Apply theme_minimal() with the legend on top, distinguish the two fitted families by color and linetype, and include a clear title, a takeaway subtitle citing the 17-point log-likelihood improvement (-834 vs -851) and the residual central peak gap (40 observed vs 34 fitted), human-readable axis labels with mL/min units, and a source caption (n = 211). Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  "Improve the plot. Show the two fits in different colors and line types, with the legend on top. Add a title, a subtitle that states the main finding, axis labels with units, and a source caption. Use theme_minimal(). Render. Take a screenshot of the plot in your rendered page and paste it below.",
   type = "reflection",
   allow_image = TRUE,
   allow_text = FALSE,
@@ -504,7 +471,7 @@ learnr2::question(
 ###
 
 ```{r}
-#| label: maximum-likelihood-and-fisher-information-on-kidney-filtration-10-answer
+#| label: maximum-likelihood-and-fisher-information-on-kidney-filtration-9-answer
 #| echo: true
 #| fig-alt: "Histogram of glomerular filtration rate (28 to 108 mL/min) for 211 nephrology patients in 5 mL/min bins, overlaid with a solid dark-gray Normal MLE curve (log-likelihood -851) and a dashed blue 3-parameter Shifted Gamma MLE curve (log-likelihood -834). Shifted Gamma improves log-likelihood by 17 points by capturing the abrupt cutoff near 28 mL/min and right skew past 90 mL/min, though the observed modal bin of 40 patients at 50-55 mL/min still exceeds its fitted peak of 34."
 gfr_df <- read_csv("data/gfr.csv", show_col_types = FALSE)
@@ -558,17 +525,17 @@ ggplot(gfr_df, aes(x = gfr)) +
 
 ###
 
-Even the three-parameter shifted Gamma falls `6` patients short of the sharp `40`-patient spike between `50` and `55 mL/min`, motivating the richer spline-based exponential family densities that Chapter 5 fits to this same dataset.
+Even the shifted gamma fits only 34 of the 40 patients in the tallest bin. A more flexible family would be needed to capture that sharp peak.
 
-### Exercise 11
+### Exercise 10
 
-Describe out loud what your finished kidney-filtration graphic shows.
+Describe what this graphic shows.
 
 ```{r}
-#| label: maximum-likelihood-and-fisher-information-on-kidney-filtration-11
+#| label: maximum-likelihood-and-fisher-information-on-kidney-filtration-10
 #| echo: false
 learnr2::question(
-  "Describe out loud what your finished kidney-filtration graphic shows.",
+  "Describe what this graphic shows.",
   type = "reflection",
   allow_audio = TRUE,
   allow_text = FALSE,
@@ -579,13 +546,13 @@ learnr2::question(
 
 ###
 
-The histogram displays glomerular filtration rates from `28` to `108 mL/min` across `211` kidney patients in `5 mL/min` bins, rising steeply to `40` patients between `50` and `55 mL/min` with a long right tail past `100`. Comparing the two maximum likelihood curves, the dashed blue shifted-Gamma fit (`log-lik = -834`) gains `17` log-likelihood points over the solid dark-gray Normal fit (`log-lik = -851`) by respecting the lower cutoff near `21 mL/min` and tracking the skewed upper tail, though its fitted peak of `34` still underpredicts the `40`-patient central spike.
+The histogram shows filtration rates for 211 kidney patients, peaking at 40 patients between 50 and 55 mL/min, with a long right tail. The shifted gamma fit beats the normal fit by 17 log-likelihood points, though it still falls short of the central peak.
 
 ###
 
-Plotting expected bin counts directly over the raw histogram lets you audit parametric adequacy visually rather than trusting maximized likelihood numbers in the dark.
+Drawing the fitted curves over the raw histogram checks a model by eye, which a log-likelihood alone cannot do.
 
-### Exercise 12
+### Exercise 11
 
 Commit `analysis.qmd` with the message below, and push.
 
@@ -596,7 +563,7 @@ Fit normal and shifted-gamma MLEs to kidney filtration
 In the bash Terminal, run `git log --oneline -3`. CP/CR.
 
 ```{r}
-#| label: maximum-likelihood-and-fisher-information-on-kidney-filtration-12
+#| label: maximum-likelihood-and-fisher-information-on-kidney-filtration-11
 #| echo: false
 learnr2::question(
   "Commit analysis.qmd with the message below, and push. Fit normal and shifted-gamma MLEs to kidney filtration In the bash Terminal, run git log --oneline -3. CP/CR.",
@@ -614,11 +581,11 @@ learnr2::question(
 
 ###
 
-Alongside maximum likelihood and Fisher information, Fisher championed *conditional inference*: computing frequentist error rates across the subset of hypothetical samples that share the observed data's ancillary structure.
+Fisher also championed conditional inference, which judges an estimate against only those imaginary samples that share some feature of the observed data, such as its sample size.
 
 ## Conditional inference and permutation tests
 
-Conditioning on *ancillary* statistics—quantities such as sample size, regression predictors, contingency margins, or observed likelihood curvature that frame precision without directly estimating the target parameter—makes frequentist inference both simpler and better tailored to the sample at hand. This section applies conditional hypergeometric testing to `45` ulcer-surgery patients in `data/ulcer.csv`, audits observed Fisher information on small Cauchy samples, and runs a `2,000`-shuffle permutation *t*-test on `72` leukemia patients in `data/leukemia_gene136.csv`.
+An *ancillary* statistic, such as the sample size or the margins of a table, tells us how precise the data are without estimating the parameter itself. This section conditions on such statistics for 45 ulcer patients, simulated Cauchy samples, and 72 leukemia patients.
 
 ### Exercise 1
 
@@ -645,11 +612,11 @@ gfr.csv  ulcer.csv
 
 ###
 
-Reconstructed from Table 4.1 of Efron and Hastie (2016), `ulcer.csv` records randomized surgical assignment (`"New"` versus `"Old"` procedure) and clinical `outcome` (`"Success"` versus `"Failure"`) for `45` ulcer patients.
+`ulcer.csv` rebuilds the book's Table 4.1, a randomized trial of a new and an old surgery for 45 ulcer patients. Each row records one patient's `surgery` and `outcome`, a success or a failure.
 
 ### Exercise 2
 
-Start a new chunk in `analysis.qmd` that reads `data/ulcer.csv` without column-type messages and summarizes `Success` count, `Failure` count, `total` patients, and `success_rate` (rounded to `3` decimal places) for each `surgery` arm (`New` first, `Old` second). Render.
+Start a new chunk that reads `data/ulcer.csv`, with no column-type message, and counts successes and failures for each `surgery`, along with the total and the success rate. Show `New` first. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -657,7 +624,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: conditional-inference-and-permutation-tests-2
 #| echo: false
 learnr2::question(
-  "Start a new chunk in analysis.qmd that reads data/ulcer.csv without column-type messages and summarizes Success count, Failure count, total patients, and success_rate (rounded to 3 decimal places) for each surgery arm (New first, Old second). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Start a new chunk that reads data/ulcer.csv, with no column-type message, and counts successes and failures for each surgery, along with the total and the success rate. Show New first. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -682,11 +649,11 @@ read_csv("data/ulcer.csv", show_col_types = FALSE) |>
 
 ###
 
-`New` surgery succeeded in `9` of `21` patients (`42.9%`) compared with `7` of `24` (`29.2%`) under `Old` surgery, fixing the four marginal totals at `16` successes, `29` failures, `21` `New` assignments, and `24` `Old` assignments. Conditioning on those margins reduces a four-cell nuisance-parameter problem to a single random variable: the upper-left count $Y = 9$, which fixes the other three cells (`12`, `7`, and `17`) by subtraction.
+The new surgery succeeded in 42.9% of patients and the old one in 29.2%. Once the table's margins are fixed, the count of new-surgery successes determines the other three cells.
 
 ### Exercise 3
 
-Test whether `New` surgery outperformed `Old` surgery on `data/ulcer.csv` by comparing `Fisher exact (conditional)`—which evaluates $P(Y \ge 9)$ under the exact hypergeometric null with margins `(16, 29, 21, 24)`—against the classical `Normal/chi-sq (unconditional)` two-proportion test without continuity correction. Replace the code in that chunk to display `method`, `obs_new_succ`, `null_exp` ($21 \times 16 / 45$, rounded to `2` decimal places), `one_sided_p`, and `two_sided_p` (both rounded to `3` decimal places). Render.
+Replace the code to test whether the new surgery did better, with Fisher's exact test, which conditions on the margins, and with the usual normal approximation without a continuity correction. Show the expected count and both p-values. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -694,7 +661,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: conditional-inference-and-permutation-tests-3
 #| echo: false
 learnr2::question(
-  "Test whether New surgery outperformed Old surgery on data/ulcer.csv by comparing Fisher exact (conditional)—which evaluates P(Y >= 9) under the exact hypergeometric null with margins (16, 29, 21, 24)—against the classical Normal/chi-sq (unconditional) two-proportion test without continuity correction. Replace the code in that chunk to display method, obs_new_succ, null_exp (21 * 16 / 45, rounded to 2 decimal places), one_sided_p, and two_sided_p (both rounded to 3 decimal places). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code to test whether the new surgery did better, with Fisher's exact test, which conditions on the margins, and with the usual normal approximation without a continuity correction. Show the expected count and both p-values. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -730,17 +697,11 @@ tibble(
 
 ###
 
-Under equal surgical cure rates, `New` surgery expects `7.47` successes, and observing `9` or more carries exact hypergeometric probability `0.259` (two-sided `0.369`, sample odds ratio `1.80`), far from convincing evidence of superiority. Unconditional normal-approximation tails (`0.169` one-sided, `0.338` two-sided) look noticeably more optimistic because continuous Gaussian curves overlook the discrete steps of a `45`-patient table.
+Fisher's exact one-sided p-value is 0.259, far from convincing evidence that the new surgery is better. The normal approximation gives 0.169, which looks more hopeful because a smooth curve ignores the steps of a 45-patient table.
 
 ### Exercise 4
 
-Verify Fisher's second major conditioning claim: in small samples, the *observed* Fisher information bound $1 / I(x) = 1 / [-\ddot{\ell}_x(\hat{\theta})]$ tracks the true conditional variance of an MLE far better than the unconditional expected bound $1 / (n I_\theta)$. Replace the code in that chunk to simulate `1,000` standard Cauchy samples of size `n = 20` (`set.seed(1)`, density $\frac{1}{\pi [1 + (x - \theta)^2]}$ with $\theta = 0$), find each sample's location MLE $\hat{\theta}$ and observed bound $1 / I(x)$ where
-
-$$
-I(x) = \sum_{i=1}^{20} \frac{2\bigl(1 - (x_i - \hat{\theta})^2\bigr)}{\bigl(1 + (x_i - \hat{\theta})^2\bigr)^2}
-$$
-
-group the `1,000` runs into `5` quintiles of `obs_bound`, and display `quintile`, `samples`, `mean_obs_bound`, `emp_mle_var`, and `uncond_bound` (`0.100`), rounded to `3` decimal places. Render.
+Replace the code to simulate 1,000 Cauchy samples of size 20 with `set.seed(1)`. Split them into five groups by observed Fisher information, and compare the variance of the MLE in each group with the observed and the expected bounds. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -748,7 +709,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: conditional-inference-and-permutation-tests-4
 #| echo: false
 learnr2::question(
-  "Verify Fisher's conditioning claim on small samples: simulate 1,000 standard Cauchy samples of size n = 20 (set.seed(1), true location 0), compute each sample's location MLE theta_hat and observed information bound 1 / I(x), group the 1,000 runs into 5 quintiles of obs_bound, and display quintile, samples, mean_obs_bound, emp_mle_var, and uncond_bound (0.100), rounded to 3 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code to simulate 1,000 Cauchy samples of size 20 with set.seed(1). Split them into five groups by observed Fisher information, and compare the variance of the MLE in each group with the observed and the expected bounds. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -784,41 +745,16 @@ tibble(
 
 ###
 
-Just as landing $n = 25$ after flipping a fair coin between $n = 25$ (`SE = 0.200`) and $n = 100$ (`SE = 0.100`) makes `0.200`—not the unconditional blend `0.158`—the relevant error bar, empirical Cauchy MLE variance climbs monotonically from `0.071` in quintile `1` (`mean_obs_bound = 0.063`) to `0.194` in quintile `5` (`mean_obs_bound = 0.168`), whereas the unconditional bound $1/(20 \times 0.5) = 0.100$ (`0.1` displayed) misses both extremes.
+The MLE's variance rises from 0.071 in the first group to 0.194 in the last, tracking the observed bound, while the expected bound stays at 0.100. A sample's own curvature is the better guide to its accuracy.
 
 ### Exercise 5
-
-Record a spoken explanation describing what that five-quintile Cauchy simulation table shows when comparing the empirical MLE variance to the observed information bound and the unconditional bound.
-
-```{r}
-#| label: conditional-inference-and-permutation-tests-5
-#| echo: false
-learnr2::question(
-  "Record a spoken explanation describing what that five-quintile Cauchy simulation table shows when comparing the empirical MLE variance to the observed information bound and the unconditional bound.",
-  type = "reflection",
-  allow_audio = TRUE,
-  allow_text = FALSE,
-  max_seconds = 45,
-  show_text = FALSE
-)
-```
-
-###
-
-Across the five quintiles of `200` Cauchy samples each, the mean observed information bound rises from `0.063` in quintile `1` to `0.168` in quintile `5`, and the actual empirical variance of the MLE rises right beside it from `0.071` to `0.194`. Meanwhile, the unconditional Fisher bound stays fixed at `0.1` in every row, overestimating variance for sharply peaked samples and underestimating variance by nearly half for flatly peaked samples.
-
-###
-
-Observed curvature $I(x)$ behaves like a sample-level conditioning index and bridges Bayesian and frequentist reasoning: when $\ell_x(\theta)$ happens to curve sharply around $\hat{\theta}$, both the conditional frequentist error bar and the flat-prior Bayesian posterior narrow together.
-
-### Exercise 6
 
 Download `leukemia_gene136.csv` from `https://github.com/learnr2-tutorials/efron.inference/raw/refs/heads/main/inst/tutorials/algorithms-and-inference/data/leukemia_gene136.csv` into your `data/` directory.
 
 In the bash Terminal, run `ls data`. CP/CR.
 
 ```{r}
-#| label: conditional-inference-and-permutation-tests-6
+#| label: conditional-inference-and-permutation-tests-5
 #| echo: false
 learnr2::question(
   "Download leukemia_gene136.csv from https://github.com/learnr2-tutorials/efron.inference/raw/refs/heads/main/inst/tutorials/algorithms-and-inference/data/leukemia_gene136.csv into your data/ directory. In the bash Terminal, run ls data. CP/CR.",
@@ -836,19 +772,19 @@ gfr.csv  leukemia_gene136.csv  ulcer.csv
 
 ###
 
-Taken from Golub et al.'s (1999) acute leukemia microarray benchmark, `leukemia_gene136.csv` stores normalized `expression` on `gene 136` across `47` `ALL` patients and `25` `AML` patients (`72` total).
+From the 1999 leukemia study of Golub and colleagues, `leukemia_gene136.csv` holds one gene's `expression` for 47 patients with `ALL` and 25 with `AML`.
 
-### Exercise 7
+### Exercise 6
 
-Replace the code in your working chunk to read `data/leukemia_gene136.csv` without column-type messages and summarize `patients`, `mean_expr`, `sd_expr`, `min_expr`, and `max_expr` for each `group`, rounded to `3` decimal places. Render.
+Replace the code to read `data/leukemia_gene136.csv`, with no column-type message, and summarize `expression` for each `group`: the count, mean, standard deviation, minimum, and maximum. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
 ```{r}
-#| label: conditional-inference-and-permutation-tests-7
+#| label: conditional-inference-and-permutation-tests-6
 #| echo: false
 learnr2::question(
-  "Replace the code in your working chunk to read data/leukemia_gene136.csv without column-type messages and summarize patients, mean_expr, sd_expr, min_expr, and max_expr for each group, rounded to 3 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code to read data/leukemia_gene136.csv, with no column-type message, and summarize expression for each group: the count, mean, standard deviation, minimum, and maximum. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -857,7 +793,7 @@ learnr2::question(
 ###
 
 ```{r}
-#| label: conditional-inference-and-permutation-tests-7-answer
+#| label: conditional-inference-and-permutation-tests-6-answer
 #| echo: true
 read_csv("data/leukemia_gene136.csv", show_col_types = FALSE) |>
   summarize(
@@ -872,19 +808,19 @@ read_csv("data/leukemia_gene136.csv", show_col_types = FALSE) |>
 
 ###
 
-Mean expression increases from `0.752` (`SD = 0.275`) in `ALL` to `0.950` (`0.95` displayed, `SD = 0.243`) in `AML`, producing the pooled two-sample statistic $t = 3.014$ (`p = 0.0036` under Student's $t_{70}$). Critics objected that $t_{70}$ relies on Gaussian sampling, prompting Fisher to condition on the `72` unlabeled order statistics $o$: under $x_i \stackrel{\text{iid}}{\sim} f_\mu(x)$, all $72! / (47!\,25!) \approx 2.29 \times 10^{19}$ partitions into `47` and `25` are equally likely regardless of $f_\mu$.
+Mean expression is 0.752 for `ALL` and 0.950 for `AML`, giving a two-sample *t* statistic of 3.014. That test assumes normal data, which Fisher's permutation argument avoids.
 
-### Exercise 8
+### Exercise 7
 
-Construct Fisher's permutation null distribution on `data/leukemia_gene136.csv` by shuffling `group` `2,000` times (`set.seed(1)`) and recomputing the pooled two-sample *t*-statistic (`AML` minus `ALL`) on each shuffle. Replace the code in that chunk to display `obs_t` (rounded to `2` decimal places), `student_t70_p` (rounded to `4` decimal places), `perm_sd` (rounded to `2` decimal places), `exceedances` ($\#\{|t_i^*| \ge |t_{\text{obs}}|\}$), and `perm_two_sided_p` (rounded to `4` decimal places). Render.
+Replace the code to shuffle `group` 2,000 times, using `set.seed(1)`, and recompute the pooled two-sample *t* statistic, `AML` minus `ALL`, on each shuffle. Show the observed *t*, both p-values, and how many shuffles reach it. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
 ```{r}
-#| label: conditional-inference-and-permutation-tests-8
+#| label: conditional-inference-and-permutation-tests-7
 #| echo: false
 learnr2::question(
-  "Construct Fisher's permutation null distribution on data/leukemia_gene136.csv by shuffling group 2,000 times (set.seed(1)) and recomputing the pooled two-sample t-statistic (AML minus ALL) on each shuffle. Replace the code in that chunk to display obs_t (rounded to 2 decimal places), student_t70_p (rounded to 4 decimal places), perm_sd (rounded to 2 decimal places), exceedances (count of |t*| >= |obs_t|), and perm_two_sided_p (rounded to 4 decimal places). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code to shuffle group 2,000 times, using set.seed(1), and recompute the pooled two-sample t statistic, AML minus ALL, on each shuffle. Show the observed t, both p-values, and how many shuffles reach it. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -893,7 +829,7 @@ learnr2::question(
 ###
 
 ```{r}
-#| label: conditional-inference-and-permutation-tests-8-answer
+#| label: conditional-inference-and-permutation-tests-7-answer
 #| echo: true
 leuk <- read_csv("data/leukemia_gene136.csv", show_col_types = FALSE)
 pooled_t <- function(expr, grp) {
@@ -916,19 +852,19 @@ tibble(
 
 ###
 
-Only `12` of the `2,000` random group divisions reach $|t^*| \ge 3.014$ (`obs_t = 3.01`), giving a nonparametric permutation significance level of `0.006` (`0.0060`) close to the normal-theory `0.0036`. Specialized conditional-inference packages such as **[coin](https://cran.r-project.org/package=coin)** generalize this exact permutation logic across stratified clinical trials, where physical treatment randomization—unlike observational `AML` versus `ALL` subtypes—balances unmeasured patient confounders such as age or weight.
+Only 12 of the 2,000 shuffles reach the observed statistic, a permutation p-value of 0.006, close to the normal-theory value. Packages such as **[coin](https://cran.r-project.org/package=coin)** run permutation tests for more complex designs.
 
-### Exercise 9
+### Exercise 8
 
-Compare empirical quantiles of those `2,000` permutation *t*\* values (`set.seed(1)`, shuffling `group`) against theoretical Student-$t_{70}$ quantiles at `prob = c(0.005, 0.025, 0.500, 0.975, 0.995)`, displaying `prob`, `perm_quantile`, `t70_quantile`, and `difference` rounded to `2` decimal places. Render.
+Replace the code to compare quantiles of those 2,000 permuted *t* values with those of Student's *t* with 70 degrees of freedom, at probabilities 0.005, 0.025, 0.5, 0.975, and 0.995. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
 ```{r}
-#| label: conditional-inference-and-permutation-tests-9
+#| label: conditional-inference-and-permutation-tests-8
 #| echo: false
 learnr2::question(
-  "Compare empirical quantiles of those 2,000 permutation t* values (set.seed(1), shuffling group) against theoretical Student-t70 quantiles at prob = c(0.005, 0.025, 0.500, 0.975, 0.995), displaying prob, perm_quantile, t70_quantile, and difference rounded to 2 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code to compare quantiles of those 2,000 permuted t values with those of Student's t with 70 degrees of freedom, at probabilities 0.005, 0.025, 0.5, 0.975, and 0.995. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -937,7 +873,7 @@ learnr2::question(
 ###
 
 ```{r}
-#| label: conditional-inference-and-permutation-tests-9-answer
+#| label: conditional-inference-and-permutation-tests-8-answer
 #| echo: true
 leuk <- read_csv("data/leukemia_gene136.csv", show_col_types = FALSE)
 pooled_t <- function(expr, grp) {
@@ -961,19 +897,19 @@ tibble(
 
 ###
 
-At the standard `2.5%` and `97.5%` cutoffs, the permutation distribution (`-1.96` and `2.05`) sits within `0.06` units of Student's $t_{70}$ (`-1.99` and `1.99`), and even at the extreme `0.5%` and `99.5%` tails it stays within `0.11` units (`-2.76` and `2.74` vs `±2.65`). That tight agreement was Fisher's original defense of Student's *t*-test: permutation conditioning reproduces Gaussian *t* critical values without assuming Gaussian data.
+At the 2.5% and 97.5% cutoffs, the permutation quantiles sit within 0.06 of Student's *t*. Fisher used this agreement to defend the *t*-test, since permutation reaches nearly the same cutoffs without assuming normal data.
 
-### Exercise 10
+### Exercise 9
 
-Build a rough histogram (`binwidth = 0.25`) of the `2,000` permutation *t*\* statistics (`set.seed(1)`, shuffling `group`) on `data/leukemia_gene136.csv`, overlaid with the expected $t_{70}$ count curve (`2000 * 0.25 * dt(x, df = 70)`) and dashed vertical lines at the two-sided observed cutoffs `±3.014`. Render.
+Replace the code with a rough histogram of the 2,000 permuted *t* values in bins of 0.25, with Student's *t* curve scaled to counts and dashed lines at plus and minus the observed *t*. Render.
 
 Take a screenshot of the plot in your rendered page and paste it below.
 
 ```{r}
-#| label: conditional-inference-and-permutation-tests-10
+#| label: conditional-inference-and-permutation-tests-9
 #| echo: false
 learnr2::question(
-  "Build a rough histogram (binwidth = 0.25) of the 2,000 permutation t* statistics (set.seed(1), shuffling group) on data/leukemia_gene136.csv, overlaid with the expected t70 count curve (2000 * 0.25 * dt(x, df = 70)) and dashed vertical lines at the two-sided observed cutoffs +/-3.014. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  "Replace the code with a rough histogram of the 2,000 permuted t values in bins of 0.25, with Student's t curve scaled to counts and dashed lines at plus and minus the observed t. Render. Take a screenshot of the plot in your rendered page and paste it below.",
   type = "reflection",
   allow_image = TRUE,
   allow_text = FALSE,
@@ -984,7 +920,7 @@ learnr2::question(
 ###
 
 ```{r}
-#| label: conditional-inference-and-permutation-tests-10-answer
+#| label: conditional-inference-and-permutation-tests-9-answer
 #| echo: true
 #| fig-alt: "Histogram of 2,000 permutation two-sample t-statistics between -4 and +4 in 0.25-unit bins for leukemia gene 136, overlaid with a smooth red Student-t70 expected count curve peaking near 199 shuffles and dashed vertical lines at -3.014 and +3.014. The histogram tracks the bell-shaped t70 curve closely from center to tails, with only a tiny handful of bars extending beyond +/-3.014."
 leuk <- read_csv("data/leukemia_gene136.csv", show_col_types = FALSE)
@@ -1006,19 +942,19 @@ ggplot(perm_df, aes(x = t_star)) +
 
 ###
 
-Notice the stark contrast with Chapter 1's `7,128`-gene microarray histogram: whereas between-gene correlations widened the `7,128` genes to `SD = 2.15`, permuting patients inside `gene 136` alone enforces exact exchangeability and hugs the `SD = 1.015` Student-$t_{70}$ curve from center to tails.
+Shuffling patients within one gene makes every split equally likely, so the permuted values hug the *t* curve from center to tails. The 7,128 genes in the Algorithms and Inference tutorial spread much wider, to a standard deviation of 2.15.
 
-### Exercise 11
+### Exercise 10
 
-Polish that `2,000`-shuffle permutation histogram (`binwidth = 0.25`) into a finished graphic. Overlay the scaled $t_{70}$ null curve, mark `±3.01` with dashed vertical lines, highlight the `12` exceeding shuffles (`|t*| >= 3.014`) with rug ticks along the horizontal axis, apply `theme_minimal()`, and include a clear title, a takeaway subtitle citing the `12` of `2,000` shuffles (`p = 0.0060`) matching Student-$t_{70}$ (`p = 0.0036`), readable axis labels, and a source caption. Render.
+Improve the plot. Add rug marks for the 12 shuffles beyond the observed *t*. Add a title, a subtitle that states the main finding, axis labels, and a source caption. Use `theme_minimal()`. Render.
 
 Take a screenshot of the plot in your rendered page and paste it below.
 
 ```{r}
-#| label: conditional-inference-and-permutation-tests-11
+#| label: conditional-inference-and-permutation-tests-10
 #| echo: false
 learnr2::question(
-  "Polish that 2,000-shuffle permutation histogram (binwidth = 0.25) into a finished graphic. Overlay the scaled t70 null curve, mark +/-3.01 with dashed vertical lines, highlight the 12 exceeding shuffles (|t*| >= 3.014) with rug ticks along the horizontal axis, apply theme_minimal(), and include a clear title, a takeaway subtitle citing the 12 of 2,000 shuffles (p = 0.0060) matching Student-t70 (p = 0.0036), readable axis labels, and a source caption. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  "Improve the plot. Add rug marks for the 12 shuffles beyond the observed t. Add a title, a subtitle that states the main finding, axis labels, and a source caption. Use theme_minimal(). Render. Take a screenshot of the plot in your rendered page and paste it below.",
   type = "reflection",
   allow_image = TRUE,
   allow_text = FALSE,
@@ -1029,7 +965,7 @@ learnr2::question(
 ###
 
 ```{r}
-#| label: conditional-inference-and-permutation-tests-11-answer
+#| label: conditional-inference-and-permutation-tests-10-answer
 #| echo: true
 #| fig-alt: "Histogram of 2,000 permutation t-statistics (binwidth 0.25) for leukemia Gene 136 overlaid with a smooth red Student-t70 curve, dashed blue lines at -3.01 and +3.01, and red rug ticks marking the 12 shuffles with |t*| at least 3.01. Permutation conditioning closely matches the theoretical t70 null, yielding two-sided p = 0.0060 (12 of 2,000 shuffles) beside the normal-theory p = 0.0036."
 leuk <- read_csv("data/leukemia_gene136.csv", show_col_types = FALSE)
@@ -1063,17 +999,17 @@ ggplot(perm_df, aes(x = t_star)) +
 
 ###
 
-Fisher's forced-frequentism idea—imposing known randomization probabilities directly onto the data—now powers modern permutation false-discovery-rate estimation across thousands of correlated features simultaneously.
+Fisher's idea of imposing known randomization probabilities on the data now drives permutation estimates of false-discovery rates across thousands of features.
 
-### Exercise 12
+### Exercise 11
 
-Describe out loud what your finished leukemia permutation graphic shows.
+Describe what this graphic shows.
 
 ```{r}
-#| label: conditional-inference-and-permutation-tests-12
+#| label: conditional-inference-and-permutation-tests-11
 #| echo: false
 learnr2::question(
-  "Describe out loud what your finished leukemia permutation graphic shows.",
+  "Describe what this graphic shows.",
   type = "reflection",
   allow_audio = TRUE,
   allow_text = FALSE,
@@ -1084,17 +1020,17 @@ learnr2::question(
 
 ###
 
-The histogram plots `2,000` permuted two-sample *t*-statistics (`AML` minus `ALL`) for leukemia `Gene 136` in `0.25`-unit bins, closely following the smooth red Student-$t_{70}$ null curve centered at zero. Dashed blue lines at `-3.01` and `+3.01` mark the observed statistic, with red rug ticks highlighting the `12` shuffles that exceed `3.01` in absolute value for a two-sided permutation *p*-value of `0.0060` beside the normal-theory `0.0036`.
+The histogram shows 2,000 permuted *t* statistics for one leukemia gene, closely following Student's *t* curve. Only 12 shuffles reach the observed 3.01 in size, a permutation p-value of 0.0060, close to the normal-theory 0.0036.
 
 ###
 
-From maximum likelihood curvature and observed Fisher information to hypergeometric tables and permutation *t*-tests, Fisherian methodology turns the observed dataset itself into the conditioning frame for computer-age inference.
+Fisherian methods make the observed data the frame of reference, from the curvature of a log-likelihood to the margins of a table and the labels in a permutation test.
 
 ## Summary
 
-This tutorial covered Chapter 4: Fisherian Inference and Maximum Likelihood Estimation from [*Computer Age Statistical Inference: Algorithms, Evidence, and Data Science*](https://hastie.su.domains/CASI/) by Bradley Efron and Trevor Hastie. You have learned how maximum likelihood estimation, Fisher information curvature, conditional ancillarity, and permutation randomization unify parametric fitting on `211` kidney-filtration patients with exact testing on `45` ulcer-surgery patients and `72` acute-leukemia microarrays.
+This tutorial covered Chapter 4: Fisherian Inference and Maximum Likelihood Estimation from [*Computer Age Statistical Inference: Algorithms, Evidence, and Data Science*](https://hastie.su.domains/CASI/) by Bradley Efron and Trevor Hastie. You fit distributions by maximum likelihood to 211 kidney patients, measured their precision with Fisher information, and ran conditional and permutation tests on 45 ulcer patients and 72 leukemia patients.
 
-For foundational papers behind this chapter, read Ronald A. Fisher's [*On the Mathematical Foundations of Theoretical Statistics*](https://doi.org/10.1098/rsta.1922.0009) in *Philosophical Transactions of the Royal Society of London, Series A* and Bradley Efron and David V. Hinkley's [*Assessing the Accuracy of the Maximum Likelihood Estimator: Observed Versus Expected Fisher Information*](https://doi.org/10.1093/biomet/65.3.457) in *Biometrika*.
+For more, read Ronald A. Fisher's [*On the Mathematical Foundations of Theoretical Statistics*](https://doi.org/10.1098/rsta.1922.0009) and Bradley Efron and David V. Hinkley's [*Assessing the Accuracy of the Maximum Likelihood Estimator: Observed Versus Expected Fisher Information*](https://doi.org/10.1093/biomet/65.3.457).
 
 ### Exercise 1
 
@@ -1118,7 +1054,7 @@ Your answer should look like `https://github.com/your-github-username/fisherian-
 
 ###
 
-Your finished notebook brings together Fisher's two enduring pillars: automatic numerical log-likelihood maximization paired with Hessian curvature on `gfr.csv`, and assumption-lean conditional inference on `ulcer.csv` and `leukemia_gene136.csv`.
+Your notebook covers Fisher's two pillars: maximizing a likelihood and reading its curvature, and conditional tests that lean on few assumptions.
 
 ### Exercise 2
 
@@ -1146,7 +1082,7 @@ Your answer should look like `https://your-github-username.github.io/fisherian-i
 
 ###
 
-Every parametric likelihood family you optimized here belongs or relates to the broader class of exponential families, whose geometry and multiparameter Fisher information matrices form the subject of Chapter 5.
+The normal and gamma families you fit are both exponential families, the class of distributions behind most of classical maximum likelihood theory.
 
 ## Your Answers
 

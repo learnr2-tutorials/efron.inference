@@ -37,9 +37,7 @@ learnr2::student_info()
 
 ## Introduction
 
-This tutorial covers Chapter 19: Support-Vector Machines and Kernel Methods from [*Computer Age Statistical Inference: Algorithms, Evidence, and Data Science*](https://hastie.su.domains/CASI/) by Bradley Efron and Trevor Hastie. You will learn how optimal-margin and soft-margin support-vector machines classify wide `3,571`-gene leukemia microarrays through hinge loss and $n \times n$ Gram matrices, how radial basis kernels carve nonlinear boundaries in reproducing-kernel Hilbert spaces, and how local linear regression eliminates the boundary bias of Nadaraya-Watson kernel smoothers across `157` healthy kidney donors.
-
-Open this tutorial in Chrome or Edge so voice recording works.
+This tutorial covers Chapter 19: Support-Vector Machines and Kernel Methods from [*Computer Age Statistical Inference: Algorithms, Evidence, and Data Science*](https://hastie.su.domains/CASI/) by Bradley Efron and Trevor Hastie. You will learn how support-vector machines classify 72 leukemia patients from 3,571 genes, how kernels bend their boundaries, and how local linear regression fixes the boundary bias of kernel smoothing. Open this tutorial in Chrome or Edge, so that its voice questions work.
 
 ### Exercise 1
 
@@ -77,7 +75,7 @@ analysis_files
 
 ###
 
-Classical logistic regression builds a classifier in two stages: first estimate conditional probabilities $\Pr(Y = 1 \mid X = x)$, then threshold at `0.5`. Support-vector machines (`SVMs`) skip probability modeling altogether and optimize the geometric decision boundary directly.
+Logistic regression first estimates the probability of each class and then thresholds it at 0.5. A support-vector machine skips the probabilities and searches directly for the boundary that separates the classes.
 
 ### Exercise 2
 
@@ -108,7 +106,7 @@ library(scales)
 
 ###
 
-Loading **tidyverse** attaches **[readr](https://readr.tidyverse.org/)**, **[dplyr](https://dplyr.tidyverse.org/)**, **[purrr](https://purrr.tidyverse.org/)**, and **[ggplot2](https://ggplot2.tidyverse.org/)**, while **CASIdata** provides the wide `3,571`-gene leukemia cohort. In turn, `svm()` in **e1071** solves quadratic support-vector programs via `LIBSVM`, and `glmnet()` in **glmnet** fits ridge-penalized logistic regression for direct loss-plus-penalty comparison.
+**e1071** fits support-vector machines through the LIBSVM library, and **glmnet** fits ridge-penalized logistic regression for comparison. **CASIdata** supplies the leukemia data.
 
 ### Exercise 3
 
@@ -135,15 +133,15 @@ analysis.html  analysis.qmd  data
 
 ###
 
-Unpenalized maximum-likelihood logistic regression breaks down whenever a linear hyperplane separates the two training classes without error, sending slope estimates to infinity. In wide genomics cohorts where predictors $p$ far outnumber patients $n$, perfect linear separability is guaranteed unless features tie identically across classes.
+When predictors far outnumber patients, a straight line can almost always separate the two classes perfectly. Plain logistic regression then breaks down, because its slope estimates grow without bound.
 
 ## Optimal separating hyperplanes and hinge loss on wide leukemia data
 
-When $p = 3,571$ gene-expression features exceed $n = 72$ acute leukemia patients by nearly fifty to one, infinitely many hyperplanes separate acute lymphoblastic leukemia (`ALL`, `47` patients) from acute myeloid leukemia (`AML`, `25` patients). This section fits optimal-margin and soft-margin linear `SVMs` to `leukemia_small`, verifies the $72 \times 72$ Gram-matrix shortcut, and compares piecewise-linear hinge loss against smooth $L_2$-penalized binomial deviance.
+With 3,571 genes and only 72 patients, many hyperplanes separate the 47 patients with acute lymphoblastic leukemia (`ALL`) from the 25 with acute myeloid leukemia (`AML`). This section fits hard-margin and soft-margin linear SVMs to `leukemia_small` and compares hinge loss with the loss of logistic regression.
 
 ### Exercise 1
 
-Add a new chunk to `analysis.qmd` that loads `leukemia_small` with `data(leukemia_small, package = "CASIdata")`, transposes it to a `72`-patient by `3,571`-gene matrix, extracts the `ALL` or `AML` prefix from the column names, and summarizes `n_patients`, `n_genes`, `n_all`, `n_aml`, `mean_gene_sd`, `min_expr`, and `max_expr`. Render.
+Add a new chunk to `analysis.qmd` that loads `leukemia_small` from **CASIdata**, turns it into a 72-patient by 3,571-gene matrix, takes each patient's `ALL` or `AML` label from the column names, and summarizes the data. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -151,7 +149,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: optimal-separating-hyperplanes-and-hinge-loss-on-wide-leukemia-data-1
 #| echo: false
 learnr2::question(
-  "Add a new chunk to analysis.qmd that loads leukemia_small with data(leukemia_small, package = \"CASIdata\"), transposes it to a 72-patient by 3,571-gene matrix, extracts the ALL or AML prefix from the column names, and summarizes n_patients, n_genes, n_all, n_aml, mean_gene_sd, min_expr, and max_expr. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Add a new chunk to analysis.qmd that loads leukemia_small from CASIdata, turns it into a 72-patient by 3,571-gene matrix, takes each patient's ALL or AML label from the column names, and summarizes the data. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -178,11 +176,11 @@ tibble(
 
 ###
 
-Note that R disambiguates repeated column headers in `leukemia_small` as `ALL.1` through `ALL.46` and `AML.1` through `AML.24`, so extracting the leading three letters recovers all `47` `ALL` and `25` `AML` patients. Every one of the `3,571` pre-screened genes is already standardized to unit standard deviation (`mean_gene_sd = 1`), spanning `-7.21` to `8.09`.
+R adds suffixes to the repeated column names, so the first three letters recover the 47 `ALL` and 25 `AML` labels. Every gene has already been standardized to a standard deviation of 1.
 
 ### Exercise 2
 
-For classes scored $y_i \in \{-1, +1\}$ (`-1` for `ALL`, `+1` for `AML`), a linear classifier $f(x) = \beta_0 + x^\top \beta$ places each point at signed Euclidean distance $y_i f(x_i) / \|\beta\|_2$ from the boundary $\{x : f(x) = 0\}$, and the optimal separating hyperplane minimizes $\|\beta\|_2$ subject to $y_i (\beta_0 + x_i^\top \beta) \ge 1$. Replace the code in that chunk to fit `svm(leuk_x, leuk_y, kernel = "linear", cost = 1, scale = FALSE)` across all `72` patients and print `n_support_vectors`, `pct_support`, `n_all_sv`, `n_aml_sv`, `beta_norm`, `geom_margin` (`1 / beta_norm`), `train_errors`, and `min_signed_margin`. Render.
+Replace the code to fit a hard-margin linear SVM, with a cost of 1, to all 72 patients. Show the support vectors, the length of the slope vector, the margin, the training errors, and the smallest signed margin. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -190,7 +188,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: optimal-separating-hyperplanes-and-hinge-loss-on-wide-leukemia-data-2
 #| echo: false
 learnr2::question(
-  "For classes scored y_i in {-1, +1} (-1 for ALL, +1 for AML), a linear classifier f(x) = beta_0 + x^T beta places each point at signed Euclidean distance y_i f(x_i) / ||beta||_2 from the boundary {x : f(x) = 0}, and the optimal separating hyperplane minimizes ||beta||_2 subject to y_i (beta_0 + x_i^T beta) >= 1. Replace the code in that chunk to fit svm(leuk_x, leuk_y, kernel = \"linear\", cost = 1, scale = FALSE) across all 72 patients and print n_support_vectors, pct_support, n_all_sv, n_aml_sv, beta_norm, geom_margin (1 / beta_norm), train_errors, and min_signed_margin. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code to fit a hard-margin linear SVM, with a cost of 1, to all 72 patients. Show the support vectors, the length of the slope vector, the margin, the training errors, and the smallest signed margin. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -222,11 +220,11 @@ tibble(
 
 ###
 
-Because `svm()` orients signs toward the first observation's class (`ALL`), negating `decision.values` aligns positive values with `AML` (`+1`). All `72` patients are separated with `0` errors and a half-slab geometric margin of `12.22` gene units (`1 / 0.0818`), while `44` of the `72` patients (`61.1%`: `25` `ALL` and `19` `AML`) sit directly on the `±1` margin fences as support vectors (`$index`).
+The hyperplane separates all 72 patients with no errors and a margin of 12.22. Of the 72 patients, 44 sit exactly on the margin as support vectors, and only they determine the boundary.
 
 ### Exercise 3
 
-Convex duality shows that the optimal slope vector lies strictly in the span of the support set $S$, $\hat{\beta} = \sum_{i \in S} \hat{\alpha}_i x_i$, so predictions $\hat{f}(x) = \hat{\beta}_0 + \sum_{i \in S} \hat{\alpha}_i \langle x, x_i \rangle$ require only the $72 \times 72$ Gram matrix $K = X X^\top$ rather than a $3,571 \times 3,571$ feature matrix. Replace the code in your chunk to compute `K = tcrossprod(leuk_x)`, reconstruct all `72` fitted values from `K[, svm_full$index]` alone, and display `gram_dim`, `gram_entries`, `feature_entries` (`ncol(leuk_x)^2`), `entry_ratio`, and `max_abs_diff`. Render.
+Replace the code to compute the 72 by 72 Gram matrix of inner products between patients, rebuild the fitted scores from its support-vector columns alone, and compare them with the SVM's scores. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -234,7 +232,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: optimal-separating-hyperplanes-and-hinge-loss-on-wide-leukemia-data-3
 #| echo: false
 learnr2::question(
-  "Convex duality shows that the optimal slope vector lies strictly in the span of the support set S, beta_hat = sum_{i in S} alpha_hat_i x_i, so predictions f_hat(x) = beta_hat_0 + sum_{i in S} alpha_hat_i <x, x_i> require only the 72 x 72 Gram matrix K = X X^T rather than a 3,571 x 3,571 feature matrix. Replace the code in your chunk to compute K = tcrossprod(leuk_x), reconstruct all 72 fitted values from K[, svm_full$index] alone, and display gram_dim, gram_entries, feature_entries (ncol(leuk_x)^2), entry_ratio, and max_abs_diff. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code to compute the 72 by 72 Gram matrix of inner products between patients, rebuild the fitted scores from its support-vector columns alone, and compare them with the SVM's scores. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -264,11 +262,11 @@ tibble(
 
 ###
 
-The `72 × 72` patient Gram matrix holds `5,184` inner products—`2,460` times fewer entries than the `12,752,041`-cell `3,571 × 3,571` gene cross-product matrix—yet reproduces the `3,571`-dimensional hyperplane scores to machine precision (`3.77e-15`). Computing linear `SVMs` and ridge models through $X X^\top$ therefore scales linearly in $p$, keeping million-marker genomic scans fast when $n$ is modest.
+The Gram matrix has 5,184 entries, 2,460 times fewer than the gene-by-gene matrix, yet it reproduces the scores to machine precision. The fitted SVM depends on the data only through inner products between patients.
 
 ### Exercise 4
 
-Having `44` of `72` patients pinned to the margin warns that a hard-margin hyperplane can overfit small samples, so Cortes and Vapnik's soft-margin classifier introduces slack variables $\xi_i \ge 0$ (`cost` $C$ penalizing $\sum \xi_i$, inverse to the overlap budget $B$). Split the `72` patients into `48` training and `24` test observations (`set.seed(1)`, `sort(sample(1:72, 48))`) and evaluate linear `SVMs` (`scale = FALSE`) across `cost = c(0.00005, 0.0001, 0.0002, 0.001, 100)`, printing `cost`, `n_sv`, `beta_norm`, `train_err`, `test_err`, `test_in_margin` (`y * f < 1`), and `min_test_margin`. Render.
+Replace the code to split the 72 patients into 48 training and 24 test patients, with `set.seed(1)`, and fit linear SVMs with costs of 0.00005, 0.0001, 0.0002, 0.001, and 100. Show the support vectors, the errors, and the test points inside the margin. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -276,7 +274,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: optimal-separating-hyperplanes-and-hinge-loss-on-wide-leukemia-data-4
 #| echo: false
 learnr2::question(
-  "Having 44 of 72 patients pinned to the margin warns that a hard-margin hyperplane can overfit small samples, so Cortes and Vapnik's soft-margin classifier introduces slack variables xi_i >= 0 (cost C penalizing sum xi_i, inverse to the overlap budget B). Split the 72 patients into 48 training and 24 test observations (set.seed(1), sort(sample(1:72, 48))) and evaluate linear SVMs (scale = FALSE) across cost = c(0.00005, 0.0001, 0.0002, 0.001, 100), printing cost, n_sv, beta_norm, train_err, test_err, test_in_margin (y * f < 1), and min_test_margin. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code to split the 72 patients into 48 training and 24 test patients, with set.seed(1), and fit linear SVMs with costs of 0.00005, 0.0001, 0.0002, 0.001, and 100. Show the support vectors, the errors, and the test points inside the margin. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -314,50 +312,19 @@ map_dfr(c(0.00005, 0.0001, 0.0002, 0.001, 100), function(cc) {
 
 ###
 
-Allowing a generous soft-margin budget at `cost = 0.0001` (`41` support vectors) and `cost = 0.0002` (`36` support vectors) classifies all `24` held-out patients with `0` test errors (`min_test_margin` of `+0.069` and `+0.026`), even though `21` and `17` test patients land inside the `(-1, +1)` slab. Once `cost` reaches `0.001`, it exceeds the largest hard-margin dual weight, locking `cost = 0.001` and `cost = 100` onto the identical hard-margin hyperplane (`beta_norm = 0.0739`) where `1` test patient slips across zero (`-0.076`).
+A small cost lets training points cross the margin, and at a cost of 0.0002 every test patient is classified correctly. Once the cost reaches 0.001, the fit becomes the hard-margin hyperplane, which misclassifies one test patient.
 
 ### Exercise 5
 
-Record a spoken explanation describing what that `cost`-tuning table shows about support vectors, held-out margin violations, and test errors across `cost` values from `0.00005` to `100`.
+A soft-margin SVM minimizes hinge loss plus a ridge penalty. Replace the code to compare hinge loss with logistic regression's binomial loss, and the logistic weight of each point, at signed margins of -2, -1, 0, 0.5, 1, 2, and 3. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
 ```{r}
 #| label: optimal-separating-hyperplanes-and-hinge-loss-on-wide-leukemia-data-5
 #| echo: false
 learnr2::question(
-  "Record a spoken explanation describing what that cost-tuning table shows about support vectors, held-out margin violations, and test errors across cost values from 0.00005 to 100.",
-  type = "reflection",
-  allow_audio = TRUE,
-  allow_text = FALSE,
-  max_seconds = 45,
-  show_text = FALSE
-)
-```
-
-###
-
-At `cost = 0.00005`, heavy regularization recruits `41` of `48` training points as support vectors and over-shrinks the boundary, causing `6` training errors and `4` test errors. Moderate soft-margin values of `0.0001` and `0.0002` drop test errors to `0` (`min_test_margin` positive), whereas `cost = 0.001` and `cost = 100` plateau at the exact hard-margin solution (`36` support vectors, `17` of `24` test points encroaching inside the margin, and `1` test error at `-0.076`).
-
-###
-
-Even when classes are linearly separable, granting a positive slack budget $B$ widens the soft margin so more training observations share influence, lowering variance on unseen patients.
-
-### Exercise 6
-
-Soft-margin optimization is algebraically equivalent to minimizing loss plus an $L_2$ ridge penalty:
-
-$$
-\min_{\beta_0, \beta} \sum_{i = 1}^{n} \max\bigl(0,\, 1 - y_i(\beta_0 + x_i^\top \beta)\bigr) + \lambda \|\beta\|_2^2
-$$
-
-Compare that piecewise-linear *hinge loss* $\max(0, 1 - u)$ against logistic regression's *binomial loss* $\log(1 + e^{-u})$ and observation weight $p(1 - p)$ (`p = plogis(u)`) across `signed_margin = c(-2, -1, 0, 0.5, 1, 2, 3)`, rounded to `4` decimal places. Render.
-
-In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
-
-```{r}
-#| label: optimal-separating-hyperplanes-and-hinge-loss-on-wide-leukemia-data-6
-#| echo: false
-learnr2::question(
-  "Soft-margin optimization is algebraically equivalent to minimizing loss plus an L2 ridge penalty: min_{beta_0, beta} sum_{i=1}^n max(0, 1 - y_i(beta_0 + x_i^T beta)) + lambda ||beta||_2^2. Compare that piecewise-linear hinge loss max(0, 1 - u) against logistic regression's binomial loss log(1 + exp(-u)) and observation weight p(1 - p) (p = plogis(u)) across signed_margin = c(-2, -1, 0, 0.5, 1, 2, 3), rounded to 4 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "A soft-margin SVM minimizes hinge loss plus a ridge penalty. Replace the code to compare hinge loss with logistic regression's binomial loss, and the logistic weight of each point, at signed margins of -2, -1, 0, 0.5, 1, 2, and 3. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -366,7 +333,7 @@ learnr2::question(
 ###
 
 ```{r}
-#| label: optimal-separating-hyperplanes-and-hinge-loss-on-wide-leukemia-data-6-answer
+#| label: optimal-separating-hyperplanes-and-hinge-loss-on-wide-leukemia-data-5-answer
 #| echo: true
 tibble(signed_margin = c(-2, -1, 0, 0.5, 1, 2, 3)) |>
   mutate(
@@ -378,19 +345,19 @@ tibble(signed_margin = c(-2, -1, 0, 0.5, 1, 2, 3)) |>
 
 ###
 
-Both losses rise linearly on badly misclassified points (`3.0000` vs `2.1269` at `u = -2`) and decay toward zero on well-classified points, explaining why linear `SVMs` and ridge logistic regression perform so similarly. Their decisive difference sits at the elbow `u = 1`: `hinge_loss` hits `0.0000` identically for every margin `u >= 1`, whereas `binomial_loss` stays strictly positive (`0.3133` at `u = 1` and `0.0486` at `u = 3`) with nonzero curvature weight `p(1 - p) = 0.0452`.
+Both losses grow roughly linearly for badly misclassified points, which is why SVMs and ridge logistic regression behave so alike. Hinge loss is exactly zero for every margin of 1 or more, while the binomial loss stays positive, at 0.3133 for a margin of 1.
 
-### Exercise 7
+### Exercise 6
 
-Test that loss-plus-penalty relationship directly on the `48` training and `24` test leukemia patients by fitting $L_2$-penalized logistic regression (`glmnet(..., family = "binomial", alpha = 0, lambda = c(50, 10, 1, 0.1), standardize = FALSE)`). Replace the code in your chunk to compare each `lambda` on `active_obs` (training patients with `p * (1 - p) > 1e-4`), `min_obs_weight`, `cos_with_svm` (cosine similarity between $\hat{\beta}_{\text{ridge}}$ and the `cost = 1` hard-margin $\hat{\beta}_{\text{svm}}$), `test_err`, and `mean_test_deviance`. Render.
+Replace the code to fit ridge logistic regression on the 48 training patients at penalties of 50, 10, 1, and 0.1. Show the active points, the smallest weight, the cosine with the hard-margin SVM's slopes, and the test errors and deviance. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
 ```{r}
-#| label: optimal-separating-hyperplanes-and-hinge-loss-on-wide-leukemia-data-7
+#| label: optimal-separating-hyperplanes-and-hinge-loss-on-wide-leukemia-data-6
 #| echo: false
 learnr2::question(
-  "Test that loss-plus-penalty relationship directly on the 48 training and 24 test leukemia patients by fitting L2-penalized logistic regression (glmnet(..., family = \"binomial\", alpha = 0, lambda = c(50, 10, 1, 0.1), standardize = FALSE)). Replace the code in your chunk to compare each lambda on active_obs (training patients with p * (1 - p) > 1e-4), min_obs_weight, cos_with_svm (cosine similarity between beta_hat_ridge and the cost = 1 hard-margin beta_hat_svm), test_err, and mean_test_deviance. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code to fit ridge logistic regression on the 48 training patients at penalties of 50, 10, 1, and 0.1. Show the active points, the smallest weight, the cosine with the hard-margin SVM's slopes, and the test errors and deviance. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -399,7 +366,7 @@ learnr2::question(
 ###
 
 ```{r}
-#| label: optimal-separating-hyperplanes-and-hinge-loss-on-wide-leukemia-data-7-answer
+#| label: optimal-separating-hyperplanes-and-hinge-loss-on-wide-leukemia-data-6-answer
 #| echo: true
 data(leukemia_small, package = "CASIdata")
 leuk_x <- t(as.matrix(leukemia_small))
@@ -434,17 +401,17 @@ map_dfr(seq_along(ridge_path$lambda), function(j) {
 
 ###
 
-At `lambda = 50` and `lambda = 10`, ridge logistic regression keeps all `48` training patients active (`min_obs_weight` of `0.0686` and `0.0161`) and achieves `0` test errors, matching the soft-margin `SVM`. As $\lambda$ shrinks from `50` down to `0.1`, the unit ridge direction rotates steadily into the hard-margin `SVM` normal vector (`cos_with_svm` climbing from `0.8891` to `0.9849`), picking up the exact same single held-out misclassification (`test_err = 1`).
+At large penalties ridge logistic regression uses all 48 patients and makes no test errors, like the soft-margin SVM. As the penalty falls to 0.1, its direction approaches the hard-margin SVM's, with a cosine of 0.9849.
 
-### Exercise 8
+### Exercise 7
 
-In your own words, restate why hinge loss produces exact sparsity across observations (support vectors) while binomial deviance involves every observation, and explain what happens to the ridge logistic regression direction on separable data as $\lambda$ shrinks toward zero.
+In your own words, how does hinge loss differ from the binomial loss of logistic regression?
 
 ```{r}
-#| label: optimal-separating-hyperplanes-and-hinge-loss-on-wide-leukemia-data-8
+#| label: optimal-separating-hyperplanes-and-hinge-loss-on-wide-leukemia-data-7
 #| echo: false
 learnr2::question(
-  "In your own words, restate why hinge loss produces exact sparsity across observations (support vectors) while binomial deviance involves every observation, and explain what happens to the ridge logistic regression direction on separable data as lambda shrinks toward zero.",
+  "In your own words, how does hinge loss differ from the binomial loss of logistic regression?",
   type = "reflection",
   allow_audio = TRUE,
   allow_text = FALSE,
@@ -455,23 +422,23 @@ learnr2::question(
 
 ###
 
-Hinge loss has a sharp kink at signed margin `+1` and equals zero everywhere past `+1`, so observations safely beyond the margin receive zero weight and only support vectors on or inside the margin determine $\hat{\beta}$. Binomial deviance bends smoothly toward zero without ever reaching it, giving all `48` patients positive $p_i(1 - p_i)$ weights, yet as $\lambda$ shrinks toward zero on separable data its normalized coefficient vector converges to the hard-margin `SVM` direction (`cos_with_svm` reaching `0.9849` at `lambda = 0.1`).
+Hinge loss is exactly zero for points beyond the margin, so only the support vectors shape the boundary. Binomial loss never reaches zero, so every point keeps some weight, but on separable data its direction approaches the SVM's as the penalty shrinks.
 
 ###
 
-Population theory reinforces that contrast: binomial deviance estimates the log-odds $\log\{\Pr(Y = +1 \mid x) / \Pr(Y = -1 \mid x)\}$, whereas hinge loss bypasses probabilities to estimate only its sign, the Bayes decision rule $\operatorname{sign}\{\Pr(Y = +1 \mid x) - 1/2\}$.
+Binomial loss estimates the log-odds of the two classes. Hinge loss estimates only their sign, which is all that a classifier needs.
 
-### Exercise 9
+### Exercise 8
 
-Compare the `24` held-out test margins side by side under the `cost = 0.0002` soft-margin `SVM` and the `cost = 1` hard-margin `SVM` before plotting. Replace the code in your chunk to display `model`, `test_err`, `n_inside_margin`, `mean_signed_margin`, and `min_signed_margin` rounded to `3` decimal places. Render.
+Replace the code to compare the 24 test margins under the soft-margin SVM, with a cost of 0.0002, and the hard-margin SVM, with a cost of 1. Show the test errors, the points inside the margin, and the mean and smallest margins. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
 ```{r}
-#| label: optimal-separating-hyperplanes-and-hinge-loss-on-wide-leukemia-data-9
+#| label: optimal-separating-hyperplanes-and-hinge-loss-on-wide-leukemia-data-8
 #| echo: false
 learnr2::question(
-  "Compare the 24 held-out test margins side by side under the cost = 0.0002 soft-margin SVM and the cost = 1 hard-margin SVM before plotting. Replace the code in your chunk to display model, test_err, n_inside_margin, mean_signed_margin, and min_signed_margin rounded to 3 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code to compare the 24 test margins under the soft-margin SVM, with a cost of 0.0002, and the hard-margin SVM, with a cost of 1. Show the test errors, the points inside the margin, and the mean and smallest margins. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -480,7 +447,7 @@ learnr2::question(
 ###
 
 ```{r}
-#| label: optimal-separating-hyperplanes-and-hinge-loss-on-wide-leukemia-data-9-answer
+#| label: optimal-separating-hyperplanes-and-hinge-loss-on-wide-leukemia-data-8-answer
 #| echo: true
 data(leukemia_small, package = "CASIdata")
 leuk_x <- t(as.matrix(leukemia_small))
@@ -510,19 +477,19 @@ bind_rows(
 
 ###
 
-In `3,571` dimensions, `17` of the `24` test patients (`70.8%`) fall inside the `(-1, +1)` margin band under both fits (`mean_signed_margin` near `0.75`), confirming that training margins look artificially wide when $p \gg n$. Soft-margin regularization nudges the worst held-out margin from `-0.076` across zero to `+0.026`.
+Under both fits, 17 of the 24 test patients land inside the margin, so the training margin looks wider than it is. The soft margin pushes the worst test patient just across zero to the correct side.
 
-### Exercise 10
+### Exercise 9
 
-Make a rough two-panel plot (`facet_wrap(~ split)`) of all `72` patients under the `48`-patient hard-margin linear `SVM` (`cost = 1`), plotting the linear `SVM` score $\hat{f}(x)$ on the horizontal axis against the fifth principal component `prcomp(leuk_x, rank. = 5)$x[, 5]` on the vertical axis, colored by `subtype`, with a solid vertical line at `0` and dashed vertical lines at `-1` and `+1`. Render.
+Make a rough two-panel plot, training and test, of all 72 patients. Put the hard-margin SVM's score, fit on the 48 training patients, on the x-axis and the fifth principal component on the y-axis, colored by subtype, with lines at -1, 0, and 1. Render.
 
 Take a screenshot of the plot in your rendered page and paste it below.
 
 ```{r}
-#| label: optimal-separating-hyperplanes-and-hinge-loss-on-wide-leukemia-data-10
+#| label: optimal-separating-hyperplanes-and-hinge-loss-on-wide-leukemia-data-9
 #| echo: false
 learnr2::question(
-  "Make a rough two-panel plot (facet_wrap(~ split)) of all 72 patients under the 48-patient hard-margin linear SVM (cost = 1), plotting the linear SVM score f_hat(x) on the horizontal axis against the fifth principal component prcomp(leuk_x, rank. = 5)$x[, 5] on the vertical axis, colored by subtype, with a solid vertical line at 0 and dashed vertical lines at -1 and +1. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  "Make a rough two-panel plot, training and test, of all 72 patients. Put the hard-margin SVM's score, fit on the 48 training patients, on the x-axis and the fifth principal component on the y-axis, colored by subtype, with lines at -1, 0, and 1. Render. Take a screenshot of the plot in your rendered page and paste it below.",
   type = "reflection",
   allow_image = TRUE,
   allow_text = FALSE,
@@ -533,7 +500,7 @@ learnr2::question(
 ###
 
 ```{r}
-#| label: optimal-separating-hyperplanes-and-hinge-loss-on-wide-leukemia-data-10-answer
+#| label: optimal-separating-hyperplanes-and-hinge-loss-on-wide-leukemia-data-9-answer
 #| echo: true
 #| fig-alt: "Two-panel scatterplot of 5th principal component score (-22 to 35) against linear SVM decision score (-1.5 to 1.2) colored by ALL and AML for Training (n = 48) and Test (n = 24) leukemia patients, with vertical lines at -1, 0, and +1. In the Training panel, 36 points line up neatly along the -1 and +1 dashed fences with an empty gap between them, whereas in the Test panel 17 of 24 points spill into the (-1, +1) margin zone and one ALL point crosses slightly past 0."
 data(leukemia_small, package = "CASIdata")
@@ -561,19 +528,19 @@ ggplot(proj_df, aes(x = svm_score, y = pc5, color = subtype)) +
 
 ###
 
-Using the fifth principal component on the vertical axis spreads overlapping `SVM` projections vertically without correlating with the boundary ($r = -0.042$). Notice the stark contrast between the empty `(-1, +1)` training corridor—bordered by `36` support vectors stacked directly on the dashed fences—and the held-out test patients crowding inside that corridor.
+The fifth principal component is nearly uncorrelated with the score, so it spreads the points out without hiding the boundary. In training, 36 support vectors sit on the dashed lines, while many test patients fall between them.
 
-### Exercise 11
+### Exercise 10
 
-Polish that `72`-patient leukemia projection into a finished graphic. Shade the `[-1, 1]` margin corridor (`annotate("rect", ...)`), distinguish support vectors or margin fences cleanly, apply `theme_minimal()` with the legend on top, and include a clear title, a takeaway subtitle citing the `36` training support vectors and `17` of `24` test patients encroaching inside the margin (`23` of `24` classified accurately), readable axis labels, and a source caption. Render.
+Improve the plot. Shade the margin between -1 and 1, mark the support vectors, and put the legend on top. Add a title, axis labels, a subtitle that states the main finding, and a source caption. Use a minimal theme. Render.
 
 Take a screenshot of the plot in your rendered page and paste it below.
 
 ```{r}
-#| label: optimal-separating-hyperplanes-and-hinge-loss-on-wide-leukemia-data-11
+#| label: optimal-separating-hyperplanes-and-hinge-loss-on-wide-leukemia-data-10
 #| echo: false
 learnr2::question(
-  "Polish that 72-patient leukemia projection into a finished graphic. Shade the [-1, 1] margin corridor (annotate(\"rect\", ...)), distinguish support vectors or margin fences cleanly, apply theme_minimal() with the legend on top, and include a clear title, a takeaway subtitle citing the 36 training support vectors and 17 of 24 test patients encroaching inside the margin (23 of 24 classified accurately), readable axis labels, and a source caption. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  "Improve the plot. Shade the margin between -1 and 1, mark the support vectors, and put the legend on top. Add a title, axis labels, a subtitle that states the main finding, and a source caption. Use a minimal theme. Render. Take a screenshot of the plot in your rendered page and paste it below.",
   type = "reflection",
   allow_image = TRUE,
   allow_text = FALSE,
@@ -584,7 +551,7 @@ learnr2::question(
 ###
 
 ```{r}
-#| label: optimal-separating-hyperplanes-and-hinge-loss-on-wide-leukemia-data-11-answer
+#| label: optimal-separating-hyperplanes-and-hinge-loss-on-wide-leukemia-data-10-answer
 #| echo: true
 #| fig-alt: "Two-panel scatterplot of orthogonal 5th principal component score (-22 to 35) against linear SVM projection f(x) (-1.5 to 1.2) for Training Set (n = 48) and Held-Out Test Set (n = 24) across 3,571 leukemia genes, with a shaded gray [-1, 1] margin slab and points colored by ALL (-1 side) and AML (+1 side). Thirty-six of 48 training patients sit exactly on the +/-1 margin fences leaving the slab empty, while 17 of 24 test patients fall inside [-1, 1] and 23 of 24 still land on the correct side of the zero boundary."
 data(leukemia_small, package = "CASIdata")
@@ -627,17 +594,17 @@ ggplot(proj_df, aes(x = svm_score, y = pc5, color = subtype, shape = role)) +
 
 ###
 
-High-dimensional geometry makes the `[-1, 1]` training corridor deceptively clean because `3,571` degrees of freedom can align `36` patients onto two parallel hyperplanes, yet maximizing that Euclidean margin still places `23` of `24` unseen test patients on the right side of zero (`95.8%` accuracy, rising to `24` of `24` under soft-margin regularization).
+With thousands of genes, it is easy to line up 36 training patients on two parallel planes. Even so, the widest margin classifies 23 of the 24 test patients correctly.
 
-### Exercise 12
+### Exercise 11
 
-Describe out loud what your finished leukemia `SVM` margin graphic shows.
+Describe what this graphic shows.
 
 ```{r}
-#| label: optimal-separating-hyperplanes-and-hinge-loss-on-wide-leukemia-data-12
+#| label: optimal-separating-hyperplanes-and-hinge-loss-on-wide-leukemia-data-11
 #| echo: false
 learnr2::question(
-  "Describe out loud what your finished leukemia SVM margin graphic shows.",
+  "Describe what this graphic shows.",
   type = "reflection",
   allow_audio = TRUE,
   allow_text = FALSE,
@@ -648,13 +615,13 @@ learnr2::question(
 
 ###
 
-The two-panel scatterplot displays all `72` `ALL` and `AML` leukemia patients by their linear `SVM` decision score on the horizontal axis and fifth principal component on the vertical axis across the `48`-patient training set and `24`-patient test set. In the training panel, `36` support vectors line up directly along the `-1` and `+1` margin boundaries leaving the shaded corridor empty, whereas in the held-out test panel `17` of `24` patients fall inside the shaded margin zone and `23` of `24` are classified on the correct side of zero.
+The plot shows all 72 leukemia patients by their linear SVM score and fifth principal component, split into 48 training and 24 test patients. In training, 36 support vectors sit on the margin lines and the shaded band is empty, while in testing 17 patients fall inside the band and 23 of 24 are classified correctly.
 
 ###
 
-Replacing the $L_2$ ridge penalty $\|\beta\|_2^2$ in hinge-loss minimization with an $L_1$ lasso penalty $\|\beta\|_1$ yields sparse linear support-vector classifiers that select a small subset of genes while maximizing margin separation.
+Replacing the ridge penalty in the SVM with a lasso penalty gives a sparse SVM. It picks out a small set of genes while still maximizing the margin.
 
-### Exercise 13
+### Exercise 12
 
 Commit `analysis.qmd` with the message below, and push.
 
@@ -665,7 +632,7 @@ Compare linear SVM margins and ridge logistic loss on leukemia data
 In the bash Terminal, run `git log --oneline -3`. CP/CR.
 
 ```{r}
-#| label: optimal-separating-hyperplanes-and-hinge-loss-on-wide-leukemia-data-13
+#| label: optimal-separating-hyperplanes-and-hinge-loss-on-wide-leukemia-data-12
 #| echo: false
 learnr2::question(
   "Commit analysis.qmd with the message below, and push. Compare linear SVM margins and ridge logistic loss on leukemia data In the bash Terminal, run git log --oneline -3. CP/CR.",
@@ -683,11 +650,11 @@ c94e18b (HEAD -> main, origin/main) Compare linear SVM margins and ridge logisti
 
 ###
 
-Because the dual `SVM` depends on predictor vectors only through inner products $\langle x_i, x_j \rangle$, replacing that dot product with a positive-definite kernel $K(x, z)$ lifts linear margin optimization into curved, infinite-dimensional function spaces without ever forming the expanded coordinates.
+An SVM uses the predictors only through inner products between points. Replacing that inner product with a kernel gives curved boundaries without ever computing the expanded features.
 
 ## Nonlinear radial kernels and local regression bandwidths
 
-Statisticians use the word *kernel* in two distinct ways: in `SVMs` and reproducing-kernel Hilbert spaces (`RKHSs`), a positive-definite kernel $K(x, z) = \exp(-\gamma \|x - z\|_2^2)$ defines inner products for global regularized function fitting, whereas in nonparametric regression a smoothing kernel weights nearby $y_i$ values locally around each target $x_0$. This section tests polynomial and radial `SVM` kernels on curved two-class data first, then downloads `kidney.csv` (`157` healthy volunteers) to expose Nadaraya-Watson boundary bias and fix it with local linear regression.
+In SVMs a *kernel* measures the similarity of two points, while in smoothing it weights the data near each target point. This section tries polynomial and radial SVM kernels on simulated rings, then smooths `kidney.csv`, from 157 healthy volunteers, with kernel averages and local linear regression.
 
 ### Exercise 1
 
@@ -714,11 +681,11 @@ kidney.csv
 
 ###
 
-Before smoothing `data/kidney.csv`, we first see how positive-definite kernels turn a linear `SVM` into a curved boundary classifier when no straight line in $\mathbb{R}^2$ can separate the classes.
+Each of the 157 healthy volunteers has an age, from 18 to 88, and a combined kidney function score, `tot`, which falls with age.
 
 ### Exercise 2
 
-Start a new working chunk in `analysis.qmd` that simulates a reproducible curved two-class benchmark (`set.seed(1)`): a `200`-point training set (`100` `Inner` points with radius `abs(rnorm(100, 0.85, 0.65))` and uniform angle on `[0, 2 * pi]`, plus `100` `Outer` ring points with radius `rnorm(100, 2.35, 0.60)` and uniform angle) followed immediately by a `400`-point test set (`200` per class from the same generator). Fit four `svm(..., cost = 1, scale = FALSE)` models—`linear`, quadratic `polynomial` (`degree = 2, gamma = 1, coef0 = 1`), cubic `polynomial` (`degree = 3, gamma = 1, coef0 = 1`), and `radial` (`gamma = 0.5`)—and print `kernel_type`, `n_sv`, `train_err`, and `test_err` rounded to `3` decimal places. Render.
+With `set.seed(1)`, simulate two rings: `rings_tr` with 100 points per class and `rings_te` with 200. `Inner` radii are absolute normal draws with mean 0.85 and sd 0.65, and `Outer` radii have mean 2.35 and sd 0.60. Fit linear, quadratic, cubic, and radial SVMs and show their errors. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -726,7 +693,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: nonlinear-radial-kernels-and-local-regression-bandwidths-2
 #| echo: false
 learnr2::question(
-  "Start a new working chunk in analysis.qmd that simulates a reproducible curved two-class benchmark (set.seed(1)): a 200-point training set (100 Inner points with radius abs(rnorm(100, 0.85, 0.65)) and uniform angle on [0, 2 * pi], plus 100 Outer ring points with radius rnorm(100, 2.35, 0.60) and uniform angle) followed immediately by a 400-point test set (200 per class from the same generator). Fit four svm(..., cost = 1, scale = FALSE) models-linear, quadratic polynomial (degree = 2, gamma = 1, coef0 = 1), cubic polynomial (degree = 3, gamma = 1, coef0 = 1), and radial (gamma = 0.5)-and print kernel_type, n_sv, train_err, and test_err rounded to 3 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "With set.seed(1), simulate two rings: rings_tr with 100 points per class and rings_te with 200. Inner radii are absolute normal draws with mean 0.85 and sd 0.65, and Outer radii have mean 2.35 and sd 0.60. Fit linear, quadratic, cubic, and radial SVMs and show their errors. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -770,11 +737,11 @@ list(
 
 ###
 
-A straight line cannot enclose an inner cluster, leaving `Linear` with `39.5%` test error and `179` of `200` observations trapped as support vectors. Expanding implicitly via $K_2(x, z) = (1 + \langle x, z \rangle)^2$ (`1, \sqrt{2}x_1, \sqrt{2}x_2, \sqrt{2}x_1 x_2, x_1^2, x_2^2`) or the radial basis kernel $K(x, z) = \exp(-0.5 \|x - z\|_2^2)$ cuts test error to `15.8%` and `16.0%` using just `51` and `70` support vectors.
+No straight line can surround the inner ring, so the linear SVM misclassifies 39.5% of the test points. The quadratic and radial kernels bend the boundary into a curve and cut that error to 15.8% and 16.0%.
 
 ### Exercise 3
 
-In a radial `SVM`, $\hat{f}(x) = \hat{\alpha}_0 + \sum_{i \in S} \hat{\alpha}_i \exp(-\gamma \|x - x_i\|_2^2)$ places a Gaussian bump on each support vector, where large `gamma` narrows each bump and large `cost` shrinks the slack budget $B$. Replace the code in your chunk to evaluate `expand_grid(gamma = c(0.1, 0.5, 2, 10), cost = c(1, 50))` on `rings_tr` and `rings_te`, displaying `gamma`, `cost`, `n_sv`, `train_err`, and `test_err` rounded to `3` decimal places. Render.
+Replace the code to fit radial SVMs on `rings_tr` for each gamma of 0.1, 0.5, 2, and 10, crossed with costs of 1 and 50. Show the support vectors and the training and test error, using `rings_te`. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -782,7 +749,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: nonlinear-radial-kernels-and-local-regression-bandwidths-3
 #| echo: false
 learnr2::question(
-  "In a radial SVM, f_hat(x) = alpha_hat_0 + sum_{i in S} alpha_hat_i exp(-gamma ||x - x_i||_2^2) places a Gaussian bump on each support vector, where large gamma narrows each bump and large cost shrinks the slack budget B. Replace the code in your chunk to evaluate expand_grid(gamma = c(0.1, 0.5, 2, 10), cost = c(1, 50)) on rings_tr and rings_te, displaying gamma, cost, n_sv, train_err, and test_err rounded to 3 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code to fit radial SVMs on rings_tr for each gamma of 0.1, 0.5, 2, and 10, crossed with costs of 1 and 50. Show the support vectors and the training and test error, using rings_te. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -823,11 +790,11 @@ expand_grid(gamma = c(0.1, 0.5, 2, 10), cost = c(1, 50)) |>
 
 ###
 
-Moderate width and regularization (`gamma = 2, cost = 1`) deliver the lowest test error at `15.5%` (`train_err = 0.095`). Pushing to `gamma = 10` and `cost = 50` shrinks each Gaussian spike so tightly that the fit carves isolated islands around noisy points, driving training error down to `0.5%` (`1` error in `200`) while degrading test error to `21.8%`.
+Moderate settings give the lowest test error, 15.5%. With very narrow bumps and a large cost, the fit wraps around single noisy points, so training error falls to 0.5% while test error rises to 21.8%.
 
 ### Exercise 4
 
-In a reproducing-kernel Hilbert space $\mathcal{H}_K$, minimizing $\sum_{i=1}^{n} L(y_i, \alpha_0 + f(x_i)) + \lambda \|f\|_{\mathcal{H}_K}^2$ over an infinite-dimensional space collapses to a finite $n$-vector generalized ridge criterion with roughness norm $\|\hat{f}\|_{\mathcal{H}_K}^2 = \hat{\alpha}^\top K \hat{\alpha}$. Verify that identity on the `gamma = 0.5, cost = 1` radial `SVM` by building the `200 × 200` matrix $K_{ij} = \exp(-0.5 \|x_i - x_j\|_2^2)$ and printing `n_sv`, `rkhs_norm_sq` (`t(alpha) %*% K_sv %*% alpha`, rounded to `2` decimals), and `max_abs_diff` against `svm()` decision values. Render.
+Replace the code to build the 200 by 200 radial kernel matrix for `rings_tr`, with a gamma of 0.5, and rebuild the SVM's scores from it. Show the support vectors, the squared RKHS norm of the fit, and the largest gap from the SVM's scores. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -835,7 +802,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: nonlinear-radial-kernels-and-local-regression-bandwidths-4
 #| echo: false
 learnr2::question(
-  "In a reproducing-kernel Hilbert space H_K, minimizing sum_{i=1}^n L(y_i, alpha_0 + f(x_i)) + lambda ||f||_{H_K}^2 over an infinite-dimensional space collapses to a finite n-vector generalized ridge criterion with roughness norm ||f_hat||_{H_K}^2 = alpha_hat^T K alpha_hat. Verify that identity on the gamma = 0.5, cost = 1 radial SVM by building the 200 x 200 matrix K_{ij} = exp(-0.5 ||x_i - x_j||_2^2) and printing n_sv, rkhs_norm_sq (t(alpha) %*% K_sv %*% alpha, rounded to 2 decimals), and max_abs_diff against svm() decision values. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code to build the 200 by 200 radial kernel matrix for rings_tr, with a gamma of 0.5, and rebuild the SVM's scores from it. Show the support vectors, the squared RKHS norm of the fit, and the largest gap from the SVM's scores. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -872,11 +839,11 @@ tibble(
 
 ###
 
-Summing just `70` Gaussian basis bumps with squared `RKHS` roughness norm `17.40` matches `svm()` to `8.88e-15`. This representer theorem applies to any positive-definite similarity—even discrete string kernels counting shared `3`-letter amino-acid triplets across `20^3 = 8,000` protein subsequences without materializing the `8,000`-column matrix.
+The fit is a sum of 70 Gaussian bumps, one per support vector, with a squared RKHS norm of 17.40, and it matches the SVM's scores to machine precision. This representer theorem holds for any positive-definite kernel, including kernels for strings such as protein sequences.
 
 ### Exercise 5
 
-Nonparametric *kernel smoothing* uses the same Gaussian bell curve $K_h(x_0, x_i)$ in a completely different way: instead of optimizing global dual weights $\hat{\alpha}_i$, the Nadaraya-Watson estimator computes a local weighted mean $\hat{f}_{\text{NW}}(x_0) = \sum_i y_i K_h(x_0, x_i) / \sum_i K_h(x_0, x_i)$. Replace the code in your chunk to read `data/kidney.csv` (`157` donors, ages `18` to `88`) and evaluate base **[stats](https://stat.ethz.ch/R-manual/R-devel/library/stats/html/00Index.html)** `ksmooth(age, tot, kernel = "normal", bandwidth = bw, x.points = c(18, 20, 50, 80, 88))` across `bandwidth = c(5, 10, 20, 35)`, rounding fitted values to `2` decimal places. Render.
+Nadaraya-Watson smoothing averages nearby values with kernel weights. Replace the code to read `data/kidney.csv` and smooth `tot` against `age` with Gaussian bandwidths of 5, 10, 20, and 35, showing the fits at ages 18, 20, 50, 80, and 88. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -884,7 +851,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: nonlinear-radial-kernels-and-local-regression-bandwidths-5
 #| echo: false
 learnr2::question(
-  "Nonparametric kernel smoothing uses the same Gaussian bell curve K_h(x_0, x_i) in a completely different way: instead of optimizing global dual weights alpha_hat_i, the Nadaraya-Watson estimator computes a local weighted mean f_hat_NW(x_0) = sum_i y_i K_h(x_0, x_i) / sum_i K_h(x_0, x_i). Replace the code in your chunk to read data/kidney.csv (157 donors, ages 18 to 88) and evaluate base stats ksmooth(age, tot, kernel = \"normal\", bandwidth = bw, x.points = c(18, 20, 50, 80, 88)) across bandwidth = c(5, 10, 20, 35), rounding fitted values to 2 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Nadaraya-Watson smoothing averages nearby values with kernel weights. Replace the code to read data/kidney.csv and smooth tot against age with Gaussian bandwidths of 5, 10, 20, and 35, showing the fits at ages 18, 20, 50, 80, and 88. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -911,11 +878,11 @@ map_dfr(c(5, 10, 20, 35), function(bw) {
 
 ###
 
-Watch both endpoints systematically pull toward zero as `bandwidth` widens from `5` to `35`: `fit_age18` drops by more than half from `1.59` to `0.75`, while `fit_age88` rises nearly two full composite units from `-4.85` to `-2.91`. At `age = 18`, all neighbors sit to the right where kidney fitness is lower, and at `age = 88`, all neighbors sit to the left where kidney fitness is higher—creating severe *boundary bias*.
+As the bandwidth grows, the fit at age 18 falls from 1.59 to 0.75. At either end of the age range all the neighbors lie on one side, so the average is pulled toward the middle, which is called *boundary bias*.
 
 ### Exercise 6
 
-*Local linear regression* cures first-order boundary bias by fitting a weighted intercept and slope $\min_{\alpha(x_0), \beta(x_0)} \sum_{i=1}^{n} K_h(x_0, x_i)\{y_i - \alpha(x_0) - \beta(x_0) x_i\}^2$ at each target $x_0$. Replace the code in your chunk to compare exact Gaussian Nadaraya-Watson averaging against Gaussian local linear regression (`dnorm(age - x0, sd = h)`) across `h_years = c(2, 4, 8, 12, 20)` on `data/kidney.csv`, using linear-smoother hat diagonals `(y - y_hat) / (1 - diag(S))` to report `nw_loocv_mse`, `ll_loocv_mse`, `nw_age18`, `ll_age18`, `nw_age88`, and `ll_age88`. Render.
+*Local linear regression* fits a weighted line, not a weighted mean, at each age. Replace the code to compare it with Nadaraya-Watson smoothing at bandwidths of 2, 4, 8, 12, and 20 years, showing leave-one-out error and fits at ages 18 and 88. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -923,7 +890,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: nonlinear-radial-kernels-and-local-regression-bandwidths-6
 #| echo: false
 learnr2::question(
-  "Local linear regression cures first-order boundary bias by fitting a weighted intercept and slope min_{alpha(x_0), beta(x_0)} sum_{i=1}^n K_h(x_0, x_i) {y_i - alpha(x_0) - beta(x_0) x_i}^2 at each target x_0. Replace the code in your chunk to compare exact Gaussian Nadaraya-Watson averaging against Gaussian local linear regression (dnorm(age - x0, sd = h)) across h_years = c(2, 4, 8, 12, 20) on data/kidney.csv, using linear-smoother hat diagonals (y - y_hat) / (1 - diag(S)) to report nw_loocv_mse, ll_loocv_mse, nw_age18, ll_age18, nw_age88, and ll_age88. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Local linear regression fits a weighted line, not a weighted mean, at each age. Replace the code to compare it with Nadaraya-Watson smoothing at bandwidths of 2, 4, 8, 12, and 20 years, showing leave-one-out error and fits at ages 18 and 88. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -966,44 +933,19 @@ map_dfr(c(2, 4, 8, 12, 20), function(h) {
 
 ###
 
-Nadaraya-Watson `LOOCV` error bottoms out at `3.428` (`h = 8` years) and worsens to `3.744` at `h = 20` because boundary predictions collapse toward the middle (`nw_age18 = 0.60`, `nw_age88 = -2.17`). Adding a local slope lets local linear regression use wider, lower-variance windows (`ll_loocv_mse = 3.362` at `h = 12` and `3.317` at `h = 20`) while anchoring both endpoints firmly near `1.35`–`1.41` at age `18` and `-4.35` to `-4.16` at age `88`.
+Nadaraya-Watson error is lowest at 8 years and rises at wider bandwidths, as its ends flatten. The local slope lets local linear regression use wider windows, reaching an error of 3.317 at 20 years while keeping both ends in place.
 
 ### Exercise 7
 
-Record a spoken explanation describing what that `LOOCV` and boundary-prediction table shows for Nadaraya-Watson kernel averaging compared with local linear regression as `h_years` grows from `2` to `20`.
+Replace the code to fit local linear loess, which weights a fixed share of the nearest points, with spans of 0.25, 0.40, 0.60, and 0.85. Show the effective degrees of freedom, the GCV error, and the fits at ages 18, 50, and 88. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
 ```{r}
 #| label: nonlinear-radial-kernels-and-local-regression-bandwidths-7
 #| echo: false
 learnr2::question(
-  "Record a spoken explanation describing what that LOOCV and boundary-prediction table shows for Nadaraya-Watson kernel averaging compared with local linear regression as h_years grows from 2 to 20.",
-  type = "reflection",
-  allow_audio = TRUE,
-  allow_text = FALSE,
-  max_seconds = 45,
-  show_text = FALSE
-)
-```
-
-###
-
-At narrow bandwidths (`h = 2`), both smoothers have high leave-one-out error (`3.687` and `4.626`) from overfitting local noise. As `h` widens from `2` to `20` years, Nadaraya-Watson boundary fits suffer severe bias—falling from `1.54` to `0.60` at age `18` and rising from `-4.83` to `-2.17` at age `88`, which pushes its `LOOCV` MSE back up to `3.744`—whereas local linear regression keeps both endpoints stable around `1.35`–`1.41` and `-4.35` to `-4.16` and lowers `LOOCV` MSE to `3.317`.
-
-###
-
-First-order Taylor expansion around $x_0$ explains that stability: the linear slope term cancels asymmetric one-sided neighbor spacing automatically, leaving $\mathbb{E}[\hat{f}_{\text{LR}}(x_0)] \approx f(x_0)$ even right at the boundary.
-
-### Exercise 8
-
-In practice, statisticians favor compact *tricube* nearest-neighbor weights $(1 - u_i^3)^3$ (`loess(..., degree = 1, span = s)`), which narrow automatically in dense young-adult ages and widen past age `70` where donors thin out. Replace the code in your chunk to evaluate `loess(tot ~ age, data = kidney, degree = 1, span = sp, control = loess.control(surface = "direct"))` across `span = c(0.25, 0.40, 0.60, 0.85)`, displaying `span`, `eff_df` (`trace.hat`), `gcv_mse`, `fit_age18`, `fit_age50`, and `fit_age88`. Render.
-
-In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
-
-```{r}
-#| label: nonlinear-radial-kernels-and-local-regression-bandwidths-8
-#| echo: false
-learnr2::question(
-  "In practice, statisticians favor compact tricube nearest-neighbor weights (1 - u_i^3)^3 (loess(..., degree = 1, span = s)), which narrow automatically in dense young-adult ages and widen past age 70 where donors thin out. Replace the code in your chunk to evaluate loess(tot ~ age, data = kidney, degree = 1, span = sp, control = loess.control(surface = \"direct\")) across span = c(0.25, 0.40, 0.60, 0.85), displaying span, eff_df (trace.hat), gcv_mse, fit_age18, fit_age50, and fit_age88. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code to fit local linear loess, which weights a fixed share of the nearest points, with spans of 0.25, 0.40, 0.60, and 0.85. Show the effective degrees of freedom, the GCV error, and the fits at ages 18, 50, and 88. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -1012,7 +954,7 @@ learnr2::question(
 ###
 
 ```{r}
-#| label: nonlinear-radial-kernels-and-local-regression-bandwidths-8-answer
+#| label: nonlinear-radial-kernels-and-local-regression-bandwidths-7-answer
 #| echo: true
 kidney <- read_csv("data/kidney.csv", show_col_types = FALSE)
 map_dfr(c(0.25, 0.40, 0.60, 0.85), function(sp) {
@@ -1032,19 +974,19 @@ map_dfr(c(0.25, 0.40, 0.60, 0.85), function(sp) {
 
 ###
 
-Adaptive tricube neighborhoods trim effective degrees of freedom from `8.87` (`span = 0.25`) to `4.53` (`span = 0.60`, `gcv_mse = 3.360`), preserving steep negative boundary fits near `-4.22` to `-4.11` at age `88` across every span.
+Widening the span to 0.60 cuts the effective degrees of freedom from 8.87 to 4.53. Because each fit is a local line, the oldest ages keep their steep decline at every span.
 
-### Exercise 9
+### Exercise 8
 
-Make a rough scatterplot of `tot` against `age` from `data/kidney.csv` overlaying three Nadaraya-Watson Gaussian kernel curves (`ksmooth(..., kernel = "normal")` with `bandwidth = 5`, `20`, and `50`) colored by bandwidth setting so you can see both undersmoothing variance and oversmoothing boundary flattening. Render.
+Make a rough scatterplot of `tot` against `age` from `data/kidney.csv` with Gaussian Nadaraya-Watson curves at bandwidths of 5, 20, and 50, colored by bandwidth. Render.
 
 Take a screenshot of the plot in your rendered page and paste it below.
 
 ```{r}
-#| label: nonlinear-radial-kernels-and-local-regression-bandwidths-9
+#| label: nonlinear-radial-kernels-and-local-regression-bandwidths-8
 #| echo: false
 learnr2::question(
-  "Make a rough scatterplot of tot against age from data/kidney.csv overlaying three Nadaraya-Watson Gaussian kernel curves (ksmooth(..., kernel = \"normal\") with bandwidth = 5, 20, and 50) colored by bandwidth setting so you can see both undersmoothing variance and oversmoothing boundary flattening. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  "Make a rough scatterplot of tot against age from data/kidney.csv with Gaussian Nadaraya-Watson curves at bandwidths of 5, 20, and 50, colored by bandwidth. Render. Take a screenshot of the plot in your rendered page and paste it below.",
   type = "reflection",
   allow_image = TRUE,
   allow_text = FALSE,
@@ -1055,7 +997,7 @@ learnr2::question(
 ###
 
 ```{r}
-#| label: nonlinear-radial-kernels-and-local-regression-bandwidths-9-answer
+#| label: nonlinear-radial-kernels-and-local-regression-bandwidths-8-answer
 #| echo: true
 #| fig-alt: "Scatterplot of composite kidney score tot (-6.5 to 5.2) against donor age (18 to 88) for 157 volunteers overlaid with three Nadaraya-Watson Gaussian ksmooth curves at bandwidths 5, 20, and 50. Bandwidth 5 wiggles sharply up and down with local donor clusters, whereas bandwidths 20 and 50 flatten horizontally toward the interior at both the age-18 and age-88 boundaries."
 kidney <- read_csv("data/kidney.csv", show_col_types = FALSE)
@@ -1071,19 +1013,19 @@ ggplot(kidney, aes(x = age, y = tot)) +
 
 ###
 
-Notice the fundamental dilemma of local constant averaging: `bandwidth = 5` chases individual donor spikes near ages `45` and `65`, yet smoothing away those wiggles at `bandwidth = 20` or `50` bends both ends of the curve into horizontal shelves.
+A bandwidth of 5 chases bumps in individual donors, while bandwidths of 20 and 50 flatten both ends of the curve. A local mean cannot remove noise without also bending the ends toward the middle.
 
-### Exercise 10
+### Exercise 9
 
-Polish that `data/kidney.csv` comparison into a finished chart contrasting three smoothers across ages `18` to `88`: Gaussian Nadaraya-Watson (`h = 12` years), Gaussian Local Linear (`h = 12` years), and Tricube Local Linear (`loess`, `degree = 1, span = 0.60`). Mark or annotate the boundary-bias gap at ages `18` (`0.77` vs `1.35`) and `88` (`-3.02` vs `-4.35`), apply `theme_minimal()` with the legend on top, and include a clear title, a takeaway subtitle citing those boundary gaps and `LOOCV` reduction (`3.45` to `3.36`), readable axis labels, and a source caption. Render.
+Improve the plot. Compare Nadaraya-Watson and local linear smoothing at 12 years with loess at a span of 0.60, and mark the gaps at ages 18 and 88. Put the legend on top. Add a title, axis labels, a subtitle that states the main finding, and a source caption. Use a minimal theme. Render.
 
 Take a screenshot of the plot in your rendered page and paste it below.
 
 ```{r}
-#| label: nonlinear-radial-kernels-and-local-regression-bandwidths-10
+#| label: nonlinear-radial-kernels-and-local-regression-bandwidths-9
 #| echo: false
 learnr2::question(
-  "Polish that data/kidney.csv comparison into a finished chart contrasting three smoothers across ages 18 to 88: Gaussian Nadaraya-Watson (h = 12 years), Gaussian Local Linear (h = 12 years), and Tricube Local Linear (loess, degree = 1, span = 0.60). Mark or annotate the boundary-bias gap at ages 18 (0.77 vs 1.35) and 88 (-3.02 vs -4.35), apply theme_minimal() with the legend on top, and include a clear title, a takeaway subtitle citing those boundary gaps and LOOCV reduction (3.45 to 3.36), readable axis labels, and a source caption. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  "Improve the plot. Compare Nadaraya-Watson and local linear smoothing at 12 years with loess at a span of 0.60, and mark the gaps at ages 18 and 88. Put the legend on top. Add a title, axis labels, a subtitle that states the main finding, and a source caption. Use a minimal theme. Render. Take a screenshot of the plot in your rendered page and paste it below.",
   type = "reflection",
   allow_image = TRUE,
   allow_text = FALSE,
@@ -1094,7 +1036,7 @@ learnr2::question(
 ###
 
 ```{r}
-#| label: nonlinear-radial-kernels-and-local-regression-bandwidths-10-answer
+#| label: nonlinear-radial-kernels-and-local-regression-bandwidths-9-answer
 #| echo: true
 #| fig-alt: "Scatterplot of composite kidney fitness (-6.5 to 5.2) by donor age (18 to 88 years) for 157 healthy volunteers comparing Gaussian Nadaraya-Watson (h = 12), Gaussian Local Linear (h = 12), and Tricube Local Linear (loess, span = 0.60), with vertical segments marking boundary bias at ages 18 and 88. Nadaraya-Watson flattens to 0.77 at age 18 and -3.02 at age 88, whereas Gaussian and Tricube local linear fits track the decline to 1.35 and -4.35 while lowering LOOCV MSE from 3.45 to 3.36."
 kidney <- read_csv("data/kidney.csv", show_col_types = FALSE)
@@ -1160,17 +1102,17 @@ ggplot(kidney, aes(x = age, y = tot)) +
 
 ###
 
-All three curves nearly overlap between ages `30` and `60` where neighbors balance symmetrically on both sides, then diverge sharply past age `65` (`-3.02` vs `-4.35` at age `88`) where one-sided kernel averaging pulls Nadaraya-Watson upward by `1.33` composite units.
+The three curves agree in middle age, where neighbors lie on both sides of each target. At age 88 the Nadaraya-Watson fit sits 1.33 units above the local linear fit, because all its neighbors are younger.
 
-### Exercise 11
+### Exercise 10
 
-Describe out loud what your finished kidney kernel-smoothing and local-regression graphic shows.
+Describe what this graphic shows.
 
 ```{r}
-#| label: nonlinear-radial-kernels-and-local-regression-bandwidths-11
+#| label: nonlinear-radial-kernels-and-local-regression-bandwidths-10
 #| echo: false
 learnr2::question(
-  "Describe out loud what your finished kidney kernel-smoothing and local-regression graphic shows.",
+  "Describe what this graphic shows.",
   type = "reflection",
   allow_audio = TRUE,
   allow_text = FALSE,
@@ -1181,17 +1123,17 @@ learnr2::question(
 
 ###
 
-The scatterplot plots composite kidney fitness `tot` against age from `18` to `88` years for `157` healthy volunteers and compares the dashed Gaussian Nadaraya-Watson kernel average (`h = 12`) against Gaussian local linear regression (`h = 12`) and tricube `loess()` (`span = 0.60`). While all three curves agree closely through middle age, Nadaraya-Watson flattens inward at both boundaries (`0.77` vs `1.35` at age `18` and `-3.02` vs `-4.35` at age `88`), whereas both local linear smoothers follow the steady decline to the edges and reduce `LOOCV` MSE from `3.45` to `3.36`.
+The plot shows kidney function `tot` against age for 157 volunteers, with a Nadaraya-Watson curve, a local linear curve, and a loess curve. They agree in middle age, but Nadaraya-Watson flattens at both ends, 0.77 against 1.35 at age 18 and -3.02 against -4.35 at age 88, while the local linear fits follow the decline.
 
 ###
 
-Kernel methods still face the curse of dimensionality when fitting smooth regression surfaces in large $p$ because quadratic `RKHS` norms include all coordinates without feature sparsity, yet binary classifiers remain far more forgiving because accurate classification requires only getting the sign of $f(x)$ right.
+Kernel methods struggle to fit smooth surfaces when there are many predictors, because a kernel treats every coordinate alike. Classifiers suffer less, since they only need the sign of the fit to be right.
 
 ## Summary
 
-This tutorial covered Chapter 19: Support-Vector Machines and Kernel Methods from [*Computer Age Statistical Inference: Algorithms, Evidence, and Data Science*](https://hastie.su.domains/CASI/) by Bradley Efron and Trevor Hastie. You have learned how optimal-margin and soft-margin support-vector machines classify wide `3,571`-gene leukemia microarrays through hinge loss and $n \times n$ Gram matrices, how radial basis kernels carve nonlinear boundaries in reproducing-kernel Hilbert spaces, and how local linear regression eliminates the boundary bias of Nadaraya-Watson kernel smoothers across `157` healthy kidney donors.
+This tutorial covered Chapter 19: Support-Vector Machines and Kernel Methods from [*Computer Age Statistical Inference: Algorithms, Evidence, and Data Science*](https://hastie.su.domains/CASI/) by Bradley Efron and Trevor Hastie. You learned how hard-margin and soft-margin SVMs classify leukemia patients from 3,571 genes, how kernels give SVMs curved boundaries, and how local linear regression removes the boundary bias of kernel smoothing.
 
-For deeper background on the methods introduced in this chapter, read Corinna Cortes and Vladimir Vapnik's [*Support-Vector Networks*](https://doi.org/10.1007/BF00994018) in *Machine Learning* and Trevor Hastie and Clive Loader's [*Local Regression: Automatic Kernel Carpentry*](https://doi.org/10.1214/ss/1177010996) in *Statistical Science*.
+The methods come from Corinna Cortes and Vladimir Vapnik's [*Support-Vector Networks*](https://doi.org/10.1007/BF00994018) and Trevor Hastie and Clive Loader's [*Local Regression: Automatic Kernel Carpentry*](https://doi.org/10.1214/ss/1177010996).
 
 ### Exercise 1
 
@@ -1215,7 +1157,7 @@ Your answer should look like `https://github.com/your-github-username/svms-and-k
 
 ###
 
-Your completed page connects two chapters of modern statistical computing: `72 × 72` Gram-matrix margin optimization across `3,571` leukemia genes where unpenalized logistic likelihood diverges, and local linear kernel carpentry across `157` kidney volunteers where one-sided Nadaraya-Watson means flatten both age extremes.
+Your report covers both meanings of *kernel*: an inner product that lets an SVM handle thousands of genes through a small matrix, and a local weight that smooths kidney function across age.
 
 ### Exercise 2
 
@@ -1243,7 +1185,7 @@ Your answer should look like `https://your-github-username.github.io/svms-and-ke
 
 ###
 
-Positive-definite kernels unify geometric machine-learning classifiers and classical spline and local-polynomial smoothers inside a single regularized inner-product framework.
+Positive-definite kernels connect SVMs with splines and local polynomial smoothers. Each one fits a function by trading off a loss against a penalty on its roughness.
 
 ## Your Answers
 

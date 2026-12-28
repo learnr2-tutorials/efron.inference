@@ -37,9 +37,7 @@ learnr2::student_info()
 
 ## Introduction
 
-This tutorial covers Chapter 11: Bootstrap Confidence Intervals from [*Computer Age Statistical Inference: Algorithms, Evidence, and Data Science*](https://hastie.su.domains/CASI/) by Bradley Efron and Trevor Hastie. You will learn how percentile, bias-corrected, accelerated `BCa`, and Studentized `bootstrap-t` methods replace symmetric plus-or-minus standard-error intervals on two-exam student correlations and acute leukemia gene-expression contrasts, and how confidence distributions connect frequentist intervals to objective-Bayes posteriors.
-
-Open this tutorial in Chrome or Edge so voice recording works.
+This tutorial covers Chapter 11: Bootstrap Confidence Intervals from [*Computer Age Statistical Inference: Algorithms, Evidence, and Data Science*](https://hastie.su.domains/CASI/) by Bradley Efron and Trevor Hastie. You will build bootstrap confidence intervals that need not be symmetric, first for the correlation between two exam scores and then for a leukemia gene's fold change. Open this tutorial in Chrome or Edge, so that its voice questions work.
 
 ### Exercise 1
 
@@ -77,7 +75,7 @@ analysis_files
 
 ###
 
-Chapter 10 automated standard errors, yet symmetric limits $\hat{\theta} \pm 1.96\,\widehat{\text{se}}$ frequently misstate tail probabilities when sampling distributions skew or variances grow with the parameter. Observing a count $\hat{\theta} = 10$ from a Poisson distribution $\text{Poi}(\theta)$ gives $\widehat{\text{se}} = \sqrt{10} = 3.16$ and a symmetric `95%` interval `[3.80, 16.20]`, whereas Jerzy Neyman's exact construction yields `[5.08, 17.82]` because larger Poisson means generate wider spread to the right than smaller means generate to the left.
+An interval of the estimate plus or minus two standard errors is symmetric, but many sampling distributions are not. For a Poisson count of 10, the symmetric interval starts at 3.80, while the exact one starts at 5.08.
 
 ### Exercise 2
 
@@ -108,7 +106,7 @@ library(scales)
 
 ###
 
-Loading **tidyverse** attaches **[readr](https://readr.tidyverse.org/)**, **[dplyr](https://dplyr.tidyverse.org/)**, **[purrr](https://purrr.tidyverse.org/)**, and **[ggplot2](https://ggplot2.tidyverse.org/)**, while **CASIdata** provides datasets from the book and **scales** formats plot labels. Bradley Efron and Balasubramanian Narasimhan's **bcaboot** package automates bias-corrected and accelerated (`BCa`) limits with internal Monte Carlo error checks, and **boot** handles stratified two-sample resampling and empirical influence calculations.
+**bcaboot**, by Efron and Narasimhan, computes BCa intervals and reports their Monte Carlo error. **boot** handles resampling within groups and the jackknife calculations that BCa needs.
 
 ### Exercise 3
 
@@ -135,15 +133,15 @@ analysis.html  analysis.qmd  data
 
 ###
 
-Coverage errors of standard normal intervals shrink slowly at the first-order rate $O(1/\sqrt{n})$, requiring four times as many observations just to cut one-sided tail error in half. Computer-age bootstrap algorithms target second-order accuracy $O(1/n)$, correcting automatically for skewness, median bias, and parameter-dependent variance using `500` to `2,000` resamples.
+The coverage error of a standard interval shrinks like $1/\sqrt{n}$, so cutting it in half takes four times the data. Bootstrap methods such as BCa aim for an error that shrinks like $1/n$.
 
 ## Percentile, bias-corrected, and BCa correlation intervals
 
-Sample correlations live inside the hard boundary `[-1, 1]`, so any correlation moderately far from zero has a skewed sampling distribution compressed against the nearer wall. This section uses `student_score` from **CASIdata** (`22` students' mechanics and vectors exam scores) to progress from symmetric normal intervals and Fisher's analytic transformation through nonparametric percentile, bias-corrected (`BC`), and accelerated `BCa` intervals.
+A correlation must lie between -1 and 1, so its sampling distribution is skewed when it is far from zero. This section builds several intervals for the correlation between two exam scores of the 22 students in `student_score`.
 
 ### Exercise 1
 
-Add a new chunk to `analysis.qmd` that loads `data(student_score, package = "CASIdata")` and summarizes `n_students`, `mean_mech`, `sd_mech`, `mean_vecs`, `sd_vecs`, and the sample correlation `r_hat = cor(mech, vecs)` rounded to `3` decimal places (`2` for the means and standard deviations). Render.
+Add a chunk that loads `student_score` from **CASIdata** and summarizes it: the number of students, the mean and standard deviation of `mech` and `vecs`, and their correlation. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -151,7 +149,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: percentile-bias-corrected-and-bca-correlation-intervals-1
 #| echo: false
 learnr2::question(
-  "Add a new chunk to analysis.qmd that loads data(student_score, package = \"CASIdata\") and summarizes n_students, mean_mech, sd_mech, mean_vecs, sd_vecs, and the sample correlation r_hat = cor(mech, vecs) rounded to 3 decimal places (2 for the means and standard deviations). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Add a chunk that loads student_score from CASIdata and summarizes it: the number of students, the mean and standard deviation of mech and vecs, and their correlation. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -176,15 +174,11 @@ as_tibble(student_score) |>
 
 ###
 
-Reported by Mardia, Kent, and Bibby (`1979`), the `22` undergraduates averaged `36.8` (`SD = 17.0`) on the closed-book mechanics test (`mech`) and `52.8` (`SD = 11.7`) on the open-book vectors test (`vecs`), with sample correlation $\hat{r} = 0.498$. Under a bivariate normal model, Neyman's (`1937`) exact confidence construction solves for the lowest parameter $\theta_{\text{lo}} = 0.093$ placing tail area `0.025` above `0.498` and the highest parameter $\theta_{\text{hi}} = 0.751$ placing tail area `0.025` below `0.498`.
+The sample correlation is 0.498. Under a bivariate normal model, the exact interval runs from 0.093 to 0.751, the benchmark for every method that follows.
 
 ### Exercise 2
 
-Compare the symmetric delta-method normal interval using $\widehat{\text{se}}_{\text{delta}} = (1 - \hat{r}^2)/\sqrt{n - 3}$ against R. A. Fisher's variance-stabilizing transformation
-
-$$\hat{\phi} = \frac{1}{2}\log\!\left(\frac{1 + \hat{r}}{1 - \hat{r}}\right), \qquad \text{se}(\hat{\phi}) = \frac{1}{\sqrt{n - 3}}$$
-
-inverted back to the correlation scale via $\tanh(\phi) = (e^{2\phi} - 1)/(e^{2\phi} + 1)$. Replace the code in that chunk to display `method`, `est`, `lo_90`, `hi_90`, `lo_95`, and `hi_95` rounded to `3` decimal places. Render.
+Change the code to compare two 90% and 95% intervals for the correlation: the symmetric normal interval using the delta-method standard error, and Fisher's *z*-transformation interval, mapped back to the correlation scale. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -192,7 +186,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: percentile-bias-corrected-and-bca-correlation-intervals-2
 #| echo: false
 learnr2::question(
-  "Compare the symmetric delta-method normal interval using se_delta = (1 - r_hat^2) / sqrt(n - 3) against R. A. Fisher's variance-stabilizing transformation phi_hat = 0.5 * log((1 + r_hat) / (1 - r_hat)) with se(phi_hat) = 1 / sqrt(n - 3) inverted back via tanh(). Replace the code in that chunk to display method, est, lo_90, hi_90, lo_95, and hi_95 rounded to 3 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Change the code to compare two 90% and 95% intervals for the correlation: the symmetric normal interval using the delta-method standard error, and Fisher's z-transformation interval, mapped back to the correlation scale. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -222,11 +216,11 @@ tibble(
 
 ###
 
-On Fisher's unbounded $\phi$ scale, $\hat{\phi} = 0.546$ is nearly Gaussian with constant standard deviation $1/\sqrt{19} = 0.229$, and mapping $\hat{\phi} \pm 1.96(0.229)$ back through $\tanh()$ produces `[0.096, 0.760]`—within `0.009` of Neyman's exact bivariate-normal interval `[0.093, 0.751]`. By contrast, the symmetric delta-method interval `[0.160, 0.836]` ignores both the `+1` ceiling and left-tail skewness, overshooting on the right (`+0.338` above `0.498`) and stopping too high on the left.
+Fisher's interval, 0.096 to 0.760, is close to the exact one. The symmetric interval ignores the ceiling at 1 and reaches too far to the right.
 
 ### Exercise 3
 
-Exact confidence intervals obey *transformation invariance*: for any strictly increasing map $\phi = m(\theta)$, transforming the interval endpoints $[L, U]$ yields $[m(L), m(U)]$. Verify that bootstrap percentile intervals inherit this property automatically across `B = 1000` nonparametric bootstrap resamples (`set.seed(1)`), using the empirical order-statistic quantile rule `ord_q <- function(x, p) sort(x)[pmin(pmax(trunc(p * length(x)), 1L), length(x))]` (the convention used by **bcaboot**). Print `mean_boot`, `se_boot`, `perc_lo_95`, `perc_hi_95`, `fisher_perc_lo_95`, `fisher_perc_hi_95`, and `max_abs_diff`. Render.
+With a seed of 1, take 1,000 bootstrap resamples of the students. Find the 95% percentile interval for the correlation directly and on Fisher's *z* scale, transformed back, and show how much they differ. Use order statistics for percentiles, as **bcaboot** does. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -234,7 +228,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: percentile-bias-corrected-and-bca-correlation-intervals-3
 #| echo: false
 learnr2::question(
-  "Exact confidence intervals obey transformation invariance: for any strictly increasing map phi = m(theta), transforming the interval endpoints [L, U] yields [m(L), m(U)]. Verify that bootstrap percentile intervals inherit this property automatically across B = 1000 nonparametric bootstrap resamples (set.seed(1)), using the empirical order-statistic quantile rule ord_q <- function(x, p) sort(x)[pmin(pmax(trunc(p * length(x)), 1L), length(x))] (the convention used by bcaboot). Print mean_boot, se_boot, perc_lo_95, perc_hi_95, fisher_perc_lo_95, fisher_perc_hi_95, and max_abs_diff. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "With a seed of 1, take 1,000 bootstrap resamples of the students. Find the 95% percentile interval for the correlation directly and on Fisher's z scale, transformed back, and show how much they differ. Use order statistics for percentiles, as bcaboot does. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -268,15 +262,11 @@ tibble(
 
 ###
 
-Direct bootstrap percentiles `[0.136, 0.751]` and back-transformed Fisher-*z* percentiles `[0.136, 0.751]` agree to `1.11e-16` (double-precision rounding noise). Efron called the percentile method an "automatic Fisher": whenever *some* monotone normalizing transformation $\hat{\phi} = m(\hat{\theta}) \sim N(\phi, \sigma^2)$ exists, the raw bootstrap CDF $\hat{G}^{-1}(\alpha)$ delivers exact normal-scale limits mapped back to $\theta$ without requiring the statistician to discover the formula for $m(\cdot)$.
+Both ways give 0.136 to 0.751, because percentiles carry over through any increasing transformation. The percentile method finds a good normalizing scale on its own, without anyone knowing its formula.
 
 ### Exercise 4
 
-Raw percentile intervals still assume that the unknown normalizing scale is median-unbiased and has constant standard error. Compute the two constants that relax both assumptions on `r_boot` (`set.seed(1)`, `B = 1000`): the median-bias constant $z_0 = \Phi^{-1}(\Pr^*\{\hat{r}^* < \hat{r}\})$ and the leave-one-out jackknife acceleration
-
-$$\hat{a} = \frac{1}{6}\,\frac{\sum_{i=1}^{n} U_i^3}{\left(\sum_{i=1}^{n} U_i^2\right)^{1.5}}, \qquad U_i = (n - 1)\bigl(\hat{r}_{(\cdot)} - \hat{r}_{(i)}\bigr)$$
-
-Display `p0`, `z0`, `a_hat` (`4` decimal places), `se_boot`, and `se_jack` (`3` decimal places). Render.
+From the same 1,000 resamples, compute the two BCa constants: the bias correction $z_0$, from the share of bootstrap correlations below 0.498, and the acceleration $a$, from the jackknife. Also show the bootstrap and jackknife standard errors. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -284,7 +274,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: percentile-bias-corrected-and-bca-correlation-intervals-4
 #| echo: false
 learnr2::question(
-  "Raw percentile intervals still assume that the unknown normalizing scale is median-unbiased and has constant standard error. Compute the two constants that relax both assumptions on r_boot (set.seed(1), B = 1000): the median-bias constant z0 = qnorm(mean(r_boot < r_hat)) and the leave-one-out jackknife acceleration a_hat = sum(U_i^3) / (6 * sum(U_i^2)^1.5) from empirical influence values U_i = (n - 1) * (mean(r_jack) - r_jack). Display p0, z0, a_hat (4 decimal places), se_boot, and se_jack (3 decimal places). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "From the same 1,000 resamples, compute the two BCa constants: the bias correction z0, from the share of bootstrap correlations below 0.498, and the acceleration a, from the jackknife. Also show the bootstrap and jackknife standard errors. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -321,11 +311,11 @@ tibble(
 
 ###
 
-Exactly `480` of the `1,000` bootstrap correlations (`p0 = 0.480`) fall strictly below $\hat{r} = 0.498$, giving $z_0 = \Phi^{-1}(0.480) = -0.0502$ because $\hat{r}^*$ has a slight upward median bias relative to $\hat{r}$. Meanwhile, one-sixth the skewness of the empirical influence values gives $\hat{a} = 0.0258$, estimating how fast standard deviation changes along the transformed parameter $\phi$ ($\sigma_\phi = 1 + a\phi$). Both $|z_0|$ and $|\hat{a}|$ sit safely well below `0.2`, the practical stability bound beyond which high-dimensional nuisance parameters can distort `BCa` tails.
+$z_0$ is -0.0502 because slightly fewer than half of the bootstrap correlations fall below the estimate. The acceleration $a$, 0.0258, measures how fast the standard error changes with the parameter.
 
 ### Exercise 5
 
-Verify your manual $z_0$, $\hat{a}$, and standard-error calculations directly against `bcajack()` from **bcaboot** (`set.seed(1)`, `B = 1000`, `verbose = FALSE`) on `as.matrix(student_score[, c("mech", "vecs")])`. Print `round(bca_fit$stats, 4)` and `round(bca_fit$lims[c("0.025", "0.05", "0.5", "0.95", "0.975"), ], 3)`. Render.
+Check your constants against **bcaboot**. With a seed of 1 and 1,000 resamples, run its jackknife-based BCa function on `mech` and `vecs`, and show its statistics and its limits at 0.025, 0.05, 0.5, 0.95, and 0.975. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -333,7 +323,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: percentile-bias-corrected-and-bca-correlation-intervals-5
 #| echo: false
 learnr2::question(
-  "Verify your manual z0, a_hat, and standard-error calculations directly against bcajack() from bcaboot (set.seed(1), B = 1000, verbose = FALSE) on as.matrix(student_score[, c(\"mech\", \"vecs\")]). Print round(bca_fit$stats, 4) and round(bca_fit$lims[c(\"0.025\", \"0.05\", \"0.5\", \"0.95\", \"0.975\"), ], 3). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Check your constants against bcaboot. With a seed of 1 and 1,000 resamples, run its jackknife-based BCa function on mech and vecs, and show its statistics and its limits at 0.025, 0.05, 0.5, 0.95, and 0.975. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -359,15 +349,11 @@ round(bca_fit$lims[c("0.025", "0.05", "0.5", "0.95", "0.975"), ], 3)
 
 ###
 
-Every entry in `bca_fit$stats["est", ]` matches our manual values to four decimal places: `theta = 0.4978`, `sdboot = 0.1634`, `z0 = -0.0502`, `a = 0.0258`, and `sdjack = 0.1754`. Notice the extra `jacksd` row and column: `bcajack()` subdivides the `1,000` bootstrap draws into `J = 10` subsets to report internal Monte Carlo standard errors (`0.038` on the `0.025` lower limit `0.128` and `0.014` on the `0.975` upper limit `0.747`), explaining why confidence limits need `1,000`–`2,000` resamples rather than the `200` sufficient for standard errors.
+**bcaboot** matches our $z_0$ and $a$ to four decimal places. It also reports the Monte Carlo error of each limit, one reason intervals need 1,000 or more resamples while a standard error needs about 200.
 
 ### Exercise 6
 
-Assemble a five-method comparison table (`90%` and `95%` intervals) across `Standard Normal` ($\hat{r} + z^{(\alpha)}\widehat{\text{se}}_{\text{boot}}$), `Fisher z`, `Percentile`, `Bias-Corrected (BC)` using $\Phi(2z_0 + z^{(\alpha)})$, and `BCa` using
-
-$$\alpha_{\text{BCa}} = \Phi\!\left(z_0 + \frac{z_0 + z^{(\alpha)}}{1 - \hat{a}(z_0 + z^{(\alpha)})}\right)$$
-
-Include the adjusted `95%` bootstrap quantile probabilities `pct_lo_95` and `pct_hi_95`, rounding numeric columns to `3` decimal places (`B = 1000`, `set.seed(1)`). Render.
+Make one table of 90% and 95% intervals from five methods: standard normal with the bootstrap standard error, Fisher's *z*, percentile, bias-corrected, and BCa. Show the bootstrap percentiles that each 95% interval uses. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -375,7 +361,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: percentile-bias-corrected-and-bca-correlation-intervals-6
 #| echo: false
 learnr2::question(
-  "Assemble a five-method comparison table (90% and 95% intervals) across Standard Normal (r_hat + z_alpha * se_boot), Fisher z, Percentile, Bias-Corrected (BC) using pnorm(2 * z0 + z_alpha), and BCa using pnorm(z0 + (z0 + z_alpha) / (1 - a_hat * (z0 + z_alpha))). Include the adjusted 95% bootstrap quantile probabilities pct_lo_95 and pct_hi_95, rounding numeric columns to 3 decimal places (B = 1000, set.seed(1)). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Make one table of 90% and 95% intervals from five methods: standard normal with the bootstrap standard error, Fisher's z, percentile, bias-corrected, and BCa. Show the bootstrap percentiles that each 95% interval uses. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -422,19 +408,17 @@ tibble(
 
 ###
 
-Look at how the two corrections tug in opposite directions here:
-- Negative $z_0 = -0.0502$ shifts `Bias-Corrected (BC)` lookup probabilities downward from `[0.025, 0.975]` to `[0.020, 0.969]`, pulling the `95%` interval down from `[0.136, 0.751]` to `[0.074, 0.739]`.
-- Positive acceleration $\hat{a} = 0.0258$ pulls both tail probabilities rightward back to `[0.025, 0.975]` (`0.0249` and `0.9749` before rounding, selecting the `24`th and `974`th sorted draws), giving `BCa` `95%` limits `[0.128, 0.747]` and `90%` limits `[0.170, 0.717]`—closely tracking `Fisher z` (`[0.096, 0.760]` and `[0.167, 0.728]`) while avoiding `Standard Normal`'s rightward overshoot `[0.178, 0.818]`.
+BCa gives 0.128 to 0.747, close to Fisher's interval. Its bias correction $z_0$ and acceleration $a$ change which bootstrap percentiles it uses, and with both at zero it is the plain percentile interval.
 
 ### Exercise 7
 
-Record a spoken explanation describing what that five-method table shows for the `90%` and `95%` correlation intervals and how `BC` and `BCa` shift endpoints relative to `Standard Normal` and `Percentile`.
+In your own words, what do the two BCa constants, $z_0$ and $a$, correct for?
 
 ```{r}
 #| label: percentile-bias-corrected-and-bca-correlation-intervals-7
 #| echo: false
 learnr2::question(
-  "Record a spoken explanation describing what that five-method table shows for the 90% and 95% correlation intervals and how BC and BCa shift endpoints relative to Standard Normal and Percentile.",
+  "In your own words, what do the two BCa constants, z0 and a, correct for?",
   type = "reflection",
   allow_audio = TRUE,
   allow_text = FALSE,
@@ -445,48 +429,23 @@ learnr2::question(
 
 ###
 
-`Standard Normal` sits farthest to the right (`[0.229, 0.766]` at `90%` and `[0.178, 0.818]` at `95%`) because it centers symmetrically around `0.498`. `Percentile` (`[0.136, 0.751]`), `Fisher z` (`[0.096, 0.760]`), and `BCa` (`[0.128, 0.747]`) all shift leftward to reflect left-tail skewness. Between them, `Bias-Corrected (BC)` shifts the `95%` lookup ranks down to `0.020` and `0.969` (`[0.074, 0.739]`) because `z0` is negative, and positive acceleration `a` pulls `BCa` back rightward to `[0.128, 0.747]`.
+The bias correction $z_0$ corrects for median bias, using the share of bootstrap estimates below the original estimate. The acceleration $a$ corrects for a standard error that changes with the parameter. With both at zero, BCa is the percentile interval.
 
 ###
 
-Peter Hall (`1988`) proved mathematically that all three ingredients—empirical bootstrap shape, median-bias shift $z_0$, and variance-slope acceleration $\hat{a}$—are required together for `BCa` to reach second-order $O(1/n)$ coverage accuracy.
+Checking $z_0$ and $a$ shows at once whether bias or a changing standard error makes an interval lopsided. Peter Hall showed that BCa needs both, along with the bootstrap's shape, to reach its higher accuracy.
 
 ### Exercise 8
 
-In your own words, restate what the two `BCa` constants $z_0$ and $a$ measure, and explain what happens to the `BCa` interval step by step when $a = 0$, when $z_0 = 0$, and when the bootstrap histogram is Gaussian.
+Find which students drive the acceleration. For each student, compute the correlation with that student left out and the empirical influence value. Show the 5 students with the largest influence in absolute value. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
 ```{r}
 #| label: percentile-bias-corrected-and-bca-correlation-intervals-8
 #| echo: false
 learnr2::question(
-  "In your own words, restate what the two BCa constants z0 and a measure, and explain what happens to the BCa interval step by step when a = 0, when z0 = 0, and when the bootstrap histogram is Gaussian.",
-  type = "reflection",
-  allow_audio = TRUE,
-  allow_text = FALSE,
-  max_seconds = 45,
-  show_text = FALSE
-)
-```
-
-###
-
-The constant $z_0$ measures median bias on the standard normal scale from the fraction of bootstrap replicates below $\hat{\theta}$, while acceleration $a$ measures the rate at which the standard error of the transformed estimator changes with the parameter. Setting $a = 0$ simplifies `BCa` to the bias-corrected (`BC`) interval, setting $z_0 = 0$ as well reduces `BC` to the raw percentile interval, and having a normal bootstrap distribution reduces the percentile interval back to $\hat{\theta} \pm z^{(\alpha)}\widehat{\text{se}}$.
-
-###
-
-Seeing all four methods as nested special cases of one formula makes diagnostic auditing easy: checking $z_0$ and $\hat{a}$ immediately reveals whether bias or changing variance drives an asymmetric interval.
-
-### Exercise 9
-
-Inspect which individual students drive the positive jackknife acceleration $\hat{a} = 0.0258$ before building a graphic. Replace the code in your working chunk to compute each student's `student` index (`1` to `22`), `mech`, `vecs`, leave-one-out correlation `r_leave_out`, and empirical influence value `emp_inf` rounded to `3` decimal places (`2` for `emp_inf`), displaying the `5` students with the largest `abs(emp_inf)`. Render.
-
-In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
-
-```{r}
-#| label: percentile-bias-corrected-and-bca-correlation-intervals-9
-#| echo: false
-learnr2::question(
-  "Inspect which individual students drive the positive jackknife acceleration a_hat = 0.0258 before building a graphic. Replace the code in your working chunk to compute each student's student index (1 to 22), mech, vecs, leave-one-out correlation r_leave_out, and empirical influence value emp_inf rounded to 3 decimal places (2 for emp_inf), displaying the 5 students with the largest abs(emp_inf). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Find which students drive the acceleration. For each student, compute the correlation with that student left out and the empirical influence value. Show the 5 students with the largest influence in absolute value. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -495,7 +454,7 @@ learnr2::question(
 ###
 
 ```{r}
-#| label: percentile-bias-corrected-and-bca-correlation-intervals-9-answer
+#| label: percentile-bias-corrected-and-bca-correlation-intervals-8-answer
 #| echo: true
 data(student_score, package = "CASIdata")
 n_stud <- nrow(student_score)
@@ -514,19 +473,19 @@ as_tibble(student_score) |>
 
 ###
 
-Student `14` (`mech = 5`, `vecs = 30`) anchors the bottom-left corner of the scatterplot: dropping that single student drops the correlation from `0.498` to `0.386`, creating a large positive influence spike (`emp_inf = +2.33`) that outweighs the discordant mid-range students (`-1.50` and `-1.22`) and produces positive third-moment skewness ($\hat{a} > 0$).
+Student 14 has very low scores on both exams. Leaving that student out drops the correlation from 0.498 to 0.386.
 
-### Exercise 10
+### Exercise 9
 
-Make a rough histogram (`binwidth = 0.05`) of the `1,000` nonparametric bootstrap correlations (`set.seed(1)`) for `student_score`, adding a solid vertical line at $\hat{r} = 0.498$ and dashed red vertical lines at the `95%` `BCa` limits `0.128` and `0.747`. Render.
+Make a histogram of the 1,000 bootstrap correlations (seed 1), with bins 0.05 wide. Add a solid line at 0.498 and dashed lines at the BCa limits, 0.128 and 0.747. Render.
 
 Take a screenshot of the plot in your rendered page and paste it below.
 
 ```{r}
-#| label: percentile-bias-corrected-and-bca-correlation-intervals-10
+#| label: percentile-bias-corrected-and-bca-correlation-intervals-9
 #| echo: false
 learnr2::question(
-  "Make a rough histogram (binwidth = 0.05) of the 1,000 nonparametric bootstrap correlations (set.seed(1)) for student_score, adding a solid vertical line at r_hat = 0.498 and dashed red vertical lines at the 95% BCa limits 0.128 and 0.747. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  "Make a histogram of the 1,000 bootstrap correlations (seed 1), with bins 0.05 wide. Add a solid line at 0.498 and dashed lines at the BCa limits, 0.128 and 0.747. Render. Take a screenshot of the plot in your rendered page and paste it below.",
   type = "reflection",
   allow_image = TRUE,
   allow_text = FALSE,
@@ -537,7 +496,7 @@ learnr2::question(
 ###
 
 ```{r}
-#| label: percentile-bias-corrected-and-bca-correlation-intervals-10-answer
+#| label: percentile-bias-corrected-and-bca-correlation-intervals-9-answer
 #| echo: true
 #| fig-alt: "Histogram of 1,000 bootstrap correlations for 22 students' mechanics and vectors scores (-0.26 to 0.85, binwidth 0.05) with a solid line at 0.498 and dashed red BCa lines at 0.128 and 0.747. Counts peak near 0.55 and trail off much farther to the left (below 0.0) than to the right (stopping below 0.86)."
 data(student_score, package = "CASIdata")
@@ -556,19 +515,19 @@ tibble(r_star = r_boot) |>
 
 ###
 
-Even before polishing, the asymmetry stands out: bootstrap correlations pile up near `0.55`–`0.60` and stop abruptly by `0.85`, while the left tail stretches all the way down to `-0.26` (`0.370` units from `0.498` down to `0.128`, versus only `0.249` units up to `0.747`).
+The bootstrap correlations stop abruptly below 0.85 but trail down to -0.26 on the left. That skew is why good intervals reach farther below the estimate than above it.
 
-### Exercise 11
+### Exercise 10
 
-Polish that correlation analysis into a finished `theme_minimal()` graphic overlaying horizontal `95%` interval bars (`geom_errorbar(..., orientation = "y")` plus `geom_point()` at $\hat{r} = 0.498$) for `Standard Normal`, `Percentile`, `BCa`, `Fisher z`, and `Bias-Corrected (BC)` above the `1,000`-resample histogram (`binwidth = 0.05`). Place the legend on top, use `coord_cartesian(xlim = c(-0.30, 0.95))`, and add a clear title, a takeaway subtitle citing the `BCa` `[0.128, 0.747]`, `Fisher z` `[0.096, 0.760]`, and `Standard Normal` `[0.178, 0.818]` `95%` intervals, readable axis labels, and a source caption. Render.
+Improve the plot. Above the histogram, show the five methods' 95% intervals as horizontal bars, each with a point at 0.498. Show the x-axis from -0.30 to 0.95 and put the legend on top. Add a title, axis labels, a subtitle stating the main finding, a caption, and a minimal theme. Render.
 
 Take a screenshot of the plot in your rendered page and paste it below.
 
 ```{r}
-#| label: percentile-bias-corrected-and-bca-correlation-intervals-11
+#| label: percentile-bias-corrected-and-bca-correlation-intervals-10
 #| echo: false
 learnr2::question(
-  "Polish that correlation analysis into a finished theme_minimal() graphic overlaying horizontal 95% interval bars (geom_errorbar(..., orientation = \"y\") plus geom_point() at r_hat = 0.498) for Standard Normal, Percentile, BCa, Fisher z, and Bias-Corrected (BC) above the 1,000-resample histogram (binwidth = 0.05). Place the legend on top, use coord_cartesian(xlim = c(-0.30, 0.95)), and add a clear title, a takeaway subtitle citing the BCa [0.128, 0.747], Fisher z [0.096, 0.760], and Standard Normal [0.178, 0.818] 95% intervals, readable axis labels, and a source caption. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  "Improve the plot. Above the histogram, show the five methods' 95% intervals as horizontal bars, each with a point at 0.498. Show the x-axis from -0.30 to 0.95 and put the legend on top. Add a title, axis labels, a subtitle stating the main finding, a caption, and a minimal theme. Render. Take a screenshot of the plot in your rendered page and paste it below.",
   type = "reflection",
   allow_image = TRUE,
   allow_text = FALSE,
@@ -579,7 +538,7 @@ learnr2::question(
 ###
 
 ```{r}
-#| label: percentile-bias-corrected-and-bca-correlation-intervals-11-answer
+#| label: percentile-bias-corrected-and-bca-correlation-intervals-10-answer
 #| echo: true
 #| fig-alt: "Histogram of 1,000 bootstrap correlations (-0.26 to 0.85, binwidth 0.05) for 22 student exam scores with five horizontal 95% confidence interval bars stacked above the peak and a dashed line at r = 0.498. Standard Normal [0.178, 0.818] extends well past the right shoulder of the histogram, whereas Percentile [0.136, 0.751], BCa [0.128, 0.747], Fisher z [0.096, 0.760], and Bias-Corrected [0.074, 0.739] all shift leftward with the skewed tail."
 data(student_score, package = "CASIdata")
@@ -647,17 +606,17 @@ tibble(r_star = r_boot) |>
 
 ###
 
-Stacking all five intervals directly above the bootstrap histogram exposes why symmetric normal intervals misbehave near boundaries: `Standard Normal`'s upper end (`0.818`) reaches out into near-empty right-tail bins while truncating the genuinely plausible correlation region around `0.10`–`0.17`.
+The standard normal interval reaches up to 0.818, into bins with almost no bootstrap values. It also cuts off plausible values near 0.10 that the other methods include.
 
-### Exercise 12
+### Exercise 11
 
-Describe out loud what your finished exam-correlation bootstrap interval graphic shows.
+Describe what this graphic shows.
 
 ```{r}
-#| label: percentile-bias-corrected-and-bca-correlation-intervals-12
+#| label: percentile-bias-corrected-and-bca-correlation-intervals-11
 #| echo: false
 learnr2::question(
-  "Describe out loud what your finished exam-correlation bootstrap interval graphic shows.",
+  "Describe what this graphic shows.",
   type = "reflection",
   allow_audio = TRUE,
   allow_text = FALSE,
@@ -668,13 +627,13 @@ learnr2::question(
 
 ###
 
-The histogram displays `1,000` bootstrap sample correlations centered near the observed $r = 0.498$, with a steep drop-off below `0.85` on the right and a long tail down to `-0.26` on the left. Above the histogram, the symmetric `Standard Normal` `95%` interval `[0.178, 0.818]` sits too far right, whereas `Percentile` `[0.136, 0.751]`, `BCa` `[0.128, 0.747]`, `Fisher z` `[0.096, 0.760]`, and `Bias-Corrected` `[0.074, 0.739]` all extend farther below `0.498` than above it.
+The graphic shows 1,000 bootstrap correlations, with a long left tail, and five 95% intervals above them. The standard normal interval, 0.178 to 0.818, sits farthest right. The others, such as BCa at 0.128 to 0.747, reach farther below 0.498 than above it.
 
 ###
 
-`BCa` achieves second-order accuracy entirely through transformation-invariant quantile adjustments, whereas a rival second-order family—Studentized `bootstrap-t`—takes its cue directly from William Sealy Gosset's `1908` pivotal *t*-statistic.
+BCa gets its accuracy by adjusting percentiles, so it carries over through any transformation. The bootstrap-*t*, a rival method, builds its own table of *t* values from the data.
 
-### Exercise 13
+### Exercise 12
 
 Commit `analysis.qmd` with the message below, and push.
 
@@ -685,7 +644,7 @@ Compare bootstrap confidence intervals for exam correlations
 In the bash Terminal, run `git log --oneline -3`. CP/CR.
 
 ```{r}
-#| label: percentile-bias-corrected-and-bca-correlation-intervals-13
+#| label: percentile-bias-corrected-and-bca-correlation-intervals-12
 #| echo: false
 learnr2::question(
   "Commit analysis.qmd with the message below, and push. Compare bootstrap confidence intervals for exam correlations In the bash Terminal, run git log --oneline -3. CP/CR.",
@@ -703,11 +662,11 @@ learnr2::question(
 
 ###
 
-Turning from bivariate correlation to two-sample cancer genomics lets us test Studentized pivotal resampling alongside confidence distributions and objective-Bayes matching priors.
+A fold change, the ratio of two groups' typical expression, is skewed even when the difference on the log scale is not. That makes it a good test case for intervals that need not be symmetric.
 
 ## Studentized bootstrap-t and confidence distributions
 
-In `1908`, Gosset ("Student") eliminated the unknown variance $\sigma^2$ from two-sample normal inference by dividing $\hat{\theta} - \theta$ by its pooled standard error $\widehat{\text{se}}$, creating a pivotal statistic whose distribution no longer depends on $\sigma^2$. This section analyzes `data/leukemia_gene136.csv` (`47` `ALL` and `25` `AML` leukemia patients) on both the additive log-expression scale and the skewed geometric fold-change scale $10^{\bar{y}_{\text{AML}} - \bar{x}_{\text{ALL}}}$ to compare `bootstrap-t` pivotal inversion against `BCa`, confidence densities, and objective-Bayes matching posteriors.
+Gosset's *t*-statistic divides an estimate's error by its estimated standard error, so its distribution does not depend on the unknown variance. This section uses gene 136 from the leukemia data to compare the bootstrap-*t* with BCa and with confidence distributions.
 
 ### Exercise 1
 
@@ -734,11 +693,11 @@ leukemia_gene136.csv
 
 ###
 
-In Golub et al.'s (`1999`) acute leukemia microarray study, `expression` stores base-10 log-rescaled activity of `gene 136` across `47` acute lymphoblastic (`ALL`) and `25` acute myeloid (`AML`) patients (`72` total, `df = 70`). Exponentiating the group mean difference as $\hat{\psi} = 10^{\bar{y}_{\text{AML}} - \bar{x}_{\text{ALL}}}$ translates that additive log shift into a multiplicative geometric fold-change.
+The file holds gene 136's `expression`, on a base-10 log scale, for 47 ALL and 25 AML patients. Raising 10 to the difference in group means turns it into a fold change.
 
 ### Exercise 2
 
-Start a new chunk in `analysis.qmd` that reads `data/leukemia_gene136.csv` without column-type messages and computes both the additive difference $\hat{\theta} = \bar{y}_{\text{AML}} - \bar{x}_{\text{ALL}}$ (with pooled standard error $\widehat{\text{se}}_\theta$) and the geometric fold-change $\hat{\psi} = 10^{\hat{\theta}}$ (with delta-method standard error $\widehat{\text{se}}_\psi = \ln(10)\,\hat{\psi}\,\widehat{\text{se}}_\theta$), together with their symmetric $t_{70}$ `95%` confidence limits (`3` decimal places for additive, `2` decimal places for fold-change). Render.
+Start a new chunk that reads `data/leukemia_gene136.csv`. Show the AML minus ALL difference in mean `expression` and its fold change, 10 to that power, each with its standard error (delta method for the fold change) and symmetric 95% $t_{70}$ interval. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -746,7 +705,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: studentized-bootstrap-t-and-confidence-distributions-2
 #| echo: false
 learnr2::question(
-  "Start a new chunk in analysis.qmd that reads data/leukemia_gene136.csv without column-type messages and computes both the additive difference theta_hat = mean(y_aml) - mean(x_all) (with pooled standard error se_diff) and the geometric fold-change fc_hat = 10^theta_hat (with delta-method standard error se_fc = log(10) * fc_hat * se_diff), together with their symmetric t70 95% confidence limits (3 decimal places for additive, 2 decimal places for fold-change). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Start a new chunk that reads data/leukemia_gene136.csv. Show the AML minus ALL difference in mean expression and its fold change, 10 to that power, each with its standard error (delta method for the fold change) and symmetric 95% t70 interval. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -789,15 +748,11 @@ bind_rows(
 
 ###
 
-Mean log-expression is `0.197` higher in `AML` than `ALL` (`SE = 0.066`, classical $t_{70}$ `95%` CI `[0.067, 0.328]`), corresponding to a `1.58`-fold geometric expression increase (`delta SE = 0.24`, symmetric delta-$t_{70}$ `95%` CI `[1.10, 2.05]`). Notice that exponentiating the additive $t_{70}$ interval directly gives $10^{[0.067,\,0.328]} = [1.17, 2.13]$, already `0.07` higher at the lower end than the symmetric delta-method bound `1.10`.
+The difference of 0.197 becomes a fold change of 1.58. A symmetric interval around the fold change ignores the skew that raising 10 to a power creates.
 
 ### Exercise 3
 
-Instead of trusting textbook $t_{70}$ quantiles `±1.99`, the `bootstrap-t` method resamples `ALL` and `AML` patients separately (`strata = leuk$group`) and builds its own custom *t*-table from the Studentized pivotal quantity
-
-$$T^* = \frac{\hat{\theta}^* - \hat{\theta}}{\widehat{\text{se}}^*}$$
-
-Replace the code in that chunk to run `B = 500` stratified bootstrap resamples (`set.seed(1)`) via `boot()` and compare the `0.025`, `0.50`, and `0.975` quantiles of `T*` on both the additive and fold-change scales against theoretical $t_{70}$ (`2` decimal places). Render.
+With a seed of 1, take 500 bootstrap resamples within each group. On both scales, compute the bootstrap *t*-statistic, the estimate's error divided by its own standard error. Compare its 0.025, 0.5, and 0.975 quantiles with those of $t_{70}$. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -805,7 +760,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: studentized-bootstrap-t-and-confidence-distributions-3
 #| echo: false
 learnr2::question(
-  "Instead of trusting textbook t70 quantiles +/-1.99, the bootstrap-t method resamples ALL and AML patients separately (strata = leuk$group) and builds its own custom t-table from the Studentized pivotal quantity T* = (theta_star - theta_hat) / se_star. Replace the code in that chunk to run B = 500 stratified bootstrap resamples (set.seed(1)) via boot() and compare the 0.025, 0.50, and 0.975 quantiles of T* on both the additive and fold-change scales against theoretical t70 (2 decimal places). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "With a seed of 1, take 500 bootstrap resamples within each group. On both scales, compute the bootstrap t-statistic, the estimate's error divided by its own standard error. Compare its 0.025, 0.5, and 0.975 quantiles with those of t70. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -846,15 +801,11 @@ tibble(
 
 ###
 
-On the additive scale, `Bootstrap T*` is nearly symmetric (`-1.59` to `+1.78`, slightly narrower than theoretical `±1.99`), supporting approximate normality of the raw gene-136 scores. On the fold-change scale, however, `Bootstrap T*` skews distinctly to the left (`q_025 = -1.82` versus `q_975 = +1.58`) because resamples with unusually large $\hat{\psi}^*$ inflate their own delta-method denominator $\widehat{\text{se}}^*_\psi = \ln(10)\,\hat{\psi}^*\,\widehat{\text{se}}^*_\theta$, compressing positive pivotal ratios while stretching negative ones.
+On the additive scale the bootstrap *t* is nearly symmetric. On the fold-change scale it is skewed left, with a lower quantile of -1.82 and an upper one of 1.58.
 
 ### Exercise 4
 
-Solving the pivotal inequality $t^*_{(0.025)} \le (\hat{\psi} - \psi)/\widehat{\text{se}}_\psi \le t^*_{(0.975)}$ for $\psi$ reverses the two tail quantiles:
-
-$$\bigl[\hat{\psi} - t^*_{(0.975)}\,\widehat{\text{se}}_\psi,\quad \hat{\psi} - t^*_{(0.025)}\,\widehat{\text{se}}_\psi\bigr]$$
-
-Verify this inversion rule on the `500` fold-change resamples (`set.seed(1)`), contrasting it in one table (`2` decimal places) against the common sign-reversal mistake $[\hat{\psi} + t^*_{(0.025)}\,\widehat{\text{se}}_\psi,\, \hat{\psi} + t^*_{(0.975)}\,\widehat{\text{se}}_\psi]$ and against exponentiating the additive `bootstrap-t` limits $10^{[\theta_{\text{lo}},\,\theta_{\text{hi}}]}$. Render.
+Turn the fold-change bootstrap *t* quantiles into a 95% interval. Compare the correct inversion, the version with the signs flipped by mistake, and 10 raised to the additive bootstrap-*t* limits. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -862,7 +813,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: studentized-bootstrap-t-and-confidence-distributions-4
 #| echo: false
 learnr2::question(
-  "Solving the pivotal inequality t*_(0.025) <= (psi_hat - psi) / se_psi <= t*_(0.975) for psi reverses the two tail quantiles: [psi_hat - t*_(0.975) * se_psi, psi_hat - t*_(0.025) * se_psi]. Verify this inversion rule on the 500 fold-change resamples (set.seed(1)), contrasting it in one table (2 decimal places) against the common sign-reversal mistake [psi_hat + t*_(0.025) * se_psi, psi_hat + t*_(0.975) * se_psi] and against exponentiating the additive bootstrap-t limits 10^[theta_lo, theta_hi]. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Turn the fold-change bootstrap t quantiles into a 95% interval. Compare the correct inversion, the version with the signs flipped by mistake, and 10 raised to the additive bootstrap-t limits. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -910,11 +861,11 @@ tibble(
 
 ###
 
-Subtracting the compressed upper cutoff `+1.58 * 0.24` raises the lower fold-change limit to `1.20` while subtracting `-1.82 * 0.24` pushes the upper limit out to `2.01`, stretching right-skewed uncertainty above `1.58`. Adding the quantiles without inversion (`[1.14, 1.95]`) tilts the interval in the wrong direction! Notice also that `bootstrap-t` is *not* strictly transformation-invariant (`[1.20, 2.01]` directly versus `[1.20, 2.00]` after exponentiating the additive interval, a gap that widens sharply on steeper nonlinear scales).
+The lower limit subtracts the upper quantile, because the parameter enters the *t*-statistic with a minus sign. The correct interval is 1.20 to 2.01, while flipping the signs gives 1.14 to 1.95.
 
 ### Exercise 5
 
-Compare five `95%` confidence constructions side by side on both the additive `AML - ALL` scale (`3` decimal places) and the `10^(AML - ALL)` fold-change scale (`2` decimal places) across the `500` stratified resamples (`set.seed(1)`): `Symmetric Student-t70` (or `Delta-t70`), `Percentile`, stratified `BCa` using `empinf(b_leuk, type = "jack")`, `Bootstrap-t`, and the `Objective-Bayes` matching posterior interval under Jeffreys' location-scale prior $g(\mu_x, \mu_y, \sigma) \propto 1/\sigma$. Include `arm_ratio = round((hi_95 - est) / (est - lo_95), 2)`. Render.
+Make one table of 95% intervals on both scales from five methods: symmetric $t_{70}$, percentile, BCa (with jackknife influence values), bootstrap-*t*, and objective Bayes with Jeffreys' prior. Add the ratio of each interval's upper arm to its lower arm. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -922,7 +873,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: studentized-bootstrap-t-and-confidence-distributions-5
 #| echo: false
 learnr2::question(
-  "Compare five 95% confidence constructions side by side on both the additive AML - ALL scale (3 decimal places) and the 10^(AML - ALL) fold-change scale (2 decimal places) across the 500 stratified resamples (set.seed(1)): Symmetric Student-t70 (or Delta-t70), Percentile, stratified BCa using empinf(b_leuk, type = \"jack\"), Bootstrap-t, and the Objective-Bayes matching posterior interval under Jeffreys' location-scale prior. Include arm_ratio = round((hi_95 - est) / (est - lo_95), 2). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Make one table of 95% intervals on both scales from five methods: symmetric t70, percentile, BCa (with jackknife influence values), bootstrap-t, and objective Bayes with Jeffreys' prior. Add the ratio of each interval's upper arm to its lower arm. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -1000,48 +951,19 @@ bind_rows(
 
 ###
 
-On the additive scale around `0.197`, all five intervals cluster closely (`[0.063, 0.299]` to `[0.067, 0.328]`). On the fold-change scale around `1.58`, `Symmetric Delta-t70` forces `arm_ratio = 1.00` (`[1.10, 2.05]`), whereas `Percentile` (`[1.21, 2.03]`, `arm_ratio = 1.24`), `Bootstrap-t` (`[1.20, 2.01]`, `arm_ratio = 1.15`), and `Objective-Bayes` (`[1.17, 2.13]`, `arm_ratio = 1.35`) all extend noticeably farther above `1.58` than below it, while `BCa` (`[1.16, 1.99]`) matches the `10^bca_d` transformed limits (`10^0.063 = 1.16` and `10^0.299 = 1.99`) by exact transformation invariance.
+On the fold-change scale, every method but the symmetric one reaches farther above 1.58 than below it. The objective Bayes interval, 1.17 to 2.13, is the exact $t_{70}$ interval transformed, because Jeffreys' prior is a matching prior here.
 
 ### Exercise 6
 
-Record a spoken explanation explaining why the `bootstrap-t` formula subtracts the upper `0.975` pivotal quantile to get the lower confidence bound, and summarize how the five intervals compare across the additive and fold-change leukemia scales.
+Compute the BCa weights for the 500 fold-change draws, which turn the bootstrap distribution into BCa's confidence density. Show the fold-change $z_0$ and $a$, the smallest and largest weights times 500, and the weighted 0.025 and 0.975 quantiles. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
 ```{r}
 #| label: studentized-bootstrap-t-and-confidence-distributions-6
 #| echo: false
 learnr2::question(
-  "Record a spoken explanation explaining why the bootstrap-t formula subtracts the upper 0.975 pivotal quantile to get the lower confidence bound, and summarize how the five intervals compare across the additive and fold-change leukemia scales.",
-  type = "reflection",
-  allow_audio = TRUE,
-  allow_text = FALSE,
-  max_seconds = 45,
-  show_text = FALSE
-)
-```
-
-###
-
-Because the unknown parameter $\psi$ enters the pivotal numerator $(\hat{\psi} - \psi)/\widehat{\text{se}}$ with a minus sign, solving $(\hat{\psi} - \psi)/\widehat{\text{se}} \le t^*_{(0.975)}$ for $\psi$ flips the inequality to $\psi \ge \hat{\psi} - t^*_{(0.975)}\widehat{\text{se}}$. Across the table, all five methods agree closely around `0.197` on the additive scale, while on the fold-change scale around `1.58`, `Percentile` (`[1.21, 2.03]`), `Bootstrap-t` (`[1.20, 2.01]`), `BCa` (`[1.16, 1.99]`), and `Objective-Bayes` (`[1.17, 2.13]`) all lift the lower bound well above the symmetric `Delta-t70` limit of `1.10`.
-
-###
-
-Notice how `Objective-Bayes` (`[1.17, 2.13]`) coincided identically with the exact transformed Neyman Student-$t_{70}$ interval: under the two-sample normal model, Jeffreys' location-scale prior $1/\sigma$ acts as an exact *matching prior* after integrating out the nuisance parameters $(\mu_{\text{ALL}}, \sigma)$.
-
-### Exercise 7
-
-Differentiating an upper confidence limit $\hat{\theta}_x[\alpha]$ with respect to coverage probability $\alpha$ defines the frequentist *confidence density* $\tilde{g}_x(\theta) = d\alpha / d\theta$, whose area between any two limits equals $\alpha_2 - \alpha_1$. For `BCa`, Efron showed that $\tilde{g}_x(\theta)$ reweights the raw bootstrap draws $\hat{\psi}^{*b}$ with normalized weights $W_b \propto w(\hat{\psi}^{*b})$ where
-
-$$w(\psi) = \frac{\phi\!\bigl(z_\psi / (1 + a z_\psi) - z_0\bigr)}{(1 + a z_\psi)^2\,\phi(z_\psi + z_0)}, \qquad z_\psi = \Phi^{-1}\!\bigl(\hat{G}(\psi)\bigr) - z_0$$
-
-Compute `W_bca` on the `500` fold-change bootstrap draws (`set.seed(1)`) and print `z0_fc`, `a_fc` (`3` decimal places), `min_rel_weight` (`min(500 * W_bca)`), `max_rel_weight` (`max(500 * W_bca)`), and the weighted `0.025` and `0.975` quantiles `bca_dens_lo` and `bca_dens_hi` (`2` decimal places). Render.
-
-In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
-
-```{r}
-#| label: studentized-bootstrap-t-and-confidence-distributions-7
-#| echo: false
-learnr2::question(
-  "Differentiating an upper confidence limit with respect to alpha defines the confidence density d_alpha / d_theta, which for BCa reweights the bootstrap draws with W_b proportional to dnorm(z_psi / (1 + a * z_psi) - z0) / ((1 + a * z_psi)^2 * dnorm(z_psi + z0)), where z_psi = qnorm(G_hat) - z0. Compute W_bca on the 500 fold-change bootstrap draws (set.seed(1)) and print z0_fc, a_fc (3 decimal places), min_rel_weight (min(500 * W_bca)), max_rel_weight (max(500 * W_bca)), and the weighted 0.025 and 0.975 quantiles bca_dens_lo and bca_dens_hi (2 decimal places). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Compute the BCa weights for the 500 fold-change draws, which turn the bootstrap distribution into BCa's confidence density. Show the fold-change z0 and a, the smallest and largest weights times 500, and the weighted 0.025 and 0.975 quantiles. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -1050,7 +972,7 @@ learnr2::question(
 ###
 
 ```{r}
-#| label: studentized-bootstrap-t-and-confidence-distributions-7-answer
+#| label: studentized-bootstrap-t-and-confidence-distributions-6-answer
 #| echo: true
 leuk <- read_csv("data/leukemia_gene136.csv", show_col_types = FALSE) |>
   mutate(group = factor(group, levels = c("ALL", "AML")))
@@ -1093,19 +1015,19 @@ tibble(
 
 ###
 
-Relative `BCa` weights span `0.41` to `2.05` (`z0_fc = -0.060`, `a_fc = -0.018`), shifting probability mass slightly leftward so the weighted confidence-density limits `[1.15, 1.99]` reproduce the `BCa` interval `[1.16, 1.99]`. Fisher tried to obtain posterior-like distributions without priors via *fiducial* inversion ($\theta = \hat{\theta} - \widehat{\text{se}}\cdot t$), which L. J. Savage quipped amounted to "enjoying the Bayesian omelette without breaking the Bayesian eggs." Modern confidence-distribution theory keeps frequentist math valid—remembering that the random variable is the data-dependent interval, not $\psi$—while showing that $\tilde{g}_x(\psi)$ equals the marginal posterior density of any exact Welch-Peers matching prior.
+A confidence density spreads probability over the parameter so that its areas match confidence levels. Weighted this way, the draws give 1.15 to 1.99, nearly the BCa interval.
 
-### Exercise 8
+### Exercise 7
 
-Test how steeper nonlinearity widens the gap between symmetric delta-$t_{70}$ limits and pivotal `bootstrap-t` limits before plotting. Replace the code in that chunk to evaluate $\hat{\psi}_k = \exp(k(\bar{y}_{\text{AML}} - \bar{x}_{\text{ALL}}))$ across $k \in \{1, \ln(10), 4\}$ using the same `500` stratified resamples (`set.seed(1)`), printing `k`, `est`, `t_q025`, `t_q975`, `delta_t_lo`, `boot_t_lo`, `bca_lo`, and `boot_t_hi` rounded to `2` decimal places. Render.
+See what happens as the scale gets steeper. With the same 500 resamples, raise $e$ to $k$ times the difference, for $k$ of 1, $\ln 10$, and 4. Show the bootstrap *t* quantiles and the lower limits from the delta method, the bootstrap-*t*, and BCa. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
 ```{r}
-#| label: studentized-bootstrap-t-and-confidence-distributions-8
+#| label: studentized-bootstrap-t-and-confidence-distributions-7
 #| echo: false
 learnr2::question(
-  "Test how steeper nonlinearity widens the gap between symmetric delta-t70 limits and pivotal bootstrap-t limits before plotting. Replace the code in that chunk to evaluate psi_k = exp(k * (mean_aml - mean_all)) across k in c(1, log(10), 4) using the same 500 stratified resamples (set.seed(1)), printing k, est, t_q025, t_q975, delta_t_lo, boot_t_lo, bca_lo, and boot_t_hi rounded to 2 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "See what happens as the scale gets steeper. With the same 500 resamples, raise e to k times the difference, for k of 1, ln 10, and 4. Show the bootstrap t quantiles and the lower limits from the delta method, the bootstrap-t, and BCa. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -1114,7 +1036,7 @@ learnr2::question(
 ###
 
 ```{r}
-#| label: studentized-bootstrap-t-and-confidence-distributions-8-answer
+#| label: studentized-bootstrap-t-and-confidence-distributions-7-answer
 #| echo: true
 leuk <- read_csv("data/leukemia_gene136.csv", show_col_types = FALSE) |>
   mutate(group = factor(group, levels = c("ALL", "AML")))
@@ -1161,19 +1083,19 @@ map_dfr(c(1, log(10), 4), function(k) {
 
 ###
 
-As $k$ climbs from `1.00` to `4.00`, pivotal asymmetry intensifies from `[-1.68, +1.69]` to `[-2.02, +1.46]`. At $k = 4.00$ (`est = 2.20`), `delta_t_lo` sags all the way down to `1.05` (nearly touching the null value `1.00`), whereas `boot_t_lo` (`1.36`) and `bca_lo` (`1.28`) stay firmly above `1.25` while extending the upper bound past `3.30`.
+At $k$ of 4, the delta-method lower limit sags to 1.05, close to no effect at all. The bootstrap-*t* and BCa lower limits stay at 1.36 and 1.28.
 
-### Exercise 9
+### Exercise 8
 
-Build a rough density plot (`geom_density()`) comparing the unweighted `Percentile Confidence Density` and the reweighted `BCa Confidence Density` (`aes(weight = weight)`) across the `500` fold-change draws $10^{\hat{\theta}^*}$ (`set.seed(1)`), with a dashed vertical line at `fc_hat = 1.58`. Render.
+Plot two densities of the 500 bootstrap fold changes: unweighted, which is the percentile confidence density, and weighted by the BCa weights. Add a dashed line at 1.58. Render.
 
 Take a screenshot of the plot in your rendered page and paste it below.
 
 ```{r}
-#| label: studentized-bootstrap-t-and-confidence-distributions-9
+#| label: studentized-bootstrap-t-and-confidence-distributions-8
 #| echo: false
 learnr2::question(
-  "Build a rough density plot (geom_density()) comparing the unweighted Percentile Confidence Density and the reweighted BCa Confidence Density (aes(weight = weight)) across the 500 fold-change draws 10^(theta_star) (set.seed(1)), with a dashed vertical line at fc_hat = 1.58. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  "Plot two densities of the 500 bootstrap fold changes: unweighted, which is the percentile confidence density, and weighted by the BCa weights. Add a dashed line at 1.58. Render. Take a screenshot of the plot in your rendered page and paste it below.",
   type = "reflection",
   allow_image = TRUE,
   allow_text = FALSE,
@@ -1184,7 +1106,7 @@ learnr2::question(
 ###
 
 ```{r}
-#| label: studentized-bootstrap-t-and-confidence-distributions-9-answer
+#| label: studentized-bootstrap-t-and-confidence-distributions-8-answer
 #| echo: true
 #| fig-alt: "Rough overlaid density curves of 500 leukemia Gene 136 fold-change bootstrap draws (1.05 to 2.45) comparing the unweighted Percentile confidence density and the BCa-reweighted confidence density, with a dashed vertical line at 1.58. Both curves skew right toward 2.3, with the BCa curve shifted slightly leftward toward 1.5."
 leuk <- read_csv("data/leukemia_gene136.csv", show_col_types = FALSE) |>
@@ -1224,19 +1146,19 @@ bind_rows(
 
 ###
 
-For the percentile method, $\alpha = \hat{G}(\psi)$, so the smoothed bootstrap density *is* its confidence density $\tilde{g}_x(\psi) = \hat{g}(\psi)$. Reweighting by $W_b$ nudges the `BCa` curve slightly left of the raw bootstrap density to compensate for the negative median-bias constant $z_0 = -0.060$.
+The percentile method uses the bootstrap density itself as its confidence density. The BCa weights shift it slightly left, because $z_0$ is negative here.
 
-### Exercise 10
+### Exercise 9
 
-Polish that fold-change analysis into a finished `theme_minimal()` graphic comparing three curves—`Percentile Confidence Density`, `BCa Confidence Density`, and the exact `Objective-Bayes Posterior` $f_{t_{70}}((\log_{10}\psi - \hat{\theta})/\widehat{\text{se}}_\theta) / (\psi \ln(10)\,\widehat{\text{se}}_\theta)$—above five labeled horizontal `95%` interval segments (`Symmetric Delta-t70`, `BCa`, `Bootstrap-t`, `Percentile`, and `Objective-Bayes`). Drop the y-axis (`y = NULL`, `axis.text.y = element_blank()`, `axis.ticks.y = element_blank()`), mark the `1.00` null ratio (dotted) and `1.58` observed fold-change (dashed), place the legend on top, and include a clear title, a takeaway subtitle citing `Bootstrap-t` `[1.20, 2.01]`, `Objective-Bayes` `[1.17, 2.13]`, and `Delta-t70` `[1.10, 2.05]`, readable x-axis label, and source caption. Render.
+Improve the plot. Add the objective Bayes posterior as a third curve, and below the curves show the five 95% intervals as labeled bars. Hide the y-axis values, mark 1.00 (no change) and 1.58, and put the legend on top. Add a title, x-axis label, a subtitle stating the main finding, a caption, and a minimal theme. Render.
 
 Take a screenshot of the plot in your rendered page and paste it below.
 
 ```{r}
-#| label: studentized-bootstrap-t-and-confidence-distributions-10
+#| label: studentized-bootstrap-t-and-confidence-distributions-9
 #| echo: false
 learnr2::question(
-  "Polish that fold-change analysis into a finished theme_minimal() graphic comparing three curves---Percentile Confidence Density, BCa Confidence Density, and the exact Objective-Bayes Posterior---above five labeled horizontal 95% interval segments (Symmetric Delta-t70, BCa, Bootstrap-t, Percentile, and Objective-Bayes). Drop the y-axis (y = NULL, axis.text.y = element_blank(), axis.ticks.y = element_blank()), mark the 1.00 null ratio (dotted) and 1.58 observed fold-change (dashed), place the legend on top, and include a clear title, a takeaway subtitle citing Bootstrap-t [1.20, 2.01], Objective-Bayes [1.17, 2.13], and Delta-t70 [1.10, 2.05], readable x-axis label, and source caption. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  "Improve the plot. Add the objective Bayes posterior as a third curve, and below the curves show the five 95% intervals as labeled bars. Hide the y-axis values, mark 1.00 (no change) and 1.58, and put the legend on top. Add a title, x-axis label, a subtitle stating the main finding, a caption, and a minimal theme. Render. Take a screenshot of the plot in your rendered page and paste it below.",
   type = "reflection",
   allow_image = TRUE,
   allow_text = FALSE,
@@ -1247,7 +1169,7 @@ learnr2::question(
 ###
 
 ```{r}
-#| label: studentized-bootstrap-t-and-confidence-distributions-10-answer
+#| label: studentized-bootstrap-t-and-confidence-distributions-9-answer
 #| echo: true
 #| fig-alt: "Confidence distribution graphic for leukemia Gene 136 AML-to-ALL geometric fold-change (0.65 to 2.45) showing right-skewed Percentile, BCa, and Objective-Bayes curves peaking near 1.55 with a dotted null line at 1.00 and dashed estimate line at 1.58. Below the curves, five labeled horizontal 95% interval bars show Symmetric Delta-t70 [1.10, 2.05] extending closest to 1.00, while BCa [1.16, 1.99], Objective-Bayes [1.17, 2.13], Bootstrap-t [1.20, 2.01], and Percentile [1.21, 2.03] all shift asymmetrically away from 1.00."
 leuk <- read_csv("data/leukemia_gene136.csv", show_col_types = FALSE) |>
@@ -1361,17 +1283,17 @@ ggplot(dens_df, aes(x = psi)) +
 
 ###
 
-Placing the continuous confidence curves directly above the `95%` interval bars unifies Neyman, Fisher, and objective-Bayes perspectives on one axis: every curve rises steeply above the `1.00` no-effect fold-change line and trails gradually past `2.00`, visually explaining why `Symmetric Delta-t70` (`[1.10, 2.05]`) understates the lower margin above `1.00` compared with `BCa` (`[1.16, 1.99]`), `Objective-Bayes` (`[1.17, 2.13]`), and `Bootstrap-t` (`[1.20, 2.01]`).
+Every curve rises steeply above 1.00 and trails off slowly past 2.00. That shape is why the symmetric interval, starting at 1.10, reaches too close to no change.
 
-### Exercise 11
+### Exercise 10
 
-Describe out loud what your finished leukemia fold-change confidence-distribution graphic shows.
+Describe what this graphic shows.
 
 ```{r}
-#| label: studentized-bootstrap-t-and-confidence-distributions-11
+#| label: studentized-bootstrap-t-and-confidence-distributions-10
 #| echo: false
 learnr2::question(
-  "Describe out loud what your finished leukemia fold-change confidence-distribution graphic shows.",
+  "Describe what this graphic shows.",
   type = "reflection",
   allow_audio = TRUE,
   allow_text = FALSE,
@@ -1382,17 +1304,17 @@ learnr2::question(
 
 ###
 
-The graphic plots three right-skewed uncertainty curves—the `Percentile` confidence density, the `BCa` confidence density, and the `Objective-Bayes` matching posterior—around the observed `1.58` `AML`-to-`ALL` fold-change for `gene 136`, well above the dotted `1.00` null line. Beneath the curves, five horizontal `95%` interval bars show that `Symmetric Delta-t70` `[1.10, 2.05]` stretches too far left toward `1.00`, whereas `BCa` `[1.16, 1.99]`, `Objective-Bayes` `[1.17, 2.13]`, `Bootstrap-t` `[1.20, 2.01]`, and `Percentile` `[1.21, 2.03]` all capture the asymmetric right tail.
+The graphic shows three skewed curves for the fold change of gene 136, centered near 1.58 and well above 1.00. Below them, the symmetric interval reaches down to 1.10, while BCa, the bootstrap-*t*, and the others start higher and reach farther to the right.
 
 ###
 
-Confidence distributions give frequentist analysts the same visual summary of parameter uncertainty across all $\alpha$ levels simultaneously that posterior density curves give Bayesian analysts, while Chapter 13 explores what happens when high-dimensional nuisance parameters make objective priors harder to construct.
+A confidence distribution gives a frequentist the same kind of picture that a posterior gives a Bayesian. It shows the uncertainty at every confidence level at once.
 
 ## Summary
 
-This tutorial covered Chapter 11: Bootstrap Confidence Intervals from [*Computer Age Statistical Inference: Algorithms, Evidence, and Data Science*](https://hastie.su.domains/CASI/) by Bradley Efron and Trevor Hastie. You have learned how percentile, bias-corrected, accelerated `BCa`, and Studentized `bootstrap-t` methods replace symmetric plus-or-minus standard-error intervals on two-exam student correlations and acute leukemia gene-expression contrasts, and how confidence distributions connect frequentist intervals to objective-Bayes posteriors.
+This tutorial covered Chapter 11: Bootstrap Confidence Intervals from [*Computer Age Statistical Inference: Algorithms, Evidence, and Data Science*](https://hastie.su.domains/CASI/) by Bradley Efron and Trevor Hastie. You built bootstrap confidence intervals that need not be symmetric, first for the correlation between two exam scores and then for a leukemia gene's fold change.
 
-For the foundational theory and software algorithms behind second-order bootstrap intervals, read Bradley Efron's [*Better Bootstrap Confidence Intervals*](https://doi.org/10.1080/01621459.1987.10478410) in the *Journal of the American Statistical Association* and Bradley Efron and Balasubramanian Narasimhan's [*The Automatic Construction of Bootstrap Confidence Intervals*](https://doi.org/10.1080/10618600.2020.1714633) in the *Journal of Computational and Graphical Statistics*.
+For more, read Bradley Efron's [*Better Bootstrap Confidence Intervals*](https://doi.org/10.1080/01621459.1987.10478410) in the *Journal of the American Statistical Association* and Bradley Efron and Balasubramanian Narasimhan's [*The Automatic Construction of Bootstrap Confidence Intervals*](https://doi.org/10.1080/10618600.2020.1714633) in the *Journal of Computational and Graphical Statistics*.
 
 ### Exercise 1
 
@@ -1416,7 +1338,7 @@ Your answer should look like `https://github.com/your-github-username/bootstrap-
 
 ###
 
-Your completed report pairs two complementary routes to second-order $O(1/n)$ confidence accuracy: transformation-invariant `BCa` quantile adjustments (`[0.128, 0.747]` on the `22`-student exam correlation) and Studentized `bootstrap-t` pivotal inversion (`[1.20, 2.01]` on the `72`-patient leukemia fold-change).
+Your report uses two routes to more accurate intervals. BCa adjusts the bootstrap percentiles, and the bootstrap-*t* builds its own *t* table from the data.
 
 ### Exercise 2
 
@@ -1444,7 +1366,7 @@ Your answer should look like `https://your-github-username.github.io/bootstrap-i
 
 ###
 
-Where twentieth-century statisticians spent years tabulating a single Student-*t* distribution under strict Gaussian assumptions, modern resampling constructs a tailored pivotal or transformation-invariant distribution for each dataset in milliseconds.
+Statisticians once spent years tabulating a single *t* distribution under normal assumptions. The bootstrap builds a table to fit each dataset in a fraction of a second.
 
 ## Your Answers
 

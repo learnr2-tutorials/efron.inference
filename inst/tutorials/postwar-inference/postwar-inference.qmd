@@ -33,9 +33,7 @@ learnr2::student_info()
 
 ## Introduction
 
-This tutorial covers "Chapter 14: Statistical Inference and Methodology in the Postwar Era" from [*Computer Age Statistical Inference: Algorithms, Evidence, and Data Science*](https://hastie.su.domains/CASI/) by Bradley Efron and Trevor Hastie. You will learn how postwar statistical methodology combined Frequentist, Bayesian, and Fisherian principles across radically different computational budgets by mapping `15` Part II methods onto an equilateral inferential triangle and benchmarking least squares, bootstrap resampling, shrinkage, `BIC` subset selection, and regression trees on `442` diabetes patients.
-
-Open this tutorial in Chrome or Edge so voice recording works.
+This tutorial covers "Chapter 14: Statistical Inference and Methodology in the Postwar Era" from [*Computer Age Statistical Inference: Algorithms, Evidence, and Data Science*](https://hastie.su.domains/CASI/) by Bradley Efron and Trevor Hastie. You will learn how postwar methods mixed Frequentist, Bayesian, and Fisherian ideas, first by placing 15 of them on a triangle and then by comparing several of them on 442 diabetes patients. Open this tutorial in Chrome or Edge, so that its voice questions work.
 
 ### Exercise 1
 
@@ -73,7 +71,7 @@ analysis_files
 
 ###
 
-By 1950, the three classical pillars of statistical thought—Frequentist error control, Bayesian prior-to-posterior updating, and Fisherian likelihood inference—were firmly established. Between the 1950s and the 1990s, computing speeds multiplied by a thousand and then by another thousand, opening vast methodological territory as applied science demanded richer models.
+By 1950, the three schools of statistical thought, Frequentist, Bayesian, and Fisherian, were in place. Over the next 40 years computers became about a million times faster, and that speed opened the way to many new methods.
 
 ### Exercise 2
 
@@ -105,7 +103,7 @@ library(scales)
 
 ###
 
-Loading **tidyverse** attaches **[readr](https://readr.tidyverse.org/)**, **[dplyr](https://dplyr.tidyverse.org/)**, **[tidyr](https://tidyr.tidyverse.org/)**, **[purrr](https://purrr.tidyverse.org/)**, **[forcats](https://forcats.tidyverse.org/)**, and **[ggplot2](https://ggplot2.tidyverse.org/)**. Alongside base **[stats](https://stat.ethz.ch/R-manual/R-devel/library/stats/html/00Index.html)**, **glmnet** fits penalized ridge paths, **rpart** grows and cross-validates regression trees, **CASIdata** supplies the companion `diabetes` dataset, **broom** tidies fitted models, and **scales** formats plot axes.
+**glmnet** fits ridge regression and **rpart** grows regression trees, two of the methods compared in the second section. **CASIdata** supplies the `diabetes` data they are fitted to.
 
 ### Exercise 3
 
@@ -132,11 +130,11 @@ analysis.html  analysis.qmd  data
 
 ###
 
-Crossing into the computer age did not happen uniformly. Several landmark postwar breakthroughs—empirical Bayes, James–Stein shrinkage, Mallows's $C_p$, Akaike's `AIC`, and Schwarz's `BIC`—were explicitly derived with pencil and paper, whereas the bootstrap, regression trees, proportional hazards, and Markov chain Monte Carlo (`MCMC`) required fast electronic hardware to exist at all.
+Some landmark postwar methods, such as James-Stein shrinkage and BIC, were derived with pencil and paper. Others, such as the bootstrap and regression trees, could not exist without fast computers.
 
 ## Mapping the postwar Fisherian-Bayesian-Frequentist triangle
 
-Chapter 14 closes Part II by placing `15` major statistical developments from the 1950s through the 1990s inside an equilateral triangle whose corners represent pure Fisherian, Bayesian, and Frequentist reasoning. This section analyzes `data/postwar_methods.csv` to quantify each method's philosophical blend, electronic computation rating, and geometric position on that simplex.
+Chapter 14 places 15 methods from the 1950s to the 1990s inside a triangle whose corners are pure Fisherian, Bayesian, and Frequentist thinking. This section uses `data/postwar_methods.csv` to measure each method's mix of schools, its need for computing, and its place in the triangle.
 
 ### Exercise 1
 
@@ -163,11 +161,11 @@ postwar_methods.csv
 
 ###
 
-Digitized from Figure 14.1 and its accompanying scorecard (adapted from Efron's 1998 address on Fisher's legacy), `postwar_methods.csv` records `method`, Part II `chapter` (`6` through `13`), barycentric school weights (`fisherian`, `bayesian`, `frequentist`), numeric `compute_score` (`1` to `5`), and `compute_role`.
+The file was digitized from the book's Figure 14.1 and its scorecard. It gives each method's chapter, its weights on the three schools, and a computing score from 1 to 5.
 
 ### Exercise 2
 
-Add a new chunk to `analysis.qmd` that reads `data/postwar_methods.csv` with `read_csv()` without column-type messages and prints all `15` rows (`print(n = 15)`). Render.
+Start a new chunk that reads `data/postwar_methods.csv`, without column-type messages, and prints all 15 rows. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -175,7 +173,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: mapping-the-postwar-fisherian-bayesian-frequentist-triangle-2
 #| echo: false
 learnr2::question(
-  "Add a new chunk to analysis.qmd that reads data/postwar_methods.csv with read_csv() without column-type messages and prints all 15 rows (print(n = 15)). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Start a new chunk that reads data/postwar_methods.csv, without column-type messages, and prints all 15 rows. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -192,11 +190,11 @@ read_csv("data/postwar_methods.csv", show_col_types = FALSE) |>
 
 ###
 
-The `15` rows trace Part II chronologically from `Empirical Bayes` in Chapter `6` (`bayesian = 0.49`, `frequentist = 0.45`, `compute_role = "Negligible"`) to `Objective Bayes (MCMC)` in Chapter `13` (`bayesian = 0.68`, `fisherian = 0.24`, `compute_role = "Crucial"`).
+The rows run from Empirical Bayes in Chapter 6, where computing is negligible, to Objective Bayes (MCMC) in Chapter 13, where it is crucial. A method's three weights say how much it owes to each school.
 
 ### Exercise 3
 
-Verify that every method's three school weights lie on the unit simplex ($\text{fisherian} + \text{bayesian} + \text{frequentist} = 1$). Replace the code in that chunk to compute `simplex_sum = fisherian + bayesian + frequentist` and summarize `n`, `min_sum`, `max_sum`, and the rounded `2`-decimal averages `fisherian`, `bayesian`, `frequentist`, and `compute`. Render.
+Replace the code to check that each method's three school weights add up to 1. Show the smallest and largest sums, and the average of each weight and of `compute_score`. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -204,7 +202,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: mapping-the-postwar-fisherian-bayesian-frequentist-triangle-3
 #| echo: false
 learnr2::question(
-  "Verify that every method's three school weights lie on the unit simplex (fisherian + bayesian + frequentist = 1). Replace the code in that chunk to compute simplex_sum = fisherian + bayesian + frequentist and summarize n, min_sum, max_sum, and the rounded 2-decimal averages fisherian, bayesian, frequentist, and compute. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code to check that each method's three school weights add up to 1. Show the smallest and largest sums, and the average of each weight and of compute_score. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -230,11 +228,11 @@ read_csv("data/postwar_methods.csv", show_col_types = FALSE) |>
 
 ###
 
-All `15` rows sum exactly to `1` (`min_sum = 1`, `max_sum = 1`). Across the postwar repertoire as a whole, Frequentist influence carries nearly half the total weight (`0.48`), followed by Fisherian likelihood ideas (`0.32`) and Bayesian reasoning (`0.21`), with an average computation score of `2.87` out of `5`.
+Every row sums to exactly 1, so each method is a point in the triangle. On average, Frequentist ideas carry the most weight, 0.48, and Bayesian ideas the least, 0.21.
 
 ### Exercise 4
 
-Assign each method to its primary `school` (`"Fisherian"`, `"Bayesian"`, or `"Frequentist"` according to its largest weight) and summarize `n` alongside `2`-decimal averages `fisherian`, `bayesian`, `frequentist`, and `compute` per `school`, sorted in descending order of `n`. Render.
+Replace the code to give each method a `school`, the one with its largest weight. For each school, show the number of methods and the average weights and `compute_score`, with the largest group first. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -242,7 +240,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: mapping-the-postwar-fisherian-bayesian-frequentist-triangle-4
 #| echo: false
 learnr2::question(
-  "Assign each method to its primary school (\"Fisherian\", \"Bayesian\", or \"Frequentist\" according to its largest weight) and summarize n alongside 2-decimal averages fisherian, bayesian, frequentist, and compute per school, sorted in descending order of n. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code to give each method a school, the one with its largest weight. For each school, show the number of methods and the average weights and compute_score, with the largest group first. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -274,11 +272,11 @@ read_csv("data/postwar_methods.csv", show_col_types = FALSE) |>
 
 ###
 
-Frequentist thinking leads `7` of the `15` methods (`compute = 2.43`), Fisherian ideas lead `5` (`Generalized Linear Models`, `Log-Rank Test`, `Proportional Hazards`, `Missing Data (EM)`, and `Bootstrap`, with the highest mean `compute = 3.80`), and Bayesian reasoning leads `3` (`Empirical Bayes`, `BIC`, and `Objective Bayes (MCMC)`, `compute = 2.33`).
+Frequentist ideas lead 7 of the 15 methods, Fisherian ideas lead 5, and Bayesian ideas lead 3. The Fisherian group, which includes the bootstrap and EM, has the highest average computing score, 3.80.
 
 ### Exercise 5
 
-Now summarize the `15` methods across the five ordered tiers of `compute_role` (`"Negligible"`, `"Less important"`, `"Important"`, `"Very important"`, `"Crucial"`), displaying `compute_role`, `score`, `n`, and `2`-decimal averages `fisherian`, `bayesian`, and `frequentist` sorted by `score`. Render.
+Replace the code to summarize the methods by `compute_role`, ordered from Negligible to Crucial. Show each tier's score, its number of methods, and its average weights. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -286,7 +284,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: mapping-the-postwar-fisherian-bayesian-frequentist-triangle-5
 #| echo: false
 learnr2::question(
-  "Now summarize the 15 methods across the five ordered tiers of compute_role (\"Negligible\", \"Less important\", \"Important\", \"Very important\", \"Crucial\"), displaying compute_role, score, n, and 2-decimal averages fisherian, bayesian, and frequentist sorted by score. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code to summarize the methods by compute_role, ordered from Negligible to Crucial. Show each tier's score, its number of methods, and its average weights. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -313,17 +311,17 @@ read_csv("data/postwar_methods.csv", show_col_types = FALSE) |>
 
 ###
 
-Nearly half of the Part II toolkit (`7` of `15` methods) sits in the lowest two computation tiers: `4` `Negligible` closed-form formulas (`Empirical Bayes`, `James-Stein`, `AIC and Cp`, `BIC`) and `3` `Less important` procedures (`Ridge Regression`, `Kaplan-Meier`, `Jackknife`). At the top end, `3` `Very important` and `3` `Crucial` methods rely heavily on iterative optimization or Monte Carlo simulation.
+Seven of the 15 methods sit in the two lowest tiers, and four of them, including James-Stein and BIC, are formulas worked out on paper. The methods at the top, such as the bootstrap, refit a model over and over and need a fast computer.
 
 ### Exercise 6
 
-Record a spoken explanation describing what your dominant-school and computation-tier tables show across the `15` postwar methods.
+In your own words, how do the methods that need the least computing differ from those that need the most?
 
 ```{r}
 #| label: mapping-the-postwar-fisherian-bayesian-frequentist-triangle-6
 #| echo: false
 learnr2::question(
-  "Record a spoken explanation describing what your dominant-school and computation-tier tables show across the 15 postwar methods.",
+  "In your own words, how do the methods that need the least computing differ from those that need the most?",
   type = "reflection",
   allow_audio = TRUE,
   allow_text = FALSE,
@@ -334,48 +332,23 @@ learnr2::question(
 
 ###
 
-Frequentist ideas lead `7` of the `15` postwar methods (`0.48` overall mean weight), Fisherian likelihood methods lead `5` with the highest average computation score of `3.80`, and Bayesian methods lead `3` (`0.21` overall weight). Across computation tiers, `7` early methods required negligible or minor electronic calculation, while `6` methods rated very important or crucial depended directly on fast computers.
+The methods that need the least computing, such as James-Stein and BIC, are formulas worked out on paper. The methods that need the most, such as the bootstrap, refit a model many times and need a fast computer.
 
 ###
 
-Notice how Fisherian plug-in likelihood and conditioning devices (`GLM`, `Proportional Hazards`, `EM`, `Bootstrap`) proved extraordinarily fertile once iterative numerical routines became practical.
+Information criteria such as AIC and resampling methods such as cross-validation aim at the same thing, an honest estimate of prediction error. The first uses a formula, and the second refits the model many times.
 
 ### Exercise 7
 
-In your own words, restate why postwar breakthroughs such as `Empirical Bayes`, `James-Stein`, `AIC and Cp`, and `BIC` needed almost no electronic computation, whereas `Bootstrap`, `Regression Trees`, `Proportional Hazards`, and `Objective Bayes (MCMC)` could not exist without fast computers.
+Replace the code to find, for each method, the edge of the triangle it is nearest and its distance from the center. For each edge, show the number of methods, the largest weight on the third school, and the smallest and average distances. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
 ```{r}
 #| label: mapping-the-postwar-fisherian-bayesian-frequentist-triangle-7
 #| echo: false
 learnr2::question(
-  "In your own words, restate why postwar breakthroughs such as Empirical Bayes, James-Stein, AIC and Cp, and BIC needed almost no electronic computation, whereas Bootstrap, Regression Trees, Proportional Hazards, and Objective Bayes (MCMC) could not exist without fast computers.",
-  type = "reflection",
-  allow_audio = TRUE,
-  allow_text = FALSE,
-  max_seconds = 45,
-  show_text = FALSE
-)
-```
-
-###
-
-Robbins's empirical Bayes rule, James–Stein shrinkage, `AIC`, $C_p$, and `BIC` were derived mathematically to approximate Bayes rules or out-of-sample error in closed form—specifically avoiding repeated model fitting. By contrast, the bootstrap refits estimators across hundreds of resampled datasets, regression trees greedily search thousands of candidate splits, Cox's partial likelihood maximizes iteratively over risk sets, and `MCMC` samples posteriors through thousands of sequential draws.
-
-###
-
-Information criteria (`AIC`, $C_p$, `BIC`) and cross-validation/bootstrap pursue the exact same inferential goal—honest accuracy assessment—from opposite ends of the computational spectrum: algebraic penalty shortcuts versus brute-force refitting.
-
-### Exercise 8
-
-Test Chapter 14's central geometric claim: that postwar methods populate all three *pairwise edges* of the triangle while leaving the balanced `(1/3, 1/3, 1/3)` interior completely empty. For each row in `data/postwar_methods.csv`, compute `min_w = pmin(fisherian, bayesian, frequentist)` and Euclidean simplex distance `dist_c` to `(1/3, 1/3, 1/3)`, classify its nearest `edge` (`"Frequentist-Fisherian"`, `"Frequentist-Bayesian"`, or `"Bayesian-Fisherian"` by which weight equals `min_w`), and summarize `n` plus `2`-decimal `max_third`, `min_dist`, `mean_dist`, and `compute` sorted by `desc(n)`. Render.
-
-In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
-
-```{r}
-#| label: mapping-the-postwar-fisherian-bayesian-frequentist-triangle-8
-#| echo: false
-learnr2::question(
-  "Test Chapter 14's central geometric claim: that postwar methods populate all three pairwise edges of the triangle while leaving the balanced (1/3, 1/3, 1/3) interior completely empty. For each row in data/postwar_methods.csv, compute min_w = pmin(fisherian, bayesian, frequentist) and Euclidean simplex distance dist_c to (1/3, 1/3, 1/3), classify its nearest edge (\"Frequentist-Fisherian\", \"Frequentist-Bayesian\", or \"Bayesian-Fisherian\" by which weight equals min_w), and summarize n plus 2-decimal max_third, min_dist, mean_dist, and compute sorted by desc(n). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code to find, for each method, the edge of the triangle it is nearest and its distance from the center. For each edge, show the number of methods, the largest weight on the third school, and the smallest and average distances. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -384,7 +357,7 @@ learnr2::question(
 ###
 
 ```{r}
-#| label: mapping-the-postwar-fisherian-bayesian-frequentist-triangle-8-answer
+#| label: mapping-the-postwar-fisherian-bayesian-frequentist-triangle-7-answer
 #| echo: true
 read_csv("data/postwar_methods.csv", show_col_types = FALSE) |>
   mutate(
@@ -409,25 +382,19 @@ read_csv("data/postwar_methods.csv", show_col_types = FALSE) |>
 
 ###
 
-Not a single postwar method gives more than `0.08` weight to its third school (`max_third` is `0.05` across the `9` `Frequentist-Fisherian` methods, `0.06` across the `3` `Frequentist-Bayesian` shrinkage methods, and `0.08` across the `3` `Bayesian-Fisherian` methods), keeping every method at least `0.34` Euclidean units away from the `(1/3, 1/3, 1/3)` centroid. Postwar innovation repeatedly paired *two* paradigms at a time rather than blending all three equally.
+No method puts more than 0.08 of its weight on its third school, and none comes within 0.34 of the center. Postwar methods combined two schools at a time, not all three.
 
-### Exercise 9
+### Exercise 8
 
-Convert the barycentric weights `(frequentist, bayesian, fisherian)` into exact unit-side equilateral-triangle Cartesian coordinates with `Bayesian` at `(0, 0)`, `Frequentist` at `(1, 0)`, and `Fisherian` at `(0.5, sqrt(3) / 2)`:
-
-$$
-x = \text{frequentist} + \frac{1}{2}\,\text{fisherian}, \qquad y = \frac{\sqrt{3}}{2}\,\text{fisherian}
-$$
-
-Replace the code in that chunk to display `method`, `chapter`, `compute_role`, `x`, and `y` rounded to `3` decimal places for all `15` methods (`print(n = 15)`). Render.
+Replace the code to turn each method's three weights into x and y coordinates in a triangle with sides of length 1, with Bayesian at (0, 0), Frequentist at (1, 0), and Fisherian at the top. Show `method`, `chapter`, `compute_role`, and the coordinates. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
 ```{r}
-#| label: mapping-the-postwar-fisherian-bayesian-frequentist-triangle-9
+#| label: mapping-the-postwar-fisherian-bayesian-frequentist-triangle-8
 #| echo: false
 learnr2::question(
-  "Convert the barycentric weights (frequentist, bayesian, fisherian) into exact unit-side equilateral-triangle Cartesian coordinates with Bayesian at (0, 0), Frequentist at (1, 0), and Fisherian at (0.5, sqrt(3) / 2): x = frequentist + 0.5 * fisherian and y = (sqrt(3) / 2) * fisherian. Replace the code in that chunk to display method, chapter, compute_role, x, and y rounded to 3 decimal places for all 15 methods (print(n = 15)). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code to turn each method's three weights into x and y coordinates in a triangle with sides of length 1, with Bayesian at (0, 0), Frequentist at (1, 0), and Fisherian at the top. Show method, chapter, compute_role, and the coordinates. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -436,7 +403,7 @@ learnr2::question(
 ###
 
 ```{r}
-#| label: mapping-the-postwar-fisherian-bayesian-frequentist-triangle-9-answer
+#| label: mapping-the-postwar-fisherian-bayesian-frequentist-triangle-8-answer
 #| echo: true
 read_csv("data/postwar_methods.csv", show_col_types = FALSE) |>
   mutate(
@@ -449,19 +416,19 @@ read_csv("data/postwar_methods.csv", show_col_types = FALSE) |>
 
 ###
 
-Look at the three Chapter `9` survival-analysis methods climbing straight up the right edge toward the Fisherian apex at `(0.500, 0.866)`: `Kaplan-Meier` starts near the Frequentist corner at `(0.870, 0.173)` (`Less important`), `Log-Rank Test` rises to `(0.680, 0.502)` (`Important`), and `Proportional Hazards` reaches `(0.550, 0.727)` (`Very important`) as conditioning and partial likelihood grow more elaborate.
+The three Chapter 9 survival methods climb the right edge toward the Fisherian corner. Kaplan-Meier sits near the Frequentist corner, and Proportional Hazards sits highest, as conditioning and partial likelihood grow more elaborate.
 
-### Exercise 10
+### Exercise 9
 
-Make a rough equilateral-triangle plot from `data/postwar_methods.csv` using those `(x, y)` coordinates, drawing the triangle outline (`(0, 0)` to `(1, 0)` to `(0.5, sqrt(3) / 2)`), an `x`-shaped marker (`shape = 4`) at the balanced centroid `(0.5, sqrt(3) / 6)`, the `15` points colored by ordered `compute_role`, text labels for `method`, and `coord_equal()`. Render.
+Replace the code with a rough plot of the 15 methods in the triangle. Draw its outline, mark its center with an x, color the points by `compute_role`, and label them with `method`. Render.
 
 Take a screenshot of the plot in your rendered page and paste it below.
 
 ```{r}
-#| label: mapping-the-postwar-fisherian-bayesian-frequentist-triangle-10
+#| label: mapping-the-postwar-fisherian-bayesian-frequentist-triangle-9
 #| echo: false
 learnr2::question(
-  "Make a rough equilateral-triangle plot from data/postwar_methods.csv using those (x, y) coordinates, drawing the triangle outline ((0, 0) to (1, 0) to (0.5, sqrt(3) / 2)), an x-shaped marker (shape = 4) at the balanced centroid (0.5, sqrt(3) / 6), the 15 points colored by ordered compute_role, text labels for method, and coord_equal(). Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  "Replace the code with a rough plot of the 15 methods in the triangle. Draw its outline, mark its center with an x, color the points by compute_role, and label them with method. Render. Take a screenshot of the plot in your rendered page and paste it below.",
   type = "reflection",
   allow_image = TRUE,
   allow_text = FALSE,
@@ -472,7 +439,7 @@ learnr2::question(
 ###
 
 ```{r}
-#| label: mapping-the-postwar-fisherian-bayesian-frequentist-triangle-10-answer
+#| label: mapping-the-postwar-fisherian-bayesian-frequentist-triangle-9-answer
 #| echo: true
 #| fig-alt: "Rough equilateral triangle plot of 15 postwar statistical methods mapped by Bayesian, Frequentist, and Fisherian weights and colored by electronic computation role. All 15 points cluster tightly along the bottom, left, and right perimeter edges, leaving a wide empty space around the central x marker at the (1/3, 1/3, 1/3) centroid."
 role_levels <- c("Negligible", "Less important", "Important", "Very important", "Crucial")
@@ -494,19 +461,19 @@ read_csv("data/postwar_methods.csv", show_col_types = FALSE) |>
 
 ###
 
-Even in the rough draft, the empty center around `(0.500, 0.289)` jumps out immediately, while neighboring pairs such as `Bootstrap` `(0.700, 0.450)` and `Generalized Linear Models` `(0.700, 0.433)` collide until their labels are positioned outward from each edge.
+Even in the rough draft, the empty center stands out. Some labels, such as Bootstrap and Generalized Linear Models, overlap and need to move outside the edges.
 
-### Exercise 11
+### Exercise 10
 
-Polish that barycentric diagram into a finished graphic reproducing the postwar inferential map. Label the three vertices (`Bayesian`, `Frequentist`, `Fisherian`) and the empty `(1/3, 1/3, 1/3)` interior, offset method names cleanly outside each edge, apply a five-step blue-to-red computation palette (`Negligible` dark blue through `Crucial` red) with `theme_minimal()` and Cartesian grid/ticks blanked, and include a clear title, a takeaway subtitle citing the `<= 0.08` third-school cap and empty interior, and a source caption. Render.
+Improve the plot. Label the three corners and the empty center, move the method names outside the edges, and color the computing tiers from blue to red. Hide the grid and axis text. Add a title, a subtitle that states the main finding, and a source caption. Use a minimal theme. Render.
 
 Take a screenshot of the plot in your rendered page and paste it below.
 
 ```{r}
-#| label: mapping-the-postwar-fisherian-bayesian-frequentist-triangle-11
+#| label: mapping-the-postwar-fisherian-bayesian-frequentist-triangle-10
 #| echo: false
 learnr2::question(
-  "Polish that barycentric diagram into a finished graphic reproducing the postwar inferential map. Label the three vertices (Bayesian, Frequentist, Fisherian) and the empty (1/3, 1/3, 1/3) interior, offset method names cleanly outside each edge, apply a five-step blue-to-red computation palette (Negligible dark blue through Crucial red) with theme_minimal() and Cartesian grid/ticks blanked, and include a clear title, a takeaway subtitle citing the <= 0.08 third-school cap and empty interior, and a source caption. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  "Improve the plot. Label the three corners and the empty center, move the method names outside the edges, and color the computing tiers from blue to red. Hide the grid and axis text. Add a title, a subtitle that states the main finding, and a source caption. Use a minimal theme. Render. Take a screenshot of the plot in your rendered page and paste it below.",
   type = "reflection",
   allow_image = TRUE,
   allow_text = FALSE,
@@ -517,7 +484,7 @@ learnr2::question(
 ###
 
 ```{r}
-#| label: mapping-the-postwar-fisherian-bayesian-frequentist-triangle-11-answer
+#| label: mapping-the-postwar-fisherian-bayesian-frequentist-triangle-10-answer
 #| echo: true
 #| fig-alt: "Equilateral barycentric triangle with Bayesian at bottom left, Frequentist at bottom right, and Fisherian at top, mapping 15 postwar methods colored on a five-level scale from Negligible (dark blue) to Crucial (red). Nine methods line the right Frequentist-Fisherian edge, three shrinkage methods line the bottom Frequentist-Bayesian edge, and BIC, Objective Bayes (MCMC), and Missing Data (EM) line the left Bayesian-Fisherian edge, leaving the central (1/3, 1/3, 1/3) interior completely empty."
 role_levels <- c("Negligible", "Less important", "Important", "Very important", "Crucial")
@@ -589,17 +556,17 @@ read_csv("data/postwar_methods.csv", show_col_types = FALSE) |>
 
 ###
 
-Every edge tells a coherent historical story: shrinkage methods (`Empirical Bayes`, `Ridge Regression`, `James-Stein`) bridge `Bayesian` and `Frequentist` corners in cool blue tones along the bottom, likelihood-plus-resampling tools (`Generalized Linear Models`, `Bootstrap`, survival models) line the right `Frequentist`–`Fisherian` edge, and `BIC`, `Objective Bayes (MCMC)`, and `Missing Data (EM)` occupy the left `Bayesian`–`Fisherian` edge.
+Shrinkage methods line the bottom Bayesian-Frequentist edge, and likelihood and resampling tools line the right Frequentist-Fisherian edge. BIC, Objective Bayes (MCMC), and Missing Data (EM) line the left Bayesian-Fisherian edge.
 
-### Exercise 12
+### Exercise 11
 
-Describe out loud what your finished postwar inferential triangle graphic shows.
+Describe what this graphic shows.
 
 ```{r}
-#| label: mapping-the-postwar-fisherian-bayesian-frequentist-triangle-12
+#| label: mapping-the-postwar-fisherian-bayesian-frequentist-triangle-11
 #| echo: false
 learnr2::question(
-  "Describe out loud what your finished postwar inferential triangle graphic shows.",
+  "Describe what this graphic shows.",
   type = "reflection",
   allow_audio = TRUE,
   allow_text = FALSE,
@@ -610,13 +577,13 @@ learnr2::question(
 
 ###
 
-The equilateral triangle places Bayesian, Frequentist, and Fisherian inference at the three vertices and plots `15` Part II methods colored from dark blue (`Negligible` computation) to red (`Crucial` computation). All `15` methods sit along the three pairwise perimeter edges with at most `0.08` weight on their third school, leaving the `(1/3, 1/3, 1/3)` center empty, while red computer-intensive methods (`Objective Bayes (MCMC)`, `Bootstrap`, `Regression Trees`) appear on both Bayesian and Frequentist sides.
+The triangle puts Bayesian, Frequentist, and Fisherian thinking at its corners and places 15 postwar methods inside it, colored by how much computing they need. Every method sits along an edge, with at most 0.08 of its weight on the third school, so the center is empty.
 
 ###
 
-As statistics moved past 2000 into Part III—false-discovery rates, the lasso, random forests, boosting, and deep neural networks—nearly every new arrival entered the diagram in `Crucial` red, and purely predictive machine-learning algorithms began challenging the classical three-corner framework itself.
+Methods from after 2000, such as the lasso, random forests, and neural networks, would almost all be red on this map. Some of them are purely predictive and fit none of the three corners well.
 
-### Exercise 13
+### Exercise 12
 
 Commit `analysis.qmd` with the message below, and push.
 
@@ -627,7 +594,7 @@ Map postwar statistical methods on the inferential triangle
 In the bash Terminal, run `git log --oneline -3`. CP/CR.
 
 ```{r}
-#| label: mapping-the-postwar-fisherian-bayesian-frequentist-triangle-13
+#| label: mapping-the-postwar-fisherian-bayesian-frequentist-triangle-12
 #| echo: false
 learnr2::question(
   "Commit analysis.qmd with the message below, and push. Map postwar statistical methods on the inferential triangle In the bash Terminal, run git log --oneline -3. CP/CR.",
@@ -645,15 +612,15 @@ c83e41b (HEAD -> main, origin/main) Map postwar statistical methods on the infer
 
 ###
 
-Seeing `15` methods on a historical map raises a practical question: how do representatives from all three triangle edges and both ends of the computational spectrum actually behave when fitted side by side to the same clinical dataset?
+A method's place on the triangle says nothing about how well it predicts. Methods from different edges can reach nearly the same accuracy on the same data.
 
 ## Head-to-head synthesis of Part II methods on diabetes progression
 
-Efron, Hastie, Johnstone, and Tibshirani's `diabetes` cohort in **CASIdata** tracks quantitative one-year disease progression (`prog`) from `10` baseline clinical measurements (`age`, `sex`, body mass index `bmi`, mean arterial blood pressure `map`, and six blood-serum measurements `tc`, `ldl`, `hdl`, `tch`, `ltg`, `glu`) across `442` patients. This section puts four Part II paradigms head to head on the same `300`-patient training / `142`-patient test split.
+The `diabetes` data in **CASIdata** record one-year disease progression, `prog`, and 10 baseline measurements for 442 patients. This section fits methods from different edges of the triangle to the same split of 300 training and 142 test patients.
 
 ### Exercise 1
 
-Start a new chunk in `analysis.qmd` that loads `data(diabetes, package = "CASIdata")`, drops the row index `X`, standardizes all `10` predictors to mean `0` and standard deviation `1` with `scale()` while leaving `prog` on its original clinical scale, and summarizes `n_patients`, `n_predictors`, `mean_prog`, `sd_prog`, `min_prog`, and `max_prog` (`mean_prog` and `sd_prog` rounded to `1` decimal place). Render.
+Start a new chunk that loads `diabetes` from **CASIdata**, drops the row index `X`, and standardizes the 10 predictors, leaving `prog` as it is. Save the result as `diab`, and summarize its size and the distribution of `prog`. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -661,7 +628,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: head-to-head-synthesis-of-part-ii-methods-on-diabetes-progression-1
 #| echo: false
 learnr2::question(
-  "Start a new chunk in analysis.qmd that loads data(diabetes, package = \"CASIdata\"), drops the row index X, standardizes all 10 predictors to mean 0 and standard deviation 1 with scale() while leaving prog on its original clinical scale, and summarizes n_patients, n_predictors, mean_prog, sd_prog, min_prog, and max_prog (mean_prog and sd_prog rounded to 1 decimal place). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Start a new chunk that loads diabetes from CASIdata, drops the row index X, and standardizes the 10 predictors, leaving prog as it is. Save the result as diab, and summarize its size and the distribution of prog. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -690,11 +657,11 @@ diab |>
 
 ###
 
-One-year disease progression spans `25` to `346` around a mean of `152.1` (`SD = 77.1`) across the `442` patients. Standardizing the `10` baseline covariates puts every slope in progression units per `1`-SD predictor shift, which is essential before applying isotropic ridge or James–Stein shrinkage.
+Progression ranges from 25 to 346, with a mean of 152.1. Standardizing puts every slope in units of progression per standard deviation of its predictor, which ridge and James-Stein shrinkage need.
 
 ### Exercise 2
 
-Split `diab` into `300` training patients and `142` held-out test patients using `set.seed(1)` and `sample(nrow(diab), 300)`, and summarize `n_patients`, `mean_prog`, `sd_prog`, `min_prog`, and `max_prog` (`1` decimal place on means and SDs) for `Train` and `Test`. Render.
+Replace the code to split `diab` at random into 300 training patients and 142 test patients, with `set.seed(1)`. Summarize `prog` in each part. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -702,7 +669,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: head-to-head-synthesis-of-part-ii-methods-on-diabetes-progression-2
 #| echo: false
 learnr2::question(
-  "Split diab into 300 training patients and 142 held-out test patients using set.seed(1) and sample(nrow(diab), 300), and summarize n_patients, mean_prog, sd_prog, min_prog, and max_prog (1 decimal place on means and SDs) for Train and Test. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code to split diab at random into 300 training patients and 142 test patients, with set.seed(1). Summarize prog in each part. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -739,11 +706,11 @@ bind_rows(
 
 ###
 
-Both partitions carry nearly identical spread (`sd_prog = 76.7` on `300` training patients versus `77.4` on `142` held-out test patients), meaning a naive intercept-only rule would incur roughly `77` progression units of root mean squared error (`RMSE`).
+Both parts have a standard deviation of `prog` near 77. A rule that predicts the mean for everyone would therefore have a root mean squared error, or RMSE, of about 77.
 
 ### Exercise 3
 
-Start with the `Frequentist-Fisherian` corner: fit ordinary least squares `lm(prog ~ ., data = train_df)` (`11` parameters including the intercept) and compute `effective_df`, `train_rmse`, Mallows's analytical covariance-penalty prediction error estimate `cp_rmse = sqrt((rss + 2 * p * sigma^2) / n)` from Chapter `12`, `aic` (`AIC()`), held-out `test_rmse`, and `95%` prediction interval coverage `pi95_cov` (`predict(..., interval = "prediction")`), rounding RMSEs and `aic` to `1` decimal place and coverage to `3`. Render.
+Replace the code to fit least squares to the training data. Show its training RMSE, the RMSE that Mallows' $C_p$ predicts, its AIC, its test RMSE, and how often its 95% prediction intervals cover the test patients. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -751,7 +718,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: head-to-head-synthesis-of-part-ii-methods-on-diabetes-progression-3
 #| echo: false
 learnr2::question(
-  "Start with the Frequentist-Fisherian corner: fit ordinary least squares lm(prog ~ ., data = train_df) (11 parameters including the intercept) and compute effective_df, train_rmse, Mallows's analytical covariance-penalty prediction error estimate cp_rmse = sqrt((rss + 2 * p * sigma^2) / n) from Chapter 12, aic (AIC()), held-out test_rmse, and 95% prediction interval coverage pi95_cov (predict(..., interval = \"prediction\")), rounding RMSEs and aic to 1 decimal place and coverage to 3. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code to fit least squares to the training data. Show its training RMSE, the RMSE that Mallows' Cp predicts, its AIC, its test RMSE, and how often its 95% prediction intervals cover the test patients. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -789,11 +756,11 @@ tibble(
 
 ###
 
-Without touching a single test patient or refitting the model, Mallows's closed-form penalty inflates `train_rmse` (`53.9`) upward to `cp_rmse = 55.9` to account for `11` fitted parameters, while actual held-out `test_rmse` lands at `53.5` and classical normal-theory `95%` prediction intervals cover `97.2%` (`138 / 142`) of test patients.
+Without touching a test patient, Mallows' formula raises the training RMSE from 53.9 to 55.9 to pay for the fitted parameters. The actual test RMSE is 53.5.
 
 ### Exercise 4
 
-Pair that `lm()` fit with `250` nonparametric bootstrap resamples (`set.seed(1)`) from Chapter `10` to check Fisherian normal-theory standard errors against computer-intensive resampling on all `10` standardized slopes. Display `term`, `estimate`, `fisher_se`, `boot_se` (`1` decimal place), and `se_ratio = round(boot_se / std.error, 2)`. Render.
+Replace the code to compare each slope's usual standard error with a bootstrap standard error from 250 resamples of the training data, with `set.seed(1)`. Show their ratio. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -801,7 +768,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: head-to-head-synthesis-of-part-ii-methods-on-diabetes-progression-4
 #| echo: false
 learnr2::question(
-  "Pair that lm() fit with 250 nonparametric bootstrap resamples (set.seed(1)) from Chapter 10 to check Fisherian normal-theory standard errors against computer-intensive resampling on all 10 standardized slopes. Display term, estimate, fisher_se, boot_se (1 decimal place), and se_ratio = round(boot_se / std.error, 2). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code to compare each slope's usual standard error with a bootstrap standard error from 250 resamples of the training data, with set.seed(1). Show their ratio. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -840,11 +807,11 @@ tidy(ols_fit) |>
 
 ###
 
-Across all `10` predictors, `boot_se` agrees closely with Fisher's closed-form inverse-information standard errors (`se_ratio` between `0.88` and `1.02`). Both methods flag severe collinearity among the serum lipids: total cholesterol (`tc = -34.4`, `boot_se = 22.8`) and low-density lipoprotein (`ldl = 22.8`, `boot_se = 17.8`) carry standard errors six times wider than `bmi` (`21.2`, `boot_se = 3.8`) or `map` (`18.9`, `boot_se = 3.9`).
+The bootstrap and the usual formula agree closely, with ratios from 0.88 to 1.02. Both give large standard errors for `tc` and `ldl`, two cholesterol measures that are strongly correlated.
 
 ### Exercise 5
 
-Now move to the `Frequentist-Bayesian` bottom edge (Chapter `7`): compare scalar regression James–Stein shrinkage ($c_{\text{JS}} = 1 - \frac{(d - 2)\hat{\sigma}^2}{\sum_i (\hat{y}_i - \bar{y})^2}$ with $d = 10$ slopes) against `10`-fold cross-validated ridge regression (`cv.glmnet(X_tr, y_tr, alpha = 0)` with `set.seed(1)` at `s = "lambda.min"`), plus `250` bootstrap refits (`set.seed(1)`) of `glmnet()` at `lambda.min` to measure ridge slope stability (`ridge_boot_se`). Display `term`, `ols_est`, `js_est`, `ridge_est`, `ols_boot_se`, and `ridge_boot_se` rounded to `1` decimal place. Render.
+Replace the code to compare the least-squares slopes with James-Stein shrinkage and with ridge regression tuned by 10-fold cross-validation, with `set.seed(1)`. Add bootstrap standard errors from 250 resamples for the least-squares and ridge slopes. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -852,7 +819,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: head-to-head-synthesis-of-part-ii-methods-on-diabetes-progression-5
 #| echo: false
 learnr2::question(
-  "Now move to the Frequentist-Bayesian bottom edge (Chapter 7): compare scalar regression James-Stein shrinkage (c_js = 1 - (d - 2) * sigma^2 / sum((fitted - mean(y))^2) with d = 10 slopes) against 10-fold cross-validated ridge regression (cv.glmnet(X_tr, y_tr, alpha = 0) with set.seed(1) at s = \"lambda.min\"), plus 250 bootstrap refits (set.seed(1)) of glmnet() at lambda.min to measure ridge slope stability (ridge_boot_se). Display term, ols_est, js_est, ridge_est, ols_boot_se, and ridge_boot_se rounded to 1 decimal place. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code to compare the least-squares slopes with James-Stein shrinkage and with ridge regression tuned by 10-fold cross-validation, with set.seed(1). Add bootstrap standard errors from 250 resamples for the least-squares and ridge slopes. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -903,11 +870,11 @@ tibble(
 
 ###
 
-Because overall predictive signal is strong, scalar James–Stein shrinks every slope uniformly by just `2.7%` (`c_js = 0.973`), leaving the unstable `tc` (`-33.5`) and `ldl` (`22.2`) cancellation intact. Directional $L_2$ ridge shrinkage (`lambda.min = 6.74`) selectively collapses `tc` to `-3.7` and `ldl` to `-1.9`, slashing `tc`'s bootstrap standard error nearly ninefold from `22.8` down to `2.6` while preserving strong signals on `bmi` (`20.5`) and `map` (`17.3`).
+James-Stein shrinks every slope by the same 2.7%, which leaves the unstable `tc` and `ldl` pair alone. Ridge shrinks `tc` almost to zero and cuts its bootstrap standard error from 22.8 to 2.6.
 
 ### Exercise 6
 
-Next test the `Bayesian-Fisherian` left edge (`BIC`, Chapter `13`) against the `Frequentist-Fisherian` right edge (`AIC`, Chapter `12`) by evaluating all $2^{10} - 1 = 1,023$ nonempty predictor subsets on `train_df` with `combn()` and `.lm.fit()`. Display the single best subset under `AIC` (`2 * (k + 2)` penalty) and under `BIC` (`log(n) * (k + 2)` penalty), showing `criterion`, `k` (number of predictors), `formula_vars`, `aic`, and `bic` rounded to `1` decimal place. Render.
+Replace the code to fit all 1,023 subsets of the 10 predictors to the training data. Show the best subset by AIC and the best by BIC. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -915,7 +882,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: head-to-head-synthesis-of-part-ii-methods-on-diabetes-progression-6
 #| echo: false
 learnr2::question(
-  "Next test the Bayesian-Fisherian left edge (BIC, Chapter 13) against the Frequentist-Fisherian right edge (AIC, Chapter 12) by evaluating all 2^10 - 1 = 1,023 nonempty predictor subsets on train_df with combn() and .lm.fit(). Display the single best subset under AIC (2 * (k + 2) penalty) and under BIC (log(n) * (k + 2) penalty), showing criterion, k (number of predictors), formula_vars, aic, and bic rounded to 1 decimal place. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code to fit all 1,023 subsets of the 10 predictors to the training data. Show the best subset by AIC and the best by BIC. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -960,11 +927,11 @@ bind_rows(
 
 ###
 
-Because Schwarz's Laplace-approximation penalty charges $\log(300) = 5.70$ deviance units per parameter instead of Akaike's `2.00`, `BIC` drops the collinear `tc + ldl` pair altogether and replaces them with `hdl` alone, selecting the compact `5`-predictor model `sex + bmi + map + hdl + ltg` (`bic = 3287.9` versus `3290.2` for the `6`-predictor `AIC` winner).
+BIC charges 5.70 per parameter here, against 2 for AIC, so it picks a smaller model. Its winner has 5 predictors and drops the correlated `tc` and `ldl` pair.
 
 ### Exercise 7
 
-Now evaluate a purely computer-intensive `Frequentist` algorithm (`compute_role = "Crucial"`): fit an unpruned regression tree `rpart(prog ~ ., data = train_df, control = rpart.control(cp = 0.005, xval = 10))` (`set.seed(1)`) from Chapter `8` and prune it with `prune()` at the complexity parameter `CP` minimizing `10`-fold cross-validation error `xerror`. Display `tree_version`, `leaves`, `train_rmse`, and `test_rmse` (`1` decimal place). Render.
+Replace the code to grow a large regression tree on the training data, with `set.seed(1)` and a complexity parameter of 0.005, then prune it by 10-fold cross-validation. Compare the two trees' leaves, training RMSE, and test RMSE. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -972,7 +939,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: head-to-head-synthesis-of-part-ii-methods-on-diabetes-progression-7
 #| echo: false
 learnr2::question(
-  "Now evaluate a purely computer-intensive Frequentist algorithm (compute_role = \"Crucial\"): fit an unpruned regression tree rpart(prog ~ ., data = train_df, control = rpart.control(cp = 0.005, xval = 10)) (set.seed(1)) from Chapter 8 and prune it with prune() at the complexity parameter CP minimizing 10-fold cross-validation error xerror. Display tree_version, leaves, train_rmse, and test_rmse (1 decimal place). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code to grow a large regression tree on the training data, with set.seed(1) and a complexity parameter of 0.005, then prune it by 10-fold cross-validation. Compare the two trees' leaves, training RMSE, and test RMSE. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -1013,11 +980,11 @@ tibble(
 
 ###
 
-Without frequentist cross-validation discipline, the `21`-leaf tree memorizes training noise (`train_rmse = 47.1`) and degrades badly on held-out patients (`test_rmse = 62.1`). Ten-fold CV pruning trims the tree back to `4` terminal leaves (`cp = 0.030`), lifting `train_rmse` to `58.3` while cutting held-out `test_rmse` by `3.9` points to `58.2`.
+The 21-leaf tree fits the training data closely but does badly on the test patients, with an RMSE of 62.1. Pruning to 4 leaves raises the training error but cuts the test RMSE to 58.2.
 
 ### Exercise 8
 
-Combine all four Part II paradigms into a single benchmark table comparing `OLS + Cp/AIC`, `OLS + Bootstrap (250)`, `James-Stein Shrinkage`, `CV Ridge Regression` (computing effective degrees of freedom via `svd()`), `BIC Subset (5 vars)`, `CV-Pruned Tree`, and `Unpruned Tree` on `eff_df`, `train_rmse`, `test_rmse`, plug-in `95%` prediction interval coverage `pi95_cov` on the `142` test patients, deterministic `n_fits` (number of underlying model fits executed), and timed `ms`. Render.
+Replace the code with one table comparing least squares, the bootstrap, James-Stein, ridge, the BIC subset, and the pruned and unpruned trees. Show each one's effective degrees of freedom, training and test RMSE, prediction-interval coverage, number of fits, and run time. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -1025,7 +992,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: head-to-head-synthesis-of-part-ii-methods-on-diabetes-progression-8
 #| echo: false
 learnr2::question(
-  "Combine all four Part II paradigms into a single benchmark table comparing OLS + Cp/AIC, OLS + Bootstrap (250), James-Stein Shrinkage, CV Ridge Regression (computing effective degrees of freedom via svd()), BIC Subset (5 vars), CV-Pruned Tree, and Unpruned Tree on eff_df, train_rmse, test_rmse, plug-in 95% prediction interval coverage pi95_cov on the 142 test patients, deterministic n_fits (number of underlying model fits executed), and timed ms. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code with one table comparing least squares, the bootstrap, James-Stein, ridge, the BIC subset, and the pruned and unpruned trees. Show each one's effective degrees of freedom, training and test RMSE, prediction-interval coverage, number of fits, and run time. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -1109,48 +1076,19 @@ bind_rows(
 
 ###
 
-Three lessons emerge side by side:
-
-- **Additive linearity fits diabetes progression well:** `OLS` (`11.0` df, `test_rmse = 53.5`), `James-Stein` (`10.7` df, `53.6`), `CV Ridge` (`8.8` df, `53.7`), and `BIC Subset` (`6.0` df, `54.0`) all land within `0.5` RMSE units of one another while cutting complexity nearly in half from `11.0` down to `6.0` parameters.
-- **Overfitting breaks calibration as well as accuracy:** the `21.0`-leaf `Unpruned Tree` underestimates residual noise (`train_rmse = 47.1`), dropping its nominal `95%` prediction interval coverage to `0.880`, whereas `10`-fold CV pruning (`4.0` leaves) restores `pi95_cov` to `0.951` alongside `0.965`–`0.972` for the linear and shrinkage models.
-- **Computation scales directly with `n_fits`:** analytical `Cp`/`AIC` and `James-Stein` execute `1` fit in roughly `1` millisecond, `10`-fold `cv.glmnet()` (`101` path fits) and `1,023`-subset QR `BIC` take a few dozen milliseconds, and `250`-draw bootstrap `lm()` (`251` full fits) costs roughly two orders of magnitude more compute to buy distribution-free standard errors.
+Least squares, James-Stein, ridge, and the BIC subset all reach a test RMSE between 53.5 and 54.0, though the BIC model uses about half as many parameters. The unpruned tree overfits, and its 95% prediction intervals cover only 0.880 of the test patients.
 
 ### Exercise 9
 
-Record a spoken explanation summarizing what that seven-row benchmark table shows about held-out test RMSE, `95%` prediction interval calibration, and model-fitting workload across the Part II paradigms.
+Replace the code with a rough plot of RMSE against effective degrees of freedom for six models. Show each model's training RMSE as an open circle and its test RMSE as a solid point colored by paradigm, joined by a line, and label each model. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
 
 ```{r}
 #| label: head-to-head-synthesis-of-part-ii-methods-on-diabetes-progression-9
 #| echo: false
 learnr2::question(
-  "Record a spoken explanation summarizing what that seven-row benchmark table shows about held-out test RMSE, 95% prediction interval calibration, and model-fitting workload across the Part II paradigms.",
-  type = "reflection",
-  allow_audio = TRUE,
-  allow_text = FALSE,
-  max_seconds = 45,
-  show_text = FALSE
-)
-```
-
-###
-
-On the `142` held-out diabetes patients, `OLS`, `James-Stein`, `CV Ridge`, and the `5`-variable `BIC` model all achieve `53.5` to `54.0` test RMSE with `96.5%` to `97.2%` coverage on nominal `95%` prediction intervals. An unpruned `21`-leaf regression tree overfits badly—hitting `47.1` training RMSE, `62.1` test RMSE, and `88.0%` interval coverage—until `10`-fold CV pruning trims it to `4` leaves (`58.2` test RMSE and `95.1%` coverage). Analytically penalized `OLS` and `James-Stein` need just `1` fit, whereas ridge CV, exhaustive `BIC`, and `250`-draw bootstrap execute hundreds of fits.
-
-###
-
-Notice why `CV-Pruned Tree` (`58.2`) still trails `BIC Subset` (`54.0`) by `4.2` progression units even after optimal pruning: axis-aligned step functions approximate smooth linear physiological gradients crudely on `300` patients—the exact limitation that motivated random forests and gradient boosting in Part III.
-
-### Exercise 10
-
-Make a rough plot of prediction error against `effective_df` across the six distinct prediction models (`CV-Pruned Tree`, `BIC Subset`, `CV Ridge`, `James-Stein`, `OLS / Bootstrap`, and `Unpruned Tree`), connecting each model's open-circle `train_rmse` to its solid `test_rmse` colored by `paradigm`, and labeling each point with `model`. Render.
-
-Take a screenshot of the plot in your rendered page and paste it below.
-
-```{r}
-#| label: head-to-head-synthesis-of-part-ii-methods-on-diabetes-progression-10
-#| echo: false
-learnr2::question(
-  "Make a rough plot of prediction error against effective_df across the six distinct prediction models (CV-Pruned Tree, BIC Subset, CV Ridge, James-Stein, OLS / Bootstrap, and Unpruned Tree), connecting each model's open-circle train_rmse to its solid test_rmse colored by paradigm, and labeling each point with model. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  "Replace the code with a rough plot of RMSE against effective degrees of freedom for six models. Show each model's training RMSE as an open circle and its test RMSE as a solid point colored by paradigm, joined by a line, and label each model. Render. Take a screenshot of the plot in your rendered page and paste it below.",
   type = "reflection",
   allow_image = TRUE,
   allow_text = FALSE,
@@ -1161,7 +1099,7 @@ learnr2::question(
 ###
 
 ```{r}
-#| label: head-to-head-synthesis-of-part-ii-methods-on-diabetes-progression-10-answer
+#| label: head-to-head-synthesis-of-part-ii-methods-on-diabetes-progression-9-answer
 #| echo: true
 #| fig-alt: "Scatterplot of diabetes prediction RMSE against effective degrees of freedom (4 to 21) across six Part II models, with open circles for training RMSE connected vertically to solid colored circles for held-out test RMSE. Training and test RMSE sit within 0.5 units of each other for CV-Pruned Tree (58.2), BIC Subset (54.0), CV Ridge (53.7), James-Stein (53.6), and OLS / Bootstrap (53.5), whereas Unpruned Tree at 21 leaves stretches from 47.1 training RMSE up to 62.1 test RMSE."
 data(diabetes, package = "CASIdata")
@@ -1221,19 +1159,19 @@ ggplot(bench_df, aes(x = effective_df, y = test_rmse, color = paradigm)) +
 
 ###
 
-Look at the vertical optimism gap on the far right (`effective_df = 21.0`): while every regularized, selected, or pruned model between `4.0` and `11.0` degrees of freedom has nearly identical training and test error, the unpruned tree's `15.0`-point jump (`47.1` to `62.1`) visualizes why computer-intensive algorithms require matching inferential penalties or cross-validation.
+The models with 4 to 11 degrees of freedom have nearly equal training and test error. The unpruned tree's jump from 47.1 to 62.1 shows why flexible algorithms need cross-validation or a penalty.
 
-### Exercise 11
+### Exercise 10
 
-Polish that Part II benchmark plot into a finished graphic. Label each model cleanly with its `1`-decimal test RMSE (`sprintf("%s\n(%.1f)", model, test_rmse)`), annotate the `47.1` training-RMSE overfitting point at `21` leaves, format axes with `label_number(accuracy = 1)`, arrange the top legend in `2` rows under `theme_minimal()`, and include a clear title, a takeaway subtitle citing the `53.5`–`54.0` linear/shrinkage/`BIC` cluster and the `62.1`-to-`58.2` tree pruning gain, human-readable axis labels, and a source caption. Render.
+Improve the plot. Label each model with its test RMSE, point out the unpruned tree's low training error, and put the legend on top in two rows. Add a title, a subtitle that states the main finding, axis labels, and a source caption. Use a minimal theme. Render.
 
 Take a screenshot of the plot in your rendered page and paste it below.
 
 ```{r}
-#| label: head-to-head-synthesis-of-part-ii-methods-on-diabetes-progression-11
+#| label: head-to-head-synthesis-of-part-ii-methods-on-diabetes-progression-10
 #| echo: false
 learnr2::question(
-  "Polish that Part II benchmark plot into a finished graphic. Label each model cleanly with its 1-decimal test RMSE (sprintf(\"%s\\n(%.1f)\", model, test_rmse)), annotate the 47.1 training-RMSE overfitting point at 21 leaves, format axes with label_number(accuracy = 1), arrange the top legend in 2 rows under theme_minimal(), and include a clear title, a takeaway subtitle citing the 53.5-54.0 linear/shrinkage/BIC cluster and the 62.1-to-58.2 tree pruning gain, human-readable axis labels, and a source caption. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  "Improve the plot. Label each model with its test RMSE, point out the unpruned tree's low training error, and put the legend on top in two rows. Add a title, a subtitle that states the main finding, axis labels, and a source caption. Use a minimal theme. Render. Take a screenshot of the plot in your rendered page and paste it below.",
   type = "reflection",
   allow_image = TRUE,
   allow_text = FALSE,
@@ -1244,7 +1182,7 @@ learnr2::question(
 ###
 
 ```{r}
-#| label: head-to-head-synthesis-of-part-ii-methods-on-diabetes-progression-11-answer
+#| label: head-to-head-synthesis-of-part-ii-methods-on-diabetes-progression-10-answer
 #| echo: true
 #| fig-alt: "Polished benchmark plot of diabetes prediction RMSE (46 to 64 prog units) against effective model complexity (4 to 22 parameters or leaves) across six Part II models, pairing open training-RMSE circles with solid paradigm-colored test-RMSE circles. BIC Subset (6.0 df, 54.0), CV Ridge (8.8 df, 53.7), James-Stein (10.7 df, 53.6), and OLS / Bootstrap (11.0 df, 53.5) form a tight low-error band, while CV pruning moves regression trees from 21 leaves (47.1 training, 62.1 test) back to 4 leaves (58.3 training, 58.2 test)."
 data(diabetes, package = "CASIdata")
@@ -1321,17 +1259,17 @@ ggplot(lbl_df, aes(x = effective_df)) +
 
 ###
 
-Placing all three edges of the postwar triangle on one empirical canvas highlights why pragmatism won the postwar era: Bayesian-motivated shrinkage (`CV Ridge`) and `BIC` subset selection deliver virtually the same predictive accuracy as full Fisherian/Frequentist `OLS` (`53.5`–`54.0`) while taming collinear lipid variance and halving model size.
+Ridge and the BIC subset, both with Bayesian roots, predict as well as least squares, with a test RMSE between 53.5 and 54.0. They do it while taming the correlated cholesterol measures and using fewer parameters.
 
-### Exercise 12
+### Exercise 11
 
-Describe out loud what your finished Part II diabetes benchmark graphic shows.
+Describe what this graphic shows.
 
 ```{r}
-#| label: head-to-head-synthesis-of-part-ii-methods-on-diabetes-progression-12
+#| label: head-to-head-synthesis-of-part-ii-methods-on-diabetes-progression-11
 #| echo: false
 learnr2::question(
-  "Describe out loud what your finished Part II diabetes benchmark graphic shows.",
+  "Describe what this graphic shows.",
   type = "reflection",
   allow_audio = TRUE,
   allow_text = FALSE,
@@ -1342,17 +1280,17 @@ learnr2::question(
 
 ###
 
-The chart plots training RMSE (open circles) and held-out test RMSE (solid colored circles) against effective complexity from `4` to `21` parameters or leaves across six Part II models on `diabetes`. `BIC Subset` (`6.0` df, `54.0`), `CV Ridge` (`8.8` df, `53.7`), `James-Stein` (`10.7` df, `53.6`), and `OLS / Bootstrap` (`11.0` df, `53.5`) cluster tightly at the bottom with minimal gap between training and test error, whereas the `21`-leaf unpruned tree overfits at `47.1` training and `62.1` test RMSE before CV pruning restores it to `4` leaves and `58.2` test RMSE.
+The plot shows training and test RMSE against model complexity for six models fitted to the diabetes data. The BIC subset, ridge, James-Stein, and least squares cluster at a test RMSE of 53.5 to 54.0, while pruning cuts the tree's test RMSE from 62.1 to 58.2.
 
 ###
 
-Part II's overarching synthesis is methodological pluralism: rather than declaring Frequentist, Bayesian, or Fisherian philosophy the sole victor, postwar statistics forged durable pairwise alliances—shrinkage estimators, penalized likelihoods, information criteria, resampling, and cross-validation—tailored to the structure of the data and the power of the computer.
+Postwar statistics did not crown one school. It built lasting combinations of two, such as shrinkage, penalized likelihood, information criteria, resampling, and cross-validation.
 
 ## Summary
 
-This tutorial covered "Chapter 14: Statistical Inference and Methodology in the Postwar Era" from [*Computer Age Statistical Inference: Algorithms, Evidence, and Data Science*](https://hastie.su.domains/CASI/) by Bradley Efron and Trevor Hastie. You have learned how postwar statistical methodology combined Frequentist, Bayesian, and Fisherian principles across radically different computational budgets by mapping `15` Part II methods onto an equilateral inferential triangle and benchmarking least squares, bootstrap resampling, shrinkage, `BIC` subset selection, and regression trees on `442` diabetes patients.
+This tutorial covered "Chapter 14: Statistical Inference and Methodology in the Postwar Era" from [*Computer Age Statistical Inference: Algorithms, Evidence, and Data Science*](https://hastie.su.domains/CASI/) by Bradley Efron and Trevor Hastie. You learned how postwar methods mixed Frequentist, Bayesian, and Fisherian ideas, by placing 15 of them on a triangle and comparing several of them on 442 diabetes patients.
 
-For deeper historical and philosophical perspective on the three-corner inferential map, read Bradley Efron's [*R. A. Fisher in the 21st Century*](https://doi.org/10.1214/ss/1028905930) in *Statistical Science* and Bradley Efron's [*Why Isn't Everyone a Bayesian?*](https://doi.org/10.1080/00031305.1986.10475342) in *The American Statistician*.
+For more of the history, read Bradley Efron's [*R. A. Fisher in the 21st Century*](https://doi.org/10.1214/ss/1028905930) and his [*Why Isn't Everyone a Bayesian?*](https://doi.org/10.1080/00031305.1986.10475342).
 
 ### Exercise 1
 
@@ -1376,7 +1314,7 @@ Your answer should look like `https://github.com/your-github-username/postwar-in
 
 ###
 
-Your completed page pairs the macro-level history of postwar inference—`15` methods hugging the three edges of the Fisherian–Bayesian–Frequentist simplex—with a head-to-head empirical test of those same paradigms on clinical diabetes progression.
+Your page joins a map of 15 postwar methods, all on the edges of the triangle, with a test of several of those methods on real clinical data.
 
 ### Exercise 2
 
@@ -1404,7 +1342,7 @@ Your answer should look like `https://your-github-username.github.io/postwar-inf
 
 ###
 
-With Part II's foundations in place, Part III steps into twenty-first-century large-scale inference, beginning in Chapter 15 with simultaneous hypothesis testing and false-discovery-rate control across thousands of parallel tests.
+The methods mapped here date from the 1950s to the 1990s, when computers became about a million times faster. That speed is what made methods like the bootstrap and regression trees possible.
 
 ## Your Answers
 

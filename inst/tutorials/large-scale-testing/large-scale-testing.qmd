@@ -36,9 +36,7 @@ learnr2::student_info()
 
 ## Introduction
 
-This tutorial covers "Chapter 15: Large-Scale Hypothesis Testing and False-Discovery Rates" from [*Computer Age Statistical Inference: Algorithms, Evidence, and Data Science*](https://hastie.su.domains/CASI/) by Bradley Efron and Trevor Hastie. You will learn how Benjamini-Hochberg false-discovery control and empirical Bayes local false-discovery rates screen thousands of simultaneous hypotheses across `6,033` prostate microarray genes, `2,748` NYPD pedestrian-stop scores, and `15,443` brain-imaging voxels.
-
-Open this tutorial in Chrome or Edge so voice recording works.
+This tutorial covers "Chapter 15: Large-Scale Hypothesis Testing and False-Discovery Rates" from [*Computer Age Statistical Inference: Algorithms, Evidence, and Data Science*](https://hastie.su.domains/CASI/) by Bradley Efron and Trevor Hastie. You will screen thousands of hypotheses at once with Benjamini-Hochberg and local false-discovery rates, on 6,033 prostate genes, 2,748 NYPD officers, and 15,443 brain voxels. Open this tutorial in Chrome or Edge, so that its voice questions work.
 
 ### Exercise 1
 
@@ -76,7 +74,7 @@ analysis_files
 
 ###
 
-Classical Fisher and Neyman-Pearson testing evaluates a single null hypothesis $H_0$ in isolation, typically hoping to reject it at $\alpha = 0.05$. Large-scale screening reverses that goal: when biomedical microarrays or brain scans evaluate $N$ hypotheses in the thousands, the analyst expects almost every case to be null and seeks a short, trustworthy list of non-null candidates for follow-up.
+Classical testing looks at one null hypothesis at a time. Large-scale testing looks at thousands at once, expects nearly all of them to be null, and aims for a short, reliable list of cases worth following up.
 
 ### Exercise 2
 
@@ -106,7 +104,7 @@ library(scales)
 
 ###
 
-Loading **tidyverse** attaches **[readr](https://readr.tidyverse.org/)**, **[dplyr](https://dplyr.tidyverse.org/)**, **[tidyr](https://tidyr.tidyverse.org/)**, **[purrr](https://purrr.tidyverse.org/)**, and **[ggplot2](https://ggplot2.tidyverse.org/)**, while base **[stats](https://stat.ethz.ch/R-manual/R-devel/library/stats/html/00Index.html)** adjusts multiplicity *p*-values and **scales** formats percentage axes. Efron's **locfdr** package estimates local and tail-area false-discovery rates by fitting smooth Poisson spline densities directly to thousands of parallel *z*-scores, complementing Bioconductor's **[qvalue](https://bioconductor.org/packages/qvalue/)** package for *p*-value false-discovery estimation.
+**locfdr** is Efron's package for estimating false-discovery rates from thousands of *z*-scores at once. Bioconductor's **[qvalue](https://bioconductor.org/packages/qvalue/)** package does a similar job, starting from *p*-values.
 
 ### Exercise 3
 
@@ -133,11 +131,11 @@ analysis.html  analysis.qmd  data
 
 ###
 
-Testing $N$ hypotheses simultaneously looks harder than testing one, yet large $N$ hands the analyst an empirical advantage: thousands of parallel test statistics form their own observed distribution, making empirical Bayes estimation and null-distribution auditing possible from the dataset itself.
+Testing thousands of hypotheses at once has one advantage over testing a single one. The thousands of test statistics form their own distribution, so the data can show what a null case looks like.
 
 ## Benjamini-Hochberg FDR and local fdr on 6,033 prostate genes
 
-Singh et al.'s (`2002`) prostate cancer microarray experiment measured expression across `6,033` genes for `52` tumor patients and `50` healthy control men (`n = 102`). Converting each gene's pooled two-sample $t_{100}$ statistic via $z_i = \Phi^{-1}(F_{100}(t_i))$ calibrates every null gene to $z_i \sim \mathcal{N}(0, 1)$, letting us compare family-wise error bounds, Benjamini-Hochberg false-discovery control, and Efron's empirical Bayes local false-discovery rate.
+The prostate study measured 6,033 genes in 52 men with cancer and 50 without, giving each gene a *z*-score that is standard normal when the gene plays no role. This section compares rules for deciding which genes to flag.
 
 ### Exercise 1
 
@@ -164,11 +162,11 @@ prostz.csv
 
 ###
 
-Built from the official CASI archive, `prostz.csv` preserves all `6,033` genes (including row `1`, `z = 1.47`, which **CASIdata**'s `6,032`-element `prostz` vector dropped as a header). Under both null and moderate non-null alternatives on `100` degrees of freedom, the normal-score transform closely satisfies $z_i \sim \mathcal{N}(\mu_i, 1)$, with $\mu_i = 0$ for inactive genes.
+`prostz.csv` holds all 6,033 genes, including one that the `prostz` vector in **CASIdata** leaves out. Each `z` is a two-sample *t*-statistic converted to the normal scale.
 
 ### Exercise 2
 
-Add a new chunk to `analysis.qmd` that reads `data/prostz.csv` without column-type messages and prints the tibble. Render.
+Add a new chunk that reads `data/prostz.csv`, without column-type messages, and prints it. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -176,7 +174,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: benjamini-hochberg-fdr-and-local-fdr-on-6-033-prostate-genes-2
 #| echo: false
 learnr2::question(
-  "Add a new chunk to analysis.qmd that reads data/prostz.csv without column-type messages and prints the tibble. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Add a new chunk that reads data/prostz.csv, without column-type messages, and prints it. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -192,11 +190,11 @@ read_csv("data/prostz.csv", show_col_types = FALSE)
 
 ###
 
-Each row pairs one gene index (`gene_id` from `1` to `6,033`) with its tumor-minus-control normal score `z`. Nine of the first ten genes fall comfortably inside `[-1.3, 1.5]`, whereas `gene 2` (`z = 3.57`) already reaches `3.57` standard deviations above zero.
+Each row is one gene, with its `gene_id` and its *z*-score `z`. Most of the first ten scores are small, but gene 2 already sits 3.57 standard deviations above zero.
 
 ### Exercise 3
 
-Replace the code in your working chunk to summarize `data/prostz.csv` with `n_genes`, `mean_z`, `sd_z` (rounded to `3` decimal places), `min_z`, `max_z` (rounded to `2` decimal places), `pct_within_2` (proportion with `abs(z) <= 2`, rounded to `3` decimal places), `obs_abs_gt_3` (count with `abs(z) > 3`), and `null_exp_abs_gt_3` (`6033 * 2 * pnorm(-3)` rounded to `1` decimal place). Render.
+Replace the code in that chunk so that it summarizes `z`: the number of genes, the mean, standard deviation, minimum, and maximum, the share within 2 of zero, the count more than 3 from zero, and that count expected by chance alone. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -204,7 +202,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: benjamini-hochberg-fdr-and-local-fdr-on-6-033-prostate-genes-3
 #| echo: false
 learnr2::question(
-  "Replace the code in your working chunk to summarize data/prostz.csv with n_genes, mean_z, sd_z (rounded to 3 decimal places), min_z, max_z (rounded to 2 decimal places), pct_within_2 (proportion with abs(z) <= 2, rounded to 3 decimal places), obs_abs_gt_3 (count with abs(z) > 3), and null_exp_abs_gt_3 (6033 * 2 * pnorm(-3) rounded to 1 decimal place). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code in that chunk so that it summarizes z: the number of genes, the mean, standard deviation, minimum, and maximum, the share within 2 of zero, the count more than 3 from zero, and that count expected by chance alone. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -230,11 +228,11 @@ read_csv("data/prostz.csv", show_col_types = FALSE) |>
 
 ###
 
-Overall `mean_z` sits at `0.003` and `92.6%` of genes (`0.926`, compared with `95.4%` under pure $\mathcal{N}(0, 1)$ noise) fall within `[-2, 2]`, confirming that most genes are uninvolved in prostate cancer. Out in the tails (`[-4.42, 5.29]`), `90` genes exceed `|z| = 3`, `5.5` times the `16.3` expected by chance alone.
+Most genes sit near zero and have nothing to do with prostate cancer. But 90 genes lie more than 3 from zero, against 16.3 expected by chance alone.
 
 ### Exercise 4
 
-Compare five multiplicity rules on `data/prostz.csv` for both one-sided upper-tail *p*-values ($p_i = 1 - \Phi(z_i)$) and two-sided *p*-values ($2 \Phi(-|z_i|)$): `"Unadjusted (0.05)"`, `"Bonferroni (0.05)"`, `"Holm FWER (0.05)"`, `"Holm FWER (0.10)"`, and `"BH FDR (q = 0.10)"`. Display `method`, `right_n` (upper-tail rejections), `right_min_z` (smallest rejected upper-tail `z`, rounded to `2` decimal places), `two_sided_n` (two-sided rejections), and `two_min_abs_z` (smallest rejected `|z|`, rounded to `2` decimal places). Render.
+Replace the code with a table comparing five rules for flagging genes: no adjustment at 0.05, Bonferroni at 0.05, Holm at 0.05 and at 0.10, and Benjamini-Hochberg at q = 0.10. For one-sided and two-sided *p*-values, show how many genes each rule flags and the smallest flagged score. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -242,7 +240,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: benjamini-hochberg-fdr-and-local-fdr-on-6-033-prostate-genes-4
 #| echo: false
 learnr2::question(
-  "Compare five multiplicity rules on data/prostz.csv for both one-sided upper-tail p-values (p_i = 1 - Phi(z_i)) and two-sided p-values (2 * Phi(-|z_i|)): \"Unadjusted (0.05)\", \"Bonferroni (0.05)\", \"Holm FWER (0.05)\", \"Holm FWER (0.10)\", and \"BH FDR (q = 0.10)\". Display method, right_n (upper-tail rejections), right_min_z (smallest rejected upper-tail z, rounded to 2 decimal places), two_sided_n (two-sided rejections), and two_min_abs_z (smallest rejected |z|, rounded to 2 decimal places). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code with a table comparing five rules for flagging genes: no adjustment at 0.05, Bonferroni at 0.05, Holm at 0.05 and at 0.10, and Benjamini-Hochberg at q = 0.10. For one-sided and two-sided p-values, show how many genes each rule flags and the smallest flagged score. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -276,11 +274,11 @@ list(
 
 ###
 
-Unadjusted `0.05` testing flags `401` right-tail and `478` two-sided genes when `301.7` (`0.05 * 6033`) would fail by luck alone, while Bonferroni and Holm family-wise error control at $\alpha = 0.05$ demand $z \ge 4.31$ ($\Phi^{-1}(1 - 0.05/6033)$) and keep only `4` right-tail (`3` two-sided) genes. Benjamini-Hochberg's step-up rule $p_{(i)} \le (i/N) q$ controls expected false-discovery proportion $\text{FDR} = E(a/R) = \pi_0 q \le 0.10$, selecting `28` right-tail genes ($z \ge 3.33$) and `60` two-sided genes ($|z| \ge 3.29$).
+Bonferroni and Holm keep only 4 genes on the upper side, while Benjamini-Hochberg keeps 28. Benjamini-Hochberg controls the expected share of false discoveries among the flagged genes, not the chance of making even one.
 
 ### Exercise 5
 
-Reframe Benjamini-Hochberg through Efron's empirical Bayes *two-groups model* $f(z) = \pi_0 f_0(z) + \pi_1 f_1(z)$, where the conservative ($\pi_0 = 1$) plug-in tail-area Bayes false-discovery rate at upper-tail rank $i$ is $\widehat{\text{Fdr}}(z_{(i)}) = S_0(z_{(i)}) / \widehat{S}(z_{(i)}) = N p_{(i)} / i$. Sort `data/prostz.csv` by descending `z` and display upper-tail ranks `c(1, 4, 6, 15, 28, 29, 50)` with `rank_i`, `gene_id`, `z` (rounded to `2` decimal places), `p_right` and `bh_cut_q10` (`0.10 * rank_i / N`, both rounded to `6` decimal places), and `tail_Fdr_pi0_1` (`N * p_right / rank_i`, rounded to `3` decimal places). Render.
+Replace the code to sort the genes from highest `z` to lowest. For ranks 1, 4, 6, 15, 28, 29, and 50, show each gene's upper-tail *p*-value, its Benjamini-Hochberg cutoff at q = 0.10, and its tail-area false-discovery rate with the share of null genes set to 1. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -288,7 +286,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: benjamini-hochberg-fdr-and-local-fdr-on-6-033-prostate-genes-5
 #| echo: false
 learnr2::question(
-  "Reframe Benjamini-Hochberg through Efron's empirical Bayes two-groups model f(z) = pi_0 f_0(z) + pi_1 f_1(z), where the conservative (pi_0 = 1) plug-in tail-area Bayes false-discovery rate at upper-tail rank i is Fdr_hat(z_(i)) = S_0(z_(i)) / S_hat(z_(i)) = N * p_(i) / i. Sort data/prostz.csv by descending z and display upper-tail ranks c(1, 4, 6, 15, 28, 29, 50) with rank_i, gene_id, z (rounded to 2 decimal places), p_right and bh_cut_q10 (0.10 * rank_i / N, both rounded to 6 decimal places), and tail_Fdr_pi0_1 (N * p_right / rank_i, rounded to 3 decimal places). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code to sort the genes from highest z to lowest. For ranks 1, 4, 6, 15, 28, 29, and 50, show each gene's upper-tail p-value, its Benjamini-Hochberg cutoff at q = 0.10, and its tail-area false-discovery rate with the share of null genes set to 1. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -320,11 +318,11 @@ read_csv("data/prostz.csv", show_col_types = FALSE) |>
 
 ###
 
-Notice the exact algebraic equivalence: `p_right <= bh_cut_q10` holds precisely where `tail_Fdr_pi0_1 <= 0.10`, stopping at rank `28` (`gene 377`, `z = 3.33`, `tail_Fdr_pi0_1 = 0.094`) right before rank `29` (`gene 637`, `z = 3.29`, `0.103`). At rank `50` (`gene 4671`, `z = 2.99`), `0.168` (`2.64` expected nulls divided by `50` observed genes) is simultaneously the gene's frequentist *q*-value and its conservative posterior probability of being null given $z_i \ge 2.99$.
+A gene passes Benjamini-Hochberg exactly when its tail-area false-discovery rate is at most 0.10, which first fails at rank 29. So a frequentist rule doubles as an empirical Bayes estimate of the chance that a flagged gene is null.
 
 ### Exercise 6
 
-Fit Efron's local false-discovery rate model under the theoretical $\mathcal{N}(0, 1)$ null (`nulltype = 0`, `plot = 0`) on `data/prostz.csv` to compare the density-ratio *local* rate $\widehat{\text{fdr}}(z) = \hat{\pi}_0 f_0(z) / \hat{f}(z)$ against the tail-area rate $\widehat{\text{Fdr}}(z) = \hat{\pi}_0 S_0(z) / \widehat{S}(z)$ (using **locfdr**'s estimated $\hat{\pi}_0$) at upper-tail ranks `c(1, 6, 15, 27, 28, 50)`. Display `rank_i`, `gene_id`, `z` (rounded to `2` decimal places), `tail_Fdr` and `local_fdr` (rounded to `4` decimal places), and unrounded ratio `local_to_tail` (`local_fdr / tail_Fdr` rounded to `2` decimal places). Render.
+Replace the code to fit **locfdr** with the theoretical standard normal null. For ranks 1, 6, 15, 27, 28, and 50, show the tail-area false-discovery rate, the local false-discovery rate, and their ratio. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -332,7 +330,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: benjamini-hochberg-fdr-and-local-fdr-on-6-033-prostate-genes-6
 #| echo: false
 learnr2::question(
-  "Fit Efron's local false-discovery rate model under the theoretical N(0, 1) null (nulltype = 0, plot = 0) on data/prostz.csv to compare the density-ratio local rate fdr_hat(z) = pi_0_hat * f_0(z) / f_hat(z) against the tail-area rate Fdr_hat(z) = pi_0_hat * S_0(z) / S_hat(z) (using locfdr's estimated pi_0_hat) at upper-tail ranks c(1, 6, 15, 27, 28, 50). Display rank_i, gene_id, z (rounded to 2 decimal places), tail_Fdr and local_fdr (rounded to 4 decimal places), and unrounded ratio local_to_tail (local_fdr / tail_Fdr rounded to 2 decimal places). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code to fit locfdr with the theoretical standard normal null. For ranks 1, 6, 15, 27, 28, and 50, show the tail-area false-discovery rate, the local false-discovery rate, and their ratio. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -367,11 +365,11 @@ prost |>
 
 ###
 
-Look at rank `28` (`gene 377`, `z = 3.33`), the exact boundary of Benjamini-Hochberg's `10%` list: its tail-area `tail_Fdr` is only `0.0880` (`8.8%` with $\hat{\pi}_0 = 0.932$), yet its density-level `local_fdr` right at $z = 3.33$ is `0.2030` (`20.3%`, `2.31` times higher). Because $\text{Fdr}(z_0) = E\{\text{fdr}(z) \mid z \ge z_0\}$ averages the borderline `20.3%` gene together with extreme discoveries such as `gene 610` (`z = 5.29`, `local_fdr = 0.0010`), a `10%` tail-area list routinely admits boundary genes whose individual null probability exceeds `20%`.
+The local rate is the chance that a gene is null given its exact score, while the tail-area rate averages that chance over every gene at or beyond it. At rank 28 the local rate is 20.3%, more than twice the tail-area rate of 8.8%.
 
 ### Exercise 7
 
-Build a four-row discovery summary across both tails of `data/prostz.csv` comparing two-sided `"Bonferroni (0.05)"`, two-sided `"Holm FWER (0.10)"`, two-sided `"BH tail FDR <= 0.10"`, and `"Local fdr <= 0.20"` (`nulltype = 0`), displaying `rule`, `left_n` (`z < 0`), `right_n` (`z > 0`), `total_n`, and `right_cut_z` (minimum positive selected `z`, rounded to `2` decimal places). Render.
+Replace the code with a four-row table for both tails: two-sided Bonferroni at 0.05, two-sided Holm at 0.10, two-sided Benjamini-Hochberg at 0.10, and a local false-discovery rate of at most 0.20. Show the genes flagged below zero, above zero, and in total, and the smallest flagged positive score. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -379,7 +377,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: benjamini-hochberg-fdr-and-local-fdr-on-6-033-prostate-genes-7
 #| echo: false
 learnr2::question(
-  "Build a four-row discovery summary across both tails of data/prostz.csv comparing two-sided \"Bonferroni (0.05)\", two-sided \"Holm FWER (0.10)\", two-sided \"BH tail FDR <= 0.10\", and \"Local fdr <= 0.20\" (nulltype = 0), displaying rule, left_n (z < 0), right_n (z > 0), total_n, and right_cut_z (minimum positive selected z, rounded to 2 decimal places). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code with a four-row table for both tails: two-sided Bonferroni at 0.05, two-sided Holm at 0.10, two-sided Benjamini-Hochberg at 0.10, and a local false-discovery rate of at most 0.20. Show the genes flagged below zero, above zero, and in total, and the smallest flagged positive score. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -410,17 +408,17 @@ bind_rows(
 
 ###
 
-Requiring $\widehat{\text{fdr}}(z) \le 0.20$ selects `54` genes (`27` suppressed in tumors with $z \le -3.38$ and `27` overexpressed with $z \ge 3.35$), closely aligning with two-sided Benjamini-Hochberg at $q = 0.10$ (`60` genes, $z \ge 3.29$) while outnumbering family-wise rules (`3` and `6` genes) nearly tenfold. When $\pi_0 \ge 0.90$, $\text{fdr}(z) \le 0.20$ implies a likelihood ratio $f_1(z)/f_0(z) \ge 4 \pi_0 / (1 - \pi_0) \ge 36$ in favor of a genuine cancer effect.
+A local rate of at most 0.20 flags 54 genes, close to the 60 flagged by two-sided Benjamini-Hochberg at 0.10. The two cutoffs pair naturally, because the tail-area rate averages the local rate over the genes further out.
 
 ### Exercise 8
 
-Record a spoken explanation describing what that four-row prostate discovery table shows for the total gene counts and right-tail *z* cutoffs across family-wise error control, Benjamini-Hochberg `FDR`, and local `fdr`.
+In your own words, what is the difference between the local and the tail-area false-discovery rates?
 
 ```{r}
 #| label: benjamini-hochberg-fdr-and-local-fdr-on-6-033-prostate-genes-8
 #| echo: false
 learnr2::question(
-  "Record a spoken explanation describing what that four-row prostate discovery table shows for the total gene counts and right-tail z cutoffs across family-wise error control, Benjamini-Hochberg FDR, and local fdr.",
+  "In your own words, what is the difference between the local and the tail-area false-discovery rates?",
   type = "reflection",
   allow_audio = TRUE,
   allow_text = FALSE,
@@ -431,48 +429,23 @@ learnr2::question(
 
 ###
 
-Two-sided Bonferroni at `0.05` and Holm at `0.10` require extreme thresholds of `z >= 4.47` and `4.40`, flagging only `3` and `6` genes out of `6,033`. Relaxing to false-discovery control lowers the right-tail cutoff near `3.29` to `3.35`, yielding `60` genes (`31` left, `29` right) under Benjamini-Hochberg `FDR <= 0.10` and `54` genes (`27` left, `27` right) under local `fdr <= 0.20`.
+The local rate is the chance that a gene is null given its exact score. The tail-area rate averages that chance over all genes at or beyond the score, so near the cutoff it is smaller, 8.8% against 20.3% at rank 28.
 
 ###
 
-Unlike one-sided and two-sided tail *p*-values—which require separate definitions depending on tail direction—the density ratio $\text{fdr}(z) = \pi_0 f_0(z)/f(z)$ applies identically to both negative and positive tails without modification.
+The local rate treats both tails the same way, since it depends only on the density at the observed score. Tail-area *p*-values, by contrast, need a separate definition for each tail.
 
 ### Exercise 9
 
-In your own words, restate the distinction from the recent knowledge drops between the tail-area false-discovery rate `Fdr(z)` and the local false-discovery rate `fdr(z)`, including why `fdr(z)` is roughly twice `Fdr(z)` near the rejection boundary.
+Replace the code with a rough line plot of the local and tail-area false-discovery rates against `z` for all 6,033 genes, with each tail area measured outward from zero and capped at 1. Add dashed lines at 0.10 and 0.20. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
 
 ```{r}
 #| label: benjamini-hochberg-fdr-and-local-fdr-on-6-033-prostate-genes-9
 #| echo: false
 learnr2::question(
-  "In your own words, restate the distinction from the recent knowledge drops between the tail-area false-discovery rate Fdr(z) and the local false-discovery rate fdr(z), including why fdr(z) is roughly twice Fdr(z) near the rejection boundary.",
-  type = "reflection",
-  allow_audio = TRUE,
-  allow_text = FALSE,
-  max_seconds = 45,
-  show_text = FALSE
-)
-```
-
-###
-
-Local `fdr(z)` is the posterior probability that a gene is null given its exact observed score `z`, whereas tail-area `Fdr(z)` is the average posterior null probability across all genes at or beyond `z`. Because `Fdr(z)` averages the borderline gene at `z` together with much stronger genes deeper in the tail whose `fdr` is near zero, local `fdr(z)` at the rejection cutoff is roughly twice as large (`20.3%` versus `8.8%` at rank `28`).
-
-###
-
-This averaging relationship explains why empirical Bayes practice pairs a `20%` local `fdr` threshold with a `10%` Benjamini-Hochberg tail-area `FDR` threshold.
-
-### Exercise 10
-
-Make a rough line plot across all `6,033` genes in `data/prostz.csv` comparing Efron's local `fdr(z)` curve (`nulltype = 0`) against the directional empirical tail-area `Fdr(z)` curve ($\hat{\pi}_0 \Phi(z) / \widehat{F}(z)$ for $z < 0$ and $\hat{\pi}_0 (1 - \Phi(z)) / \widehat{S}(z)$ for $z \ge 0$, capped at `1`), adding dashed horizontal reference lines at `0.10` and `0.20`. Render.
-
-Take a screenshot of the plot in your rendered page and paste it below.
-
-```{r}
-#| label: benjamini-hochberg-fdr-and-local-fdr-on-6-033-prostate-genes-10
-#| echo: false
-learnr2::question(
-  "Make a rough line plot across all 6,033 genes in data/prostz.csv comparing Efron's local fdr(z) curve (nulltype = 0) against the directional empirical tail-area Fdr(z) curve (pi_0_hat * Phi(z) / F_hat(z) for z < 0 and pi_0_hat * (1 - Phi(z)) / S_hat(z) for z >= 0, capped at 1), adding dashed horizontal reference lines at 0.10 and 0.20. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  "Replace the code with a rough line plot of the local and tail-area false-discovery rates against z for all 6,033 genes, with each tail area measured outward from zero and capped at 1. Add dashed lines at 0.10 and 0.20. Render. Take a screenshot of the plot in your rendered page and paste it below.",
   type = "reflection",
   allow_image = TRUE,
   allow_text = FALSE,
@@ -483,7 +456,7 @@ learnr2::question(
 ###
 
 ```{r}
-#| label: benjamini-hochberg-fdr-and-local-fdr-on-6-033-prostate-genes-10-answer
+#| label: benjamini-hochberg-fdr-and-local-fdr-on-6-033-prostate-genes-9-answer
 #| echo: true
 #| fig-alt: "Line chart of estimated null probability (0 to 1) across normal-score z-values (-4.4 to 5.3) for 6,033 prostate genes, comparing Local fdr(z) against directional Tail-Area Fdr(z) with dashed horizontal lines at 0.10 and 0.20. Both curves peak near 1 around z = 0 and drop steeply past |z| = 2.5, with Local fdr(z) sitting consistently above Tail-Area Fdr(z) across both tails."
 prost <- read_csv("data/prostz.csv", show_col_types = FALSE)
@@ -511,19 +484,19 @@ prost |>
 
 ###
 
-Notice how local `fdr(z)` plateaus at `1.00` near zero and drops through the `0.20` dashed line at essentially the same `|z|` (`3.35` on the right, `-3.38` on the left) where tail-area `Fdr(z)` crosses the `0.10` dashed line.
+Both curves sit near 1 around zero and fall steeply beyond about 2.5. The local curve crosses 0.20 at about the same scores where the tail-area curve crosses 0.10.
 
-### Exercise 11
+### Exercise 10
 
-Polish that prostate comparison into a finished `theme_minimal()` graphic with the legend on top, percentage labels on the y-axis, dotted horizontal lines at `20%` and `10%`, dashed vertical lines at the left and right `fdr <= 0.20` cutoffs (`-3.38` and `3.35`) with a text annotation noting the `27` right-tail genes, a clear title, a takeaway subtitle citing the `20.3%` versus `8.8%` boundary gap at `z = 3.33`, readable axis labels, and a source caption. Render.
+Improve the plot. Show percentages on the y-axis, put the legend on top, add dotted lines at 20% and 10%, and mark the local cutoffs at -3.38 and 3.35 with dashed lines and a short note. Add a title, a subtitle that states the main finding, axis labels, a source caption, and a minimal theme. Render.
 
 Take a screenshot of the plot in your rendered page and paste it below.
 
 ```{r}
-#| label: benjamini-hochberg-fdr-and-local-fdr-on-6-033-prostate-genes-11
+#| label: benjamini-hochberg-fdr-and-local-fdr-on-6-033-prostate-genes-10
 #| echo: false
 learnr2::question(
-  "Polish that prostate comparison into a finished theme_minimal() graphic with the legend on top, percentage labels on the y-axis, dotted horizontal lines at 20% and 10%, dashed vertical lines at the left and right fdr <= 0.20 cutoffs (-3.38 and 3.35) with a text annotation noting the 27 right-tail genes, a clear title, a takeaway subtitle citing the 20.3% versus 8.8% boundary gap at z = 3.33, readable axis labels, and a source caption. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  "Improve the plot. Show percentages on the y-axis, put the legend on top, add dotted lines at 20% and 10%, and mark the local cutoffs at -3.38 and 3.35 with dashed lines and a short note. Add a title, a subtitle that states the main finding, axis labels, a source caption, and a minimal theme. Render. Take a screenshot of the plot in your rendered page and paste it below.",
   type = "reflection",
   allow_image = TRUE,
   allow_text = FALSE,
@@ -534,7 +507,7 @@ learnr2::question(
 ###
 
 ```{r}
-#| label: benjamini-hochberg-fdr-and-local-fdr-on-6-033-prostate-genes-11-answer
+#| label: benjamini-hochberg-fdr-and-local-fdr-on-6-033-prostate-genes-10-answer
 #| echo: true
 #| fig-alt: "Line plot of estimated posterior null probability (0% to 100%) across normal-score gene statistics z (-4.4 to 5.3) for 6,033 prostate genes, comparing solid magenta Local fdr(z) with dashed blue Tail-Area Fdr(z). Local fdr stays above 75% inside [-2, 2] and crosses 20% at z = -3.38 and z = 3.35 (27 genes per tail), sitting at more than twice Tail-Area Fdr along both tails (20.3% vs 8.8% at z = 3.33)."
 prost <- read_csv("data/prostz.csv", show_col_types = FALSE)
@@ -578,17 +551,17 @@ prost |>
 
 ###
 
-Complementing `fdr(z)` gives the local *true-discovery rate* $\text{tdr}(z) = 1 - \text{fdr}(z) = \pi_1 f_1(z)/f(z)$, showing directly that genes inside `[-2, 2]` have less than `25%` chance of cancer involvement while genes past `z = 3.35` exceed `80%` posterior probability of real differential activity.
+One minus the local rate is the chance that a gene is truly involved. Genes within 2 of zero have less than a 25% chance, while genes beyond 3.35 have more than 80%.
 
-### Exercise 12
+### Exercise 11
 
-Describe out loud what your finished prostate `fdr(z)` versus `Fdr(z)` graphic shows.
+Describe what this graphic shows.
 
 ```{r}
-#| label: benjamini-hochberg-fdr-and-local-fdr-on-6-033-prostate-genes-12
+#| label: benjamini-hochberg-fdr-and-local-fdr-on-6-033-prostate-genes-11
 #| echo: false
 learnr2::question(
-  "Describe out loud what your finished prostate fdr(z) versus Fdr(z) graphic shows.",
+  "Describe what this graphic shows.",
   type = "reflection",
   allow_audio = TRUE,
   allow_text = FALSE,
@@ -599,13 +572,13 @@ learnr2::question(
 
 ###
 
-The chart plots estimated posterior null probability from `0%` to `100%` against normal-score gene statistics `z` across all `6,033` prostate genes for both local `fdr(z)` and directional tail-area `Fdr(z)`. Both curves stay high inside `[-2, 2]` where null genes dominate and fall sharply in the outer tails, with local `fdr(z)` sitting at more than twice tail-area `Fdr(z)` (`20.3%` versus `8.8%` at `z = 3.33`) and crossing `20%` at `z = -3.38` and `z = 3.35` (`27` genes in each tail).
+The graphic shows the local and tail-area false-discovery rates for all 6,033 genes. Both are high near zero and fall in the tails, and at the boundary the local rate is more than twice the tail-area rate, 20.3% against 8.8%.
 
 ###
 
-Every number in that prostate analysis trusted the theoretical $\mathcal{N}(0, 1)$ null distribution, which held well here because a randomized two-sample *t*-transform on `100` degrees of freedom had empirical null spread $\hat{\sigma}_0 = 1.09$, very close to `1.00`.
+Every number in this section trusted the theoretical standard normal null. That worked here, because the estimated null spread was 1.09, close to 1.
 
-### Exercise 13
+### Exercise 12
 
 Commit `analysis.qmd` with the message below, and push.
 
@@ -616,7 +589,7 @@ Compare Benjamini-Hochberg Fdr and local fdr on prostate genes
 In the bash Terminal, run `git log --oneline -3`. CP/CR.
 
 ```{r}
-#| label: benjamini-hochberg-fdr-and-local-fdr-on-6-033-prostate-genes-13
+#| label: benjamini-hochberg-fdr-and-local-fdr-on-6-033-prostate-genes-12
 #| echo: false
 learnr2::question(
   "Commit analysis.qmd with the message below, and push. Compare Benjamini-Hochberg Fdr and local fdr on prostate genes In the bash Terminal, run git log --oneline -3. CP/CR.",
@@ -634,15 +607,15 @@ learnr2::question(
 
 ###
 
-Observational studies and spatially structured brain scans rarely enjoy a clean textbook $\mathcal{N}(0, 1)$ null, forcing large-scale inference to ask two deeper questions: what is the true null distribution $f_0(z)$, and which peer cases belong in the reference ensemble?
+Observational data and brain scans rarely follow the textbook null exactly. Large-scale inference then has to estimate the null distribution and decide which cases belong in the same comparison.
 
 ## Empirical nulls on NYPD stops and spatial DTI relevance
 
-In `2006`, Ridgeway and MacDonald (`2009`) evaluated pedestrian stop-and-frisk records across New York City police officers, summarizing each officer's potential racial bias with a logistic-regression score $z_i$ adjusted for recorded time, location, and stop context. This section audits how dramatically textbook $\mathcal{N}(0, 1)$ testing fails on **CASIdata**'s `police` scores before examining spatial conditioning across `15,443` brain voxels in `DTI`.
+Ridgeway and MacDonald gave each New York City police officer a *z*-score for possible racial bias in 2006 pedestrian stops. This section shows how badly the textbook null fails on those `police` scores, then turns to 15,443 brain voxels in `DTI`.
 
 ### Exercise 1
 
-Start a new chunk in `analysis.qmd` that loads `police` from **CASIdata** (`data(police, package = "CASIdata")`) and prints `as_tibble(police)`. Render.
+Start a new chunk that loads `police` from **CASIdata** and prints it as a tibble. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -650,7 +623,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: empirical-nulls-on-nypd-stops-and-spatial-dti-relevance-1
 #| echo: false
 learnr2::question(
-  "Start a new chunk in analysis.qmd that loads police from CASIdata (data(police, package = \"CASIdata\")) and prints as_tibble(police). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Start a new chunk that loads police from CASIdata and prints it as a tibble. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -667,11 +640,11 @@ as_tibble(police)
 
 ###
 
-Positive values of `z` indicate higher minority stop rates than peers in similar recorded circumstances, and standard asymptotic logistic-regression theory prescribes $z_i \sim \mathcal{N}(0, 1)$ under no racial bias. Note a package documentation discrepancy: **CASIdata**'s help page states `2,749` rows, whereas `police` actually contains `2,748` rows because row `1` of the raw headerless archive file was consumed during import.
+A positive `z` means an officer stopped minorities more often than peers in similar circumstances. The help page says 2,749 rows, but `police` has 2,748, because the first row of the raw file was read as a header.
 
 ### Exercise 2
 
-Replace the code in that chunk to summarize `police` with `n_officers`, `mean_z`, `sd_z`, robust central spread `iqr_sd` (`IQR(z) / 1.349`), `min_z`, `max_z` (all rounded to `2` decimal places), `obs_gt_2` (count with `z > 2`), and `exp_gt_2_n01` (`n() * pnorm(2, lower.tail = FALSE)` rounded to `1` decimal place). Render.
+Replace the code in that chunk so that it summarizes `z`: the number of officers, the mean and standard deviation, a robust spread equal to the interquartile range divided by 1.349, the minimum and maximum, the count above 2, and that count expected under a standard normal. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -679,7 +652,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: empirical-nulls-on-nypd-stops-and-spatial-dti-relevance-2
 #| echo: false
 learnr2::question(
-  "Replace the code in that chunk to summarize police with n_officers, mean_z, sd_z, robust central spread iqr_sd (IQR(z) / 1.349), min_z, max_z (all rounded to 2 decimal places), obs_gt_2 (count with z > 2), and exp_gt_2_n01 (n() * pnorm(2, lower.tail = FALSE) rounded to 1 decimal place). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code in that chunk so that it summarizes z: the number of officers, the mean and standard deviation, a robust spread equal to the interquartile range divided by 1.349, the minimum and maximum, the count above 2, and that count expected under a standard normal. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -706,11 +679,11 @@ as_tibble(police) |>
 
 ###
 
-Even the outlier-resistant interquartile spread (`iqr_sd = 1.44`, matching `sd_z = 1.48`) is more than `40%` wider than the theoretical $\mathcal{N}(0, 1)$ standard deviation of `1.00`, and `241` officers exceed `z = 2` versus `62.5` expected under standard normal noise. Because pedestrian encounters were observed rather than randomly assigned, unmeasured shift duties, squad assignments, and street-level covariates inflate variance across the entire null center.
+Even the robust spread is 1.44, far wider than a standard normal null allows. The stops were observed, not randomized, so unmeasured factors widen the whole distribution.
 
 ### Exercise 3
 
-Fit **locfdr** (`plot = 0`) on `police$z` under three null specifications—`"Theoretical N(0, 1)"` (`nulltype = 0`), `"MLE Empirical"` (`nulltype = 1`, the default truncated-normal MLE near zero), and `"Central Matching"` (`nulltype = 2`, quadratic log-density fit at the peak)—displaying `null_model`, `delta_0`, `sigma_0`, `pi_0` (rounded to `3` decimal places), `pos_n` (positive-tail officers with `fdr <= 0.20`), `neg_n` (negative-tail officers with `fdr <= 0.20`), and `pos_cut_z` (minimum flagged positive `z`, rounded to `2` decimal places). Render.
+Replace the code to fit **locfdr** with three nulls: the theoretical one, the maximum likelihood empirical null, and the central-matching empirical null. For each, show the estimated center, spread, and null share, and the officers flagged in each tail at a local rate of at most 0.20. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -718,7 +691,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: empirical-nulls-on-nypd-stops-and-spatial-dti-relevance-3
 #| echo: false
 learnr2::question(
-  "Fit locfdr (plot = 0) on police$z under three null specifications---\"Theoretical N(0, 1)\" (nulltype = 0), \"MLE Empirical\" (nulltype = 1, the default truncated-normal MLE near zero), and \"Central Matching\" (nulltype = 2, quadratic log-density fit at the peak)---displaying null_model, delta_0, sigma_0, pi_0 (rounded to 3 decimal places), pos_n (positive-tail officers with fdr <= 0.20), neg_n (negative-tail officers with fdr <= 0.20), and pos_cut_z (minimum flagged positive z, rounded to 2 decimal places). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code to fit locfdr with three nulls: the theoretical one, the maximum likelihood empirical null, and the central-matching empirical null. For each, show the estimated center, spread, and null share, and the officers flagged in each tail at a local rate of at most 0.20. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -752,44 +725,19 @@ list(
 
 ###
 
-Look at the policy stakes in `pos_n`: trusting the theoretical $\mathcal{N}(0, 1)$ null accuses `110` officers (`z >= 2.56`, plus `97` negative outliers) of abnormal racial stop patterns, whereas both empirical-null estimators find $\hat{\sigma}_0 = 1.39$, $\hat{\delta}_0 \approx 0.12$ to `0.15`, and $\hat{\pi}_0 \approx 0.986$, cutting positive `fdr <= 0.20` flags down to just `3` extreme officers (`z >= 5.70`).
+The theoretical null flags 110 officers in the positive tail. Both empirical nulls estimate a spread of 1.39 and flag only 3, a large difference when each flag is an accusation.
 
 ### Exercise 4
 
-Record a spoken explanation describing what that three-row NYPD null-comparison table shows for the estimated null standard deviation `sigma_0` and the number of positive-tail officers flagged at `fdr <= 0.20`.
+Replace the code to show the 6 officers with the highest `z`, with each one's row number and local false-discovery rate under the theoretical null and under the maximum likelihood empirical null. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
 ```{r}
 #| label: empirical-nulls-on-nypd-stops-and-spatial-dti-relevance-4
 #| echo: false
 learnr2::question(
-  "Record a spoken explanation describing what that three-row NYPD null-comparison table shows for the estimated null standard deviation sigma_0 and the number of positive-tail officers flagged at fdr <= 0.20.",
-  type = "reflection",
-  allow_audio = TRUE,
-  allow_text = FALSE,
-  max_seconds = 45,
-  show_text = FALSE
-)
-```
-
-###
-
-Under the theoretical standard normal null with `sigma_0 = 1.000`, **locfdr** flags `110` positive-tail officers with `z >= 2.56` and `97` negative-tail officers. Both empirical null methods—maximum likelihood and central matching—estimate a much wider central standard deviation of `sigma_0 = 1.39` with `pi_0` near `0.986`, reducing positive-tail discoveries at `fdr <= 0.20` from `110` officers down to `3` officers with `z >= 5.70`.
-
-###
-
-Permutation testing cannot rescue observational studies like `police`: shuffling stop labels recreates the narrow $\mathcal{N}(0, 1)$ theoretical null while erasing the real precinct and assignment correlations that widened the empirical center.
-
-### Exercise 5
-
-Inspect the `6` highest-scoring officers in `police` sorted by descending unrounded `z`, displaying `rank`, `officer_id` (row number in `police`), `z` (rounded to `2` decimal places), unrounded `fdr_theo` (`nulltype = 0`), and `fdr_emp_mle` (`nulltype = 1`, rounded to `3` decimal places). Render.
-
-In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
-
-```{r}
-#| label: empirical-nulls-on-nypd-stops-and-spatial-dti-relevance-5
-#| echo: false
-learnr2::question(
-  "Inspect the 6 highest-scoring officers in police sorted by descending unrounded z, displaying rank, officer_id (row number in police), z (rounded to 2 decimal places), unrounded fdr_theo (nulltype = 0), and fdr_emp_mle (nulltype = 1, rounded to 3 decimal places). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code to show the 6 officers with the highest z, with each one's row number and local false-discovery rate under the theoretical null and under the maximum likelihood empirical null. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -798,7 +746,7 @@ learnr2::question(
 ###
 
 ```{r}
-#| label: empirical-nulls-on-nypd-stops-and-spatial-dti-relevance-5-answer
+#| label: empirical-nulls-on-nypd-stops-and-spatial-dti-relevance-4-answer
 #| echo: true
 data(police, package = "CASIdata")
 lf_p0 <- locfdr(police$z, nulltype = 0, plot = 0)
@@ -822,11 +770,40 @@ tibble(
 
 ###
 
-Officer `202` (`rank = 4`, `z = 5.36`) illustrates how dramatically the yardstick shifts: $\mathcal{N}(0, 1)$ reports near-certain guilt (`fdr_theo = 0.00016`), whereas the empirical $\mathcal{N}(0.12, 1.39^2)$ null places that officer just outside the `0.20` cutoff (`fdr_emp_mle = 0.211`), and by `rank = 6` (`z = 4.22`) empirical null probability reaches `0.724`.
+Under the theoretical null, officer 202 has a local rate of 0.00016 and looks almost certainly biased. Under the empirical null, the same officer's rate is 0.211, just outside the cutoff.
+
+### Exercise 5
+
+Replace the code in that chunk so that it loads `DTI` from **CASIdata** and prints it as a tibble. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: empirical-nulls-on-nypd-stops-and-spatial-dti-relevance-5
+#| echo: false
+learnr2::question(
+  "Replace the code in that chunk so that it loads DTI from CASIdata and prints it as a tibble. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: empirical-nulls-on-nypd-stops-and-spatial-dti-relevance-5-answer
+#| echo: true
+data(DTI, package = "CASIdata")
+as_tibble(DTI)
+```
+
+###
+
+Each of the 15,443 rows is a brain voxel at position `x`, `y`, `z`, with a `Zscore` comparing 6 dyslexic children with 6 controls. `x` runs from the back of the brain to the front.
 
 ### Exercise 6
 
-Even with an empirical null, empirical Bayes testing still assumes all $N$ cases belong in one shared reference pool—an assumption Efron calls the problem of *relevance*. Replace the code in your working chunk to load `DTI` from **CASIdata** (`data(DTI, package = "CASIdata")`) and print `as_tibble(DTI)`. Render.
+Replace the code to summarize `Zscore` in three regions along `x`: 50 or less, between 50 and 70, and 70 or more. Show each region's voxel count, mean, median, standard deviation, 84th percentile, and count above 3. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -834,7 +811,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: empirical-nulls-on-nypd-stops-and-spatial-dti-relevance-6
 #| echo: false
 learnr2::question(
-  "Even with an empirical null, empirical Bayes testing still assumes all N cases belong in one shared reference pool---an assumption Efron calls the problem of relevance. Replace the code in your working chunk to load DTI from CASIdata (data(DTI, package = \"CASIdata\")) and print as_tibble(DTI). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code to summarize Zscore in three regions along x: 50 or less, between 50 and 70, and 70 or more. Show each region's voxel count, mean, median, standard deviation, 84th percentile, and count above 3. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -844,35 +821,6 @@ learnr2::question(
 
 ```{r}
 #| label: empirical-nulls-on-nypd-stops-and-spatial-dti-relevance-6-answer
-#| echo: true
-data(DTI, package = "CASIdata")
-as_tibble(DTI)
-```
-
-###
-
-Recorded across `15,443` three-dimensional brain voxels `(x, y, z)`, `DTI` compares white-matter fluid diffusion between `6` dyslexic children and `6` normal controls using normal-calibrated `Zscore` values, where `x` (`13` to `85`) measures back-to-front distance, `y` (`13` to `67`) left-to-right position, and `z` (`24` to `43`) bottom-to-top slice height.
-
-### Exercise 7
-
-Summarize `DTI` across three back-to-front `x` regions—`"Posterior (x <= 50)"`, `"Anterior Wave (50 < x < 70)"`, and `"Frontal Pole (x >= 70)"`—displaying `x_region`, `voxels`, `mean_Z`, `median_Z`, `sd_Z`, `q84_Z` (`84`th percentile of `Zscore`), and `voxels_gt_3` (count with `Zscore > 3`), with continuous summaries rounded to `2` decimal places. Render.
-
-In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
-
-```{r}
-#| label: empirical-nulls-on-nypd-stops-and-spatial-dti-relevance-7
-#| echo: false
-learnr2::question(
-  "Summarize DTI across three back-to-front x regions---\"Posterior (x <= 50)\", \"Anterior Wave (50 < x < 70)\", and \"Frontal Pole (x >= 70)\"---displaying x_region, voxels, mean_Z, median_Z, sd_Z, q84_Z (84th percentile of Zscore), and voxels_gt_3 (count with Zscore > 3), with continuous summaries rounded to 2 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
-  type = "reflection",
-  show_text = FALSE
-)
-```
-
-###
-
-```{r}
-#| label: empirical-nulls-on-nypd-stops-and-spatial-dti-relevance-7-answer
 #| echo: true
 data(DTI, package = "CASIdata")
 as_tibble(DTI) |>
@@ -896,19 +844,19 @@ as_tibble(DTI) |>
 
 ###
 
-Inside the `4,653`-voxel anterior wave (`50 < x < 70`), the entire `Zscore` distribution shifts upward (`median_Z = 0.27` vs `-0.28` posteriorly, `sd_Z = 1.28` vs `1.02`, `q84_Z = 1.65`), concentrating `181` of the brain's `201` raw `Zscore > 3` voxels inside a single anatomical band.
+Scores in the middle band, between 50 and 70, sit higher and spread wider than elsewhere. That band holds 181 of the 201 voxels with scores above 3.
 
-### Exercise 8
+### Exercise 7
 
-Test how spatial conditioning changes `DTI` discoveries by comparing pooled whole-brain empirical-null **locfdr** (`plot = 0`) against subset-specific **locfdr** fits inside four regions: `"Whole Brain"` (`15,443` voxels), `"Anterior (50 < x < 70)"` (`4,653` voxels), `"Posterior (x <= 50)"` (`7,996` voxels), and `"Upper Slices (z >= 38)"` (`5,796` vertical top-slice voxels). Display `region`, `voxels`, subset MLE `delta_0` and `sigma_0` (rounded to `3` decimal places), `pooled_n` (positive-tail voxels in that region flagged by the whole-brain fit at `fdr <= 0.20`), `local_n` (positive-tail voxels flagged when **locfdr** is fit on that subset alone), and `cut_Z` (subset cutoff `Zscore`, rounded to `2` decimal places). Render.
+Replace the code to compare a **locfdr** fit on the whole brain with separate fits on three regions: `x` between 50 and 70, `x` of 50 or less, and `z` of 38 or more. Show how many positive voxels each approach flags in each region. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
 ```{r}
-#| label: empirical-nulls-on-nypd-stops-and-spatial-dti-relevance-8
+#| label: empirical-nulls-on-nypd-stops-and-spatial-dti-relevance-7
 #| echo: false
 learnr2::question(
-  "Test how spatial conditioning changes DTI discoveries by comparing pooled whole-brain empirical-null locfdr (plot = 0) against subset-specific locfdr fits inside four regions: \"Whole Brain\" (15,443 voxels), \"Anterior (50 < x < 70)\" (4,653 voxels), \"Posterior (x <= 50)\" (7,996 voxels), and \"Upper Slices (z >= 38)\" (5,796 vertical top-slice voxels). Display region, voxels, subset MLE delta_0 and sigma_0 (rounded to 3 decimal places), pooled_n (positive-tail voxels in that region flagged by the whole-brain fit at fdr <= 0.20), local_n (positive-tail voxels flagged when locfdr is fit on that subset alone), and cut_Z (subset cutoff Zscore, rounded to 2 decimal places). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code to compare a locfdr fit on the whole brain with separate fits on three regions: x between 50 and 70, x of 50 or less, and z of 38 or more. Show how many positive voxels each approach flags in each region. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -917,7 +865,7 @@ learnr2::question(
 ###
 
 ```{r}
-#| label: empirical-nulls-on-nypd-stops-and-spatial-dti-relevance-8-answer
+#| label: empirical-nulls-on-nypd-stops-and-spatial-dti-relevance-7-answer
 #| echo: true
 data(DTI, package = "CASIdata")
 lf_dti_all <- locfdr(DTI$Zscore, plot = 0)
@@ -947,19 +895,19 @@ list(
 
 ###
 
-Whole-brain pooling (`delta_0 = -0.157`, `sigma_0 = 1.052`) assigns `169` of its `184` positive discoveries (`92%`) to the anterior wave (`cut_Z = 3.05`). Conditioning on the `4,653` anterior peers raises the local null baseline to `delta_0 = +0.160` and `sigma_0 = 1.155`, pushing `cut_Z` up to `3.27` and trimming anterior discoveries by `31%` (`169` down to `117`), because borrowing strength across irrelevant anatomical neighbors understated background variation inside the active region.
+Fitting the middle band on its own raises its null center and spread, cutting its discoveries from 169 to 117. Which cases belong in the same pool, called *relevance*, changes the answer even with an empirical null.
 
-### Exercise 9
+### Exercise 8
 
-Return to `police` (`data(police, package = "CASIdata")`) to verify normal quantile alignment across the central `90%` of officers before building this section's final graphic: compare observed `police$z` quantiles at probabilities `c(0.05, 0.25, 0.50, 0.75, 0.95)` against theoretical $\mathcal{N}(0, 1)$ quantiles and MLE empirical $\mathcal{N}(0.120, 1.393^2)$ quantiles, all rounded to `2` decimal places. Render.
+Replace the code to go back to `police` and compare its quantiles at 0.05, 0.25, 0.50, 0.75, and 0.95 with those of a standard normal and of the empirical null, a normal with mean 0.120 and standard deviation 1.393. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
 ```{r}
-#| label: empirical-nulls-on-nypd-stops-and-spatial-dti-relevance-9
+#| label: empirical-nulls-on-nypd-stops-and-spatial-dti-relevance-8
 #| echo: false
 learnr2::question(
-  "Return to police (data(police, package = \"CASIdata\")) to verify normal quantile alignment across the central 90% of officers before building this section's final graphic: compare observed police$z quantiles at probabilities c(0.05, 0.25, 0.50, 0.75, 0.95) against theoretical N(0, 1) quantiles and MLE empirical N(0.120, 1.393^2) quantiles, all rounded to 2 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code to go back to police and compare its quantiles at 0.05, 0.25, 0.50, 0.75, and 0.95 with those of a standard normal and of the empirical null, a normal with mean 0.120 and standard deviation 1.393. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -968,7 +916,7 @@ learnr2::question(
 ###
 
 ```{r}
-#| label: empirical-nulls-on-nypd-stops-and-spatial-dti-relevance-9-answer
+#| label: empirical-nulls-on-nypd-stops-and-spatial-dti-relevance-8-answer
 #| echo: true
 data(police, package = "CASIdata")
 probs <- c(0.05, 0.25, 0.50, 0.75, 0.95)
@@ -982,19 +930,19 @@ tibble(
 
 ###
 
-Across the `25`th, `50`th, `75`th, and `95`th percentiles, observed NYPD scores (`-0.87, 0.09, 1.07, 2.43`) track the empirical $\mathcal{N}(0.12, 1.39^2)$ quantiles (`-0.82, 0.12, 1.06, 2.41`) to within `0.05` units while overshooting $\mathcal{N}(0, 1)$ (`1.64` at the `95`th percentile) by nearly `0.8` standard deviations.
+The observed quantiles match the empirical null to within 0.05. At the 95th percentile they sit near 2.4, far above the 1.64 of a standard normal.
 
-### Exercise 10
+### Exercise 9
 
-Make a rough histogram (`binwidth = 0.4`) of `z` across all `2,748` officers in `police`, overlaying the scaled theoretical $\mathcal{N}(0, 1)$ expected count curve (`2748 * 0.4 * dnorm(x)`) in red and the scaled MLE empirical null curve (`2748 * 0.4 * pi_0 * dnorm(x, delta_0, sigma_0)`) in blue. Render.
+Replace the code with a rough histogram of `z` for all 2,748 officers, with bins 0.4 wide. Overlay the expected counts under the theoretical null in red and under the empirical null in blue. Render.
 
 Take a screenshot of the plot in your rendered page and paste it below.
 
 ```{r}
-#| label: empirical-nulls-on-nypd-stops-and-spatial-dti-relevance-10
+#| label: empirical-nulls-on-nypd-stops-and-spatial-dti-relevance-9
 #| echo: false
 learnr2::question(
-  "Make a rough histogram (binwidth = 0.4) of z across all 2,748 officers in police, overlaying the scaled theoretical N(0, 1) expected count curve (2748 * 0.4 * dnorm(x)) in red and the scaled MLE empirical null curve (2748 * 0.4 * pi_0 * dnorm(x, delta_0, sigma_0)) in blue. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  "Replace the code with a rough histogram of z for all 2,748 officers, with bins 0.4 wide. Overlay the expected counts under the theoretical null in red and under the empirical null in blue. Render. Take a screenshot of the plot in your rendered page and paste it below.",
   type = "reflection",
   allow_image = TRUE,
   allow_text = FALSE,
@@ -1005,7 +953,7 @@ learnr2::question(
 ###
 
 ```{r}
-#| label: empirical-nulls-on-nypd-stops-and-spatial-dti-relevance-10-answer
+#| label: empirical-nulls-on-nypd-stops-and-spatial-dti-relevance-9-answer
 #| echo: true
 #| fig-alt: "Histogram of racial-bias z-scores (-10.6 to 7.0, binwidth 0.4) across 2,748 NYPD officers overlaid with a tall narrow red N(0, 1) curve peaking near 439 and a wider blue MLE empirical null curve peaking near 310. The observed bars peak around 297 near zero and follow the wider blue empirical curve closely across both shoulders."
 data(police, package = "CASIdata")
@@ -1025,19 +973,19 @@ as_tibble(police) |>
 
 ###
 
-Just like the leukemia *t*-histogram in Chapter 1, the textbook $\mathcal{N}(0, 1)$ curve towers at `438.5` officers per bin while the actual central bars top out at `297` and spill broadly across `[-4, 4]`, tracking the blue empirical $\mathcal{N}(0.12, 1.39^2)$ bell curve instead.
+The standard normal curve peaks at about 439 officers per bin, but the tallest bar holds only 297. The bars follow the wider blue curve instead.
 
-### Exercise 11
+### Exercise 10
 
-Polish that NYPD `police` histogram on `z` between `-7` and `7.5` (`binwidth = 0.4`) into a finished `theme_minimal()` graphic with the legend on top, comparing `"Theoretical Null N(0, 1)"` and `"MLE Empirical Null N(0.12, 1.39^2)"` alongside dashed vertical lines and text annotations at their positive `fdr <= 0.20` cutoffs (`z = 2.56` with `110` officers versus `z = 5.40` with `3` officers), plus a title, takeaway subtitle, readable axis labels, and source caption (`2,746` of `2,748` officers inside `[-7, 7.5]`, `2` below `-7`). Render.
+Improve the plot. Keep scores between -7 and 7.5, put the legend on top, and mark each null's positive cutoff, 2.56 and 5.40, with a dashed line and a note giving the number of officers flagged. Add a title, a subtitle that states the main finding, axis labels, a source caption, and a minimal theme. Render.
 
 Take a screenshot of the plot in your rendered page and paste it below.
 
 ```{r}
-#| label: empirical-nulls-on-nypd-stops-and-spatial-dti-relevance-11
+#| label: empirical-nulls-on-nypd-stops-and-spatial-dti-relevance-10
 #| echo: false
 learnr2::question(
-  "Polish that NYPD police histogram on z between -7 and 7.5 (binwidth = 0.4) into a finished theme_minimal() graphic with the legend on top, comparing \"Theoretical Null N(0, 1)\" and \"MLE Empirical Null N(0.12, 1.39^2)\" alongside dashed vertical lines and text annotations at their positive fdr <= 0.20 cutoffs (z = 2.56 with 110 officers versus z = 5.40 with 3 officers), plus a title, takeaway subtitle, readable axis labels, and source caption (2,746 of 2,748 officers inside [-7, 7.5], 2 below -7). Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  "Improve the plot. Keep scores between -7 and 7.5, put the legend on top, and mark each null's positive cutoff, 2.56 and 5.40, with a dashed line and a note giving the number of officers flagged. Add a title, a subtitle that states the main finding, axis labels, a source caption, and a minimal theme. Render. Take a screenshot of the plot in your rendered page and paste it below.",
   type = "reflection",
   allow_image = TRUE,
   allow_text = FALSE,
@@ -1048,7 +996,7 @@ learnr2::question(
 ###
 
 ```{r}
-#| label: empirical-nulls-on-nypd-stops-and-spatial-dti-relevance-11-answer
+#| label: empirical-nulls-on-nypd-stops-and-spatial-dti-relevance-10-answer
 #| echo: true
 #| fig-alt: "Histogram of logistic-regression racial-bias z-scores between -7 and 7.5 across 2,746 of 2,748 NYPD officers (binwidth 0.4), overlaid with a tall red Theoretical Null N(0, 1) curve and a wider blue MLE Empirical Null N(0.12, 1.39^2) curve matching the central bars. Dashed red and blue vertical lines mark the positive fdr <= 0.20 thresholds at z = 2.56 (110 officers) and z = 5.40 (3 officers with z >= 5.70)."
 data(police, package = "CASIdata")
@@ -1095,17 +1043,17 @@ as_tibble(police) |>
 
 ###
 
-Judging outlying cases relative to the observed dispersion of the central majority ($\hat{\sigma}_0 = 1.39$) carries a statistical cost—estimating $(\hat{\delta}_0, \hat{\sigma}_0, \hat{\pi}_0)$ adds variance to $\widehat{\text{fdr}}(z)$—yet prevents hundreds of false accusations when unobserved confounders invalidate $\mathcal{N}(0, 1)$.
+Estimating the empirical null adds some noise to each local rate. That cost is small next to the false accusations that a wrong null would produce.
 
-### Exercise 12
+### Exercise 11
 
-Describe out loud what your finished NYPD officer *z*-score graphic shows.
+Describe what this graphic shows.
 
 ```{r}
-#| label: empirical-nulls-on-nypd-stops-and-spatial-dti-relevance-12
+#| label: empirical-nulls-on-nypd-stops-and-spatial-dti-relevance-11
 #| echo: false
 learnr2::question(
-  "Describe out loud what your finished NYPD officer z-score graphic shows.",
+  "Describe what this graphic shows.",
   type = "reflection",
   allow_audio = TRUE,
   allow_text = FALSE,
@@ -1116,15 +1064,15 @@ learnr2::question(
 
 ###
 
-The histogram displays logistic-regression racial-bias `z`-scores between `-7` and `7.5` for `2,746` of the `2,748` NYPD officers, overlaid with the tall red theoretical $\mathcal{N}(0, 1)$ curve and the wider blue MLE empirical $\mathcal{N}(0.12, 1.39^2)$ curve that closely fits the observed center. Switching from the theoretical null cutoff at `z = 2.56` to the empirical null cutoff at `z = 5.40` reduces positive `fdr <= 0.20` flags from `110` officers down to `3` extreme officers above `z = 5.70`.
+The histogram shows the bias scores of 2,746 officers, with a tall, narrow standard normal curve and a wider empirical null curve that fits the bars. Switching to the empirical null cuts the officers flagged in the positive tail from 110 to 3.
 
 ###
 
-Large-scale false-discovery methodology blurs the classical boundary between estimation and hypothesis testing: with thousands of parallel cases, the analyst estimates $\hat{\pi}_0$, $\hat{f}_0(z)$, and $\hat{f}(z)$ from the ensemble itself before judging any individual discovery.
+With thousands of cases, the analyst estimates the null and its share from the data before judging any single case. Large-scale testing blurs the line between estimation and hypothesis testing.
 
 ## Summary
 
-This tutorial covered "Chapter 15: Large-Scale Hypothesis Testing and False-Discovery Rates" from [*Computer Age Statistical Inference: Algorithms, Evidence, and Data Science*](https://hastie.su.domains/CASI/) by Bradley Efron and Trevor Hastie. You have learned how Benjamini-Hochberg false-discovery control and empirical Bayes local false-discovery rates screen thousands of simultaneous hypotheses across `6,033` prostate microarray genes, `2,748` NYPD pedestrian-stop scores, and `15,443` brain-imaging voxels.
+This tutorial covered "Chapter 15: Large-Scale Hypothesis Testing and False-Discovery Rates" from [*Computer Age Statistical Inference: Algorithms, Evidence, and Data Science*](https://hastie.su.domains/CASI/) by Bradley Efron and Trevor Hastie. You flagged prostate genes with Benjamini-Hochberg and local false-discovery rates, and replaced the textbook null with an empirical one for NYPD officers and brain voxels.
 
 For deeper background on the methods introduced in this chapter, read Yoav Benjamini and Yosef Hochberg's [*Controlling the False Discovery Rate: A Practical and Powerful Approach to Multiple Testing*](https://doi.org/10.1111/j.2517-6161.1995.tb02031.x) in the *Journal of the Royal Statistical Society: Series B* and Bradley Efron's [*Large-Scale Simultaneous Hypothesis Testing: The Choice of a Null Hypothesis*](https://doi.org/10.1198/016214504000000089) in the *Journal of the American Statistical Association*.
 
@@ -1150,7 +1098,7 @@ Your answer should look like `https://github.com/your-github-username/large-scal
 
 ###
 
-Your completed page brings together two pillars of twenty-first-century screening: comparing local `fdr(z)` against tail-area `Fdr(z)` across `6,033` prostate genes, and replacing fragile theoretical $\mathcal{N}(0, 1)$ nulls with empirical nulls on `2,748` NYPD stop scores.
+Your page compares local and tail-area false-discovery rates on 6,033 genes, and shows an empirical null replacing the textbook null for 2,748 officers.
 
 ### Exercise 2
 
@@ -1178,7 +1126,7 @@ Your answer should look like `https://your-github-username.github.io/large-scale
 
 ###
 
-Just as James-Stein shrinkage began with a frequentist risk theorem and found its enduring explanation through empirical Bayes borrowing of strength, false-discovery rates unite frequentist error control with Bayesian posterior reasoning across thousands of parallel tests.
+Like James-Stein estimation, false-discovery rates have both a frequentist reading and an empirical Bayes reading. Both come from pooling thousands of parallel cases.
 
 ## Your Answers
 

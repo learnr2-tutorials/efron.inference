@@ -34,9 +34,7 @@ learnr2::student_info()
 
 ## Introduction
 
-This tutorial covers Chapter 7: James-Stein Estimation and Ridge Regression from [*Computer Age Statistical Inference: Algorithms, Evidence, and Data Science*](https://hastie.su.domains/CASI/) by Bradley Efron and Trevor Hastie. You will learn how deliberate shrinkage toward a central target lowers total squared error across multiple parameters by predicting `1970` Major League batting averages with the James-Stein rule and stabilizing collinear clinical slopes in `diabetes` with ridge regression.
-
-Open this tutorial in Chrome or Edge so voice recording works.
+This tutorial covers Chapter 7: James-Stein Estimation and Ridge Regression from [*Computer Age Statistical Inference: Algorithms, Evidence, and Data Science*](https://hastie.su.domains/CASI/) by Bradley Efron and Trevor Hastie. You will shrink early-season batting averages toward their mean with the James-Stein rule, and steady correlated regression slopes with ridge regression. Open this tutorial in Chrome or Edge, so that its voice questions work.
 
 ### Exercise 1
 
@@ -74,7 +72,7 @@ analysis_files
 
 ###
 
-Maximum likelihood estimation shines on one or two isolated parameters because it delivers nearly unbiased estimates near the Cramér-Rao variance floor. When many parameters are estimated simultaneously, insisting on zero bias inflates combined sampling noise and makes the raw maximum likelihood vector inadmissible under total squared error.
+Maximum likelihood works well for one or two parameters, giving estimates that are nearly unbiased. When many parameters are estimated at once, insisting on zero bias lets their noise add up, and shrinkage can do better in total squared error.
 
 ### Exercise 2
 
@@ -105,15 +103,15 @@ library(scales)
 
 ###
 
-Loading **tidyverse** attaches **[dplyr](https://dplyr.tidyverse.org/)**, **[tidyr](https://tidyr.tidyverse.org/)**, **[purrr](https://purrr.tidyverse.org/)**, and **[ggplot2](https://ggplot2.tidyverse.org/)**, while **glmnet** fits penalized regression paths, **broom** tidies model summaries, and **scales** formats plot ticks cleanly. Because **CASIdata** ships without lazy-loaded objects, we load `baseball` and `diabetes` explicitly with `data(..., package = "CASIdata")`.
+**glmnet** fits penalized regressions such as ridge, and **broom** turns model output into tidy tibbles. **CASIdata** does not load its datasets automatically, so each one is loaded by name before use.
 
 ## Stein's paradox on 1970 baseball batting averages
 
-Early-season batting averages swing sharply over a hitter's first `90` plate appearances, tempting fans to evaluate each batter solely on his own hits. This section uses all `18` batters in `baseball` from **CASIdata** to measure how pooling indirect evidence across players cuts rest-of-season prediction error and where shrinkage hurts an outlier star like Roberto Clemente.
+Batting averages after 90 at-bats bounce around a lot. This section uses the 18 batters in `baseball` from **CASIdata** to show that pooling the players lowers prediction error, and that it can hurt a star like Roberto Clemente.
 
 ### Exercise 1
 
-Add a new chunk to `analysis.qmd` that loads `baseball` with `data(baseball, package = "CASIdata")` and prints all `18` rows as a tibble. Render.
+Add a new chunk that loads `baseball` from **CASIdata** and prints all 18 rows. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -121,7 +119,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: stein-s-paradox-on-1970-baseball-batting-averages-1
 #| echo: false
 learnr2::question(
-  "Add a new chunk to analysis.qmd that loads baseball with data(baseball, package = \"CASIdata\") and prints all 18 rows as a tibble. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Add a new chunk that loads baseball from CASIdata and prints all 18 rows. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -139,11 +137,11 @@ as_tibble(baseball) |>
 
 ###
 
-Each row pairs a batter's early-season `MLE` over `90` tries (`Player 1` leads at `0.345`, `Player 2` is Hall of Famer Roberto Clemente at `0.333`, and `Player 18` sits at `0.145`) with `TRUTH` over the remaining `~370` at-bats of `1970`. To form these `90`-at-bat `MLE` proportions, Efron and Hastie augmented Efron and Morris's (1975) original `45`-at-bat opening table—where Clemente hit `0.400`—with `45` binomial draws from `TRUTH`.
+Each row is one batter. `MLE` is his average over his first 90 at-bats of 1970, and `TRUTH` is his average over the rest of the season.
 
 ### Exercise 2
 
-Replace the code in that chunk to summarize `baseball` with `n_players`, `mean_mle`, `sd_mle`, `min_mle`, `max_mle`, `mean_truth`, `sd_truth`, `min_truth`, and `max_truth` rounded to `3` decimal places. Render.
+Replace the code in that chunk so that it summarizes `MLE` and `TRUTH` across the players: the number of players, and each column's mean, standard deviation, minimum, and maximum. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -151,7 +149,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: stein-s-paradox-on-1970-baseball-batting-averages-2
 #| echo: false
 learnr2::question(
-  "Replace the code in that chunk to summarize baseball with n_players, mean_mle, sd_mle, min_mle, max_mle, mean_truth, sd_truth, min_truth, and max_truth rounded to 3 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code in that chunk so that it summarizes MLE and TRUTH across the players: the number of players, and each column's mean, standard deviation, minimum, and maximum. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -179,11 +177,11 @@ as_tibble(baseball) |>
 
 ###
 
-Observed `MLE` averages span `200` percentage points from `0.145` to `0.345` (`SD = 0.053` around `0.254`), whereas rest-of-season `TRUTH` spans a tighter `0.200` to `0.346` band (`SD = 0.038` around `0.265`). Because binomial noise over `90` tries adds variance $\sigma_0^2 = \bar{p}(1 - \bar{p}) / 90 = 0.046^2$ on top of true talent differences, raw `MLE` values are systematically overdispersed.
+The early averages have a standard deviation of 0.053, against 0.038 for the rest of the season. Over only 90 at-bats, luck adds spread on top of real differences in skill.
 
 ### Exercise 3
 
-Compute three shrinkage estimators across all `18` players: normal-scale James-Stein (`js_norm`, shrinking `MLE` toward `mean(MLE)` by $\widehat{B} = 1 - 15\sigma_0^2 / \sum (p_i - \bar{p})^2$), variance-stabilized arcsine James-Stein (`js_arc`, applying $x_i = 2\sqrt{90.5}\arcsin\sqrt{(90 p_i + 0.375)/90.75}$, shrinking $x_i$ with unit variance $\widehat{B} = 1 - 15 / \sum (x_i - \bar{x})^2$, and inverting back to proportions), and limited-translation James-Stein (`js_ltd`, clamping `js_norm` within `±1` binomial `SD` $\sigma_0$ of `MLE`). Display `Player`, `MLE`, `TRUTH`, `js_norm`, `js_arc`, and `js_ltd` rounded to `3` decimals for extreme hitters `Player 1`, `2`, `3`, `17`, and `18`. Render.
+Replace the code to shrink each player's `MLE` toward the overall mean in three ways: plain James-Stein, James-Stein on an arcsine scale, and James-Stein with each move capped at one binomial standard deviation. Show Players 1, 2, 3, 17, and 18. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -191,7 +189,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: stein-s-paradox-on-1970-baseball-batting-averages-3
 #| echo: false
 learnr2::question(
-  "Compute three shrinkage estimators across all 18 players: normal-scale James-Stein (js_norm, shrinking MLE toward mean(MLE) by B_hat = 1 - 15 * sigma0^2 / sum((p_i - p_bar)^2)), variance-stabilized arcsine James-Stein (js_arc, applying x_i = 2 * sqrt(90.5) * asin(sqrt((90 * p_i + 0.375) / 90.75)), shrinking x_i with unit variance B_hat = 1 - 15 / sum((x_i - x_bar)^2), and inverting back to proportions), and limited-translation James-Stein (js_ltd, clamping js_norm within +/-1 binomial SD sigma0 of MLE). Display Player, MLE, TRUTH, js_norm, js_arc, and js_ltd rounded to 3 decimals for extreme hitters Player 1, 2, 3, 17, and 18. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code to shrink each player's MLE toward the overall mean in three ways: plain James-Stein, James-Stein on an arcsine scale, and James-Stein with each move capped at one binomial standard deviation. Show Players 1, 2, 3, 17, and 18. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -223,11 +221,11 @@ bb |>
 
 ###
 
-Normal-approximation shrinkage ($\widehat{B} = 0.342$) and Freeman-Tukey arcsine shrinkage ($\widehat{B} = 0.345$) differ by at most `0.003`, pulling `Player 1` from `0.345` to `0.285` (`0.283` arcsine) near his `0.298` `TRUTH` and lifting `Player 18` from `0.145` to `0.216` (`0.213` arcsine) near `0.200`. Capping shifts at `±0.046` (`1` binomial `SD`) stops `js_ltd` at `0.287` for Clemente (`Player 2`, `TRUTH = 0.346`) and `0.191` for `Player 18`.
+Shrinkage pulls Player 1 down from 0.345 to 0.285, much closer to his rest-of-season average. The plain and arcsine versions barely differ.
 
 ### Exercise 4
 
-Compare predictive accuracy across all `18` players for five rules—`"MLE (First 90 At-Bats)"`, `"Grand Mean (Null)"`, `"James-Stein (Arcsine)"`, `"James-Stein (Normal)"`, and `"Limited-Translation JS (1 SD)"`—printing `estimator`, `total_sq_error` ($\sum (\hat{p}_i - \text{TRUTH}_i)^2$ rounded to `4` decimals), `rmse` (rounded to `4` decimals), and `mse_reduction_pct` ($100 \times (1 - \text{SSE} / \text{SSE}_{\text{MLE}})$ rounded to `1` decimal). Render.
+Replace the code with a table comparing five ways to predict each player's `TRUTH`: the `MLE`, the grand mean, and the three James-Stein estimates. Show each method's total squared error, root mean squared error, and percent reduction from the `MLE`. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -235,7 +233,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: stein-s-paradox-on-1970-baseball-batting-averages-4
 #| echo: false
 learnr2::question(
-  "Compare predictive accuracy across all 18 players for five rules---\"MLE (First 90 At-Bats)\", \"Grand Mean (Null)\", \"James-Stein (Arcsine)\", \"James-Stein (Normal)\", and \"Limited-Translation JS (1 SD)\"---printing estimator, total_sq_error (sum of squared errors against TRUTH rounded to 4 decimals), rmse (rounded to 4 decimals), and mse_reduction_pct (percent reduction vs MLE rounded to 1 decimal). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code with a table comparing five ways to predict each player's TRUTH: the MLE, the grand mean, and the three James-Stein estimates. Show each method's total squared error, root mean squared error, and percent reduction from the MLE. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -284,44 +282,19 @@ tibble(
 
 ###
 
-Raw `MLE` incurs `0.0425` total squared error (`RMSE = 0.0486`), nearly double the arcsine James-Stein total of `0.0219` (`48.6%` error reduction) and normal James-Stein total of `0.0213` (`50.0%` reduction), while `1`-SD limited translation wins outright at `0.0201` (`52.7%` reduction). Even predicting the `0.254` grand mean for every batter (`0.0266`) beats raw `MLE` by `37.4%`—and on Efron and Morris's noisier `45`-at-bat table, James-Stein cut `MLE` squared error by `3.5x`.
+The `MLE` has a total squared error of 0.0425, about twice that of either James-Stein estimate. Even guessing the grand mean for every player beats the `MLE`.
 
 ### Exercise 5
 
-Record a spoken explanation describing what that five-estimator error comparison table shows across the `18` Major League batters.
+Replace the code with a simulation, 2,000 runs with `set.seed(1)`, of true means with variance 0.25 observed with noise of variance 1. For N of 2, 3, 5, 10, and 18, compare the total squared error of the `MLE`, of shrinkage toward zero, and of shrinkage toward the mean. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
 ```{r}
 #| label: stein-s-paradox-on-1970-baseball-batting-averages-5
 #| echo: false
 learnr2::question(
-  "Record a spoken explanation describing what that five-estimator error comparison table shows across the 18 Major League batters.",
-  type = "reflection",
-  allow_audio = TRUE,
-  allow_text = FALSE,
-  max_seconds = 45,
-  show_text = FALSE
-)
-```
-
-###
-
-Across all `18` batters, unshrunk `MLE` has the worst total squared error at `0.0425` (`RMSE = 0.0486`), and even assigning every player the `0.254` grand mean lowers squared error by `37.4%` to `0.0266`. Arcsine and normal James-Stein cut total squared error nearly in half (`0.0219` and `0.0213`), and clamping shifts at `1` standard deviation (`Limited-Translation JS`) achieves the lowest squared error of `0.0201`, a `52.7%` reduction.
-
-###
-
-Notice how empirical Bayes shrinkage bridges classical estimation and hypothesis testing: `MLE` assumes zero relationship among the `18` batters, the `Grand Mean` enforces the null hypothesis of identical batting talent, and $\widehat{B} = 0.342$ lets the data choose a continuous compromise between them.
-
-### Exercise 6
-
-Test how dimension $N$ governs Willard James and Charles Stein's (1961) theorem via `2,000` Monte Carlo replications (`set.seed(1)`) under the Gaussian hierarchy $\mu_i \sim \mathcal{N}(0, 0.25)$ and $x_i \mid \mu_i \sim \mathcal{N}(\mu_i, 1)$ across `N = c(2, 3, 5, 10, 18)`. Compare `MLE` ($x$) against positive-part origin shrinkage ($\max(0, 1 - (N - 2)/\sum x_i^2) x$) and positive-part grand-mean shrinkage ($\bar{x} + \max(0, 1 - (N - 3)/\sum (x_i - \bar{x})^2)(x - \bar{x})$), displaying `N`, `mle_risk`, `js_origin_risk`, `js_mean_risk`, `oracle_bayes_risk` ($N \cdot B$ with $B = 0.20$), and `mle_to_js_ratio` (`mle_risk / js_mean_risk`), rounded to `2` decimals. Render.
-
-In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
-
-```{r}
-#| label: stein-s-paradox-on-1970-baseball-batting-averages-6
-#| echo: false
-learnr2::question(
-  "Test how dimension N governs Willard James and Charles Stein's (1961) theorem via 2,000 Monte Carlo replications (set.seed(1)) under the Gaussian hierarchy mu_i ~ N(0, 0.25) and x_i | mu_i ~ N(mu_i, 1) across N = c(2, 3, 5, 10, 18). Compare MLE (x) against positive-part origin shrinkage (max(0, 1 - (N - 2) / sum(x^2)) * x) and positive-part grand-mean shrinkage (x_bar + max(0, 1 - (N - 3) / sum((x - x_bar)^2)) * (x - x_bar)), displaying N, mle_risk, js_origin_risk, js_mean_risk, oracle_bayes_risk (N * B with B = 0.20), and mle_to_js_ratio (mle_risk / js_mean_risk), rounded to 2 decimals. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code with a simulation, 2,000 runs with set.seed(1), of true means with variance 0.25 observed with noise of variance 1. For N of 2, 3, 5, 10, and 18, compare the total squared error of the MLE, of shrinkage toward zero, and of shrinkage toward the mean. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -330,7 +303,7 @@ learnr2::question(
 ###
 
 ```{r}
-#| label: stein-s-paradox-on-1970-baseball-batting-averages-6-answer
+#| label: stein-s-paradox-on-1970-baseball-batting-averages-5-answer
 #| echo: true
 set.seed(1)
 A_prior <- 0.25
@@ -360,17 +333,17 @@ map_dfr(c(2, 3, 5, 10, 18), function(k) {
 
 ###
 
-Shrinking toward zero beats `MLE` starting at `N = 3` (`1.77` vs `2.88`), whereas estimating the grand mean $\bar{x}$ consumes one degree of freedom ($S \sim (A + 1)\chi^2_{N - 1}$) so grand-mean James-Stein activates only at $N \ge 4$, cutting total risk by `3.29x` at `N = 18` (`18.20` down to `5.53`, right near the `NB + 3(1 - B) = 6.00` raw-JS bound). Crucially, James and Stein proved frequentist inadmissibility $\mathbb{E}\|\widehat{\mu}^{\text{JS}} - \mu\|^2 < N$ for *every* fixed vector $\mu \in \mathbb{R}^N$ once $N \ge 4$, even when the $N$ coordinates represent unrelated quantities.
+At N = 18, shrinking toward the mean cuts total risk from 18.20 to 5.53. With four or more means, James and Stein proved that this beats the `MLE` whatever the true means are, even unrelated ones.
 
-### Exercise 7
+### Exercise 6
 
-In your own words, restate Stein's paradox from the recent knowledge drops, including when James-Stein estimation dominates `MLE` in total squared error and why dimension thresholds $N \ge 3$ (toward zero) and $N \ge 4$ (toward the grand mean) arise.
+In your own words, what does Stein's paradox say?
 
 ```{r}
-#| label: stein-s-paradox-on-1970-baseball-batting-averages-7
+#| label: stein-s-paradox-on-1970-baseball-batting-averages-6
 #| echo: false
 learnr2::question(
-  "In your own words, restate Stein's paradox from the recent knowledge drops, including when James-Stein estimation dominates MLE in total squared error and why dimension thresholds N >= 3 (toward zero) and N >= 4 (toward the grand mean) arise.",
+  "In your own words, what does Stein's paradox say?",
   type = "reflection",
   allow_audio = TRUE,
   allow_text = FALSE,
@@ -381,23 +354,23 @@ learnr2::question(
 
 ###
 
-Stein's paradox states that for independent Gaussian observations $x_i \sim \mathcal{N}(\mu_i, 1)$, the raw maximum likelihood vector $x$ is inadmissible in total squared error for every possible parameter vector $\mu$ whenever $N \ge 3$ when shrinking toward zero, or $N \ge 4$ when shrinking toward the sample grand mean $\bar{x}$, which uses up one degree of freedom. Even if the parameters have no prior connection, pooling their sum of squares removes aggregate sampling overdispersion and lowers expected total error—at `N = 18` under `A = 0.25`, cutting risk more than threefold from `18.20` to `5.53`.
+When four or more means are estimated together, shrinking each estimate toward their overall mean gives a lower total squared error than the `MLE`. This holds whatever the true means are, even if they have nothing to do with each other.
 
 ###
 
-That result shocked mid-century frequentists because it defeated `MLE` on its own home turf—normal observations under squared-error loss—yet left an unsettling question about individual coordinates when one player truly stands apart from the crowd.
+The result surprised statisticians because it beats the `MLE` where the `MLE` was thought to be best, with normal data and squared-error loss. The gain is in the total, so one unusual player can still lose.
 
-### Exercise 8
+### Exercise 7
 
-Audit that individual-player risk by running `1,000` simulated `90`-at-bat starts (`set.seed(1)`) drawn as `rbinom(18, size = 90, prob = TRUTH) / 90` from the `18` `TRUTH` values in `baseball`. Apply positive-part normal James-Stein (`js`) and `1`-SD limited translation (`js1`), and display `Player`, `MLE`, `TRUTH`, `rms_mle`, `rms_js`, `rms_js1` (rounded to `3` decimals), and `js_loses` (`rms_js > rms_mle`) for every losing player plus `Player 1`, `10`, `12`, and `15` for comparison. Render.
+Replace the code with 1,000 simulated 90-at-bat starts (`set.seed(1)`), drawn from each player's `TRUTH`. Find each player's root mean squared error under the `MLE`, James-Stein, and capped James-Stein. Show the players for whom James-Stein loses, plus Players 1, 10, 12, and 15. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
 ```{r}
-#| label: stein-s-paradox-on-1970-baseball-batting-averages-8
+#| label: stein-s-paradox-on-1970-baseball-batting-averages-7
 #| echo: false
 learnr2::question(
-  "Audit that individual-player risk by running 1,000 simulated 90-at-bat starts (set.seed(1)) drawn as rbinom(18, size = 90, prob = TRUTH) / 90 from the 18 TRUTH values in baseball. Apply positive-part normal James-Stein (js) and 1-SD limited translation (js1), and display Player, MLE, TRUTH, rms_mle, rms_js, rms_js1 (rounded to 3 decimals), and js_loses (rms_js > rms_mle) for every losing player plus Player 1, 10, 12, and 15 for comparison. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code with 1,000 simulated 90-at-bat starts (set.seed(1)), drawn from each player's TRUTH. Find each player's root mean squared error under the MLE, James-Stein, and capped James-Stein. Show the players for whom James-Stein loses, plus Players 1, 10, 12, and 15. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -406,7 +379,7 @@ learnr2::question(
 ###
 
 ```{r}
-#| label: stein-s-paradox-on-1970-baseball-batting-averages-8-answer
+#| label: stein-s-paradox-on-1970-baseball-batting-averages-7-answer
 #| echo: true
 data(baseball, package = "CASIdata")
 bb <- as_tibble(baseball)
@@ -437,19 +410,19 @@ bb |>
 
 ###
 
-Summing across all `18` players cuts simulated total MSE in half (`0.0385` for `MLE` down to `0.0191` for `JS` and `0.0194` for `JS1`), cutting `Player 10`'s root-mean-square error from `0.047` to `0.025` near the center of the pack (`TRUTH = 0.264`). At the two extremes, however, pure shrinkage loses on Roberto Clemente (`Player 2`, `TRUTH = 0.346`, `rms_js = 0.053` vs `0.049`) and `Player 18` (`TRUTH = 0.200`, `rms_js = 0.044` vs `0.042`), while `1`-SD limited translation trims both tail losses (`0.051` and `0.043`).
+Across all players, James-Stein halves the total error, but it loses for the two most extreme hitters, Roberto Clemente and Player 18. Capping each move at one standard deviation shrinks those losses.
 
-### Exercise 9
+### Exercise 8
 
-Zoom in on Roberto Clemente (`Player 2`, `TRUTH = 0.346`) across `1,000` simulated `90`-at-bat seasons (`set.seed(1)`) to summarize `estimator = c("MLE", "James-Stein", "Limited-Translation JS (1 SD)")` with `mean_est`, `bias`, `sd_est`, `rmse` (rounded to `3` decimals), and `pct_below_truth` (percentage of simulated estimates below `0.346`, rounded to `1` decimal). Render.
+Replace the code to follow Roberto Clemente (Player 2) through the same 1,000 simulations (`set.seed(1)`). For the `MLE`, James-Stein, and capped James-Stein, show the mean estimate, bias, standard deviation, root mean squared error, and percent of estimates below his `TRUTH` of 0.346. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
 ```{r}
-#| label: stein-s-paradox-on-1970-baseball-batting-averages-9
+#| label: stein-s-paradox-on-1970-baseball-batting-averages-8
 #| echo: false
 learnr2::question(
-  "Zoom in on Roberto Clemente (Player 2, TRUTH = 0.346) across 1,000 simulated 90-at-bat seasons (set.seed(1)) to summarize estimator = c(\"MLE\", \"James-Stein\", \"Limited-Translation JS (1 SD)\") with mean_est, bias, sd_est, rmse (rounded to 3 decimals), and pct_below_truth (percentage of simulated estimates below 0.346, rounded to 1 decimal). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code to follow Roberto Clemente (Player 2) through the same 1,000 simulations (set.seed(1)). For the MLE, James-Stein, and capped James-Stein, show the mean estimate, bias, standard deviation, root mean squared error, and percent of estimates below his TRUTH of 0.346. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -458,7 +431,7 @@ learnr2::question(
 ###
 
 ```{r}
-#| label: stein-s-paradox-on-1970-baseball-batting-averages-9-answer
+#| label: stein-s-paradox-on-1970-baseball-batting-averages-8-answer
 #| echo: true
 data(baseball, package = "CASIdata")
 bb <- as_tibble(baseball)
@@ -485,19 +458,19 @@ tibble(
 
 ###
 
-Pooling a perennial batting champion with `17` ordinary hitters drags Clemente's average prediction down by `43` points (`mean_est = 0.303`, `bias = -0.043`), underpredicting his true `0.346` average in `89.8%` of simulated seasons despite shrinking his `SD` from `0.048` to `0.032`. Indirect evidence raises an inescapable scientific question—"which peers belong in the pool?"—and bounding individual shifts at `1` `SD` (`bias = -0.033`, `rmse = 0.051`) protects standouts when prior domain knowledge is unavailable.
+James-Stein predicts 0.303 for Clemente on average, too low in 89.8% of the simulated seasons. Pooling a star with ordinary hitters pulls him toward them, which raises the question of which players belong in the pool.
 
-### Exercise 10
+### Exercise 9
 
-Build a rough shrinkage plot connecting each of the `18` players' early-season `MLE`, arcsine `JS`, and rest-of-season `TRUTH` batting averages across those three ordered stages on the horizontal axis, coloring `Roberto Clemente (Player 2)` distinctly from the other `17` players. Render.
+Replace the code with a rough plot that connects each player's `MLE`, arcsine James-Stein estimate, and `TRUTH`, in that order along the x-axis, with Roberto Clemente in his own color. Render.
 
 Take a screenshot of the plot in your rendered page and paste it below.
 
 ```{r}
-#| label: stein-s-paradox-on-1970-baseball-batting-averages-10
+#| label: stein-s-paradox-on-1970-baseball-batting-averages-9
 #| echo: false
 learnr2::question(
-  "Build a rough shrinkage plot connecting each of the 18 players' early-season MLE, arcsine JS, and rest-of-season TRUTH batting averages across those three ordered stages on the horizontal axis, coloring Roberto Clemente (Player 2) distinctly from the other 17 players. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  "Replace the code with a rough plot that connects each player's MLE, arcsine James-Stein estimate, and TRUTH, in that order along the x-axis, with Roberto Clemente in his own color. Render. Take a screenshot of the plot in your rendered page and paste it below.",
   type = "reflection",
   allow_image = TRUE,
   allow_text = FALSE,
@@ -508,7 +481,7 @@ learnr2::question(
 ###
 
 ```{r}
-#| label: stein-s-paradox-on-1970-baseball-batting-averages-10-answer
+#| label: stein-s-paradox-on-1970-baseball-batting-averages-9-answer
 #| echo: true
 #| fig-alt: "Line-and-point shrinkage plot across three horizontal stages (MLE, JS, TRUTH) for 18 Major League batters in 1970, with batting averages from 0.145 to 0.346 on the vertical axis. Lines converge steeply from wide MLE spread (0.145 to 0.345) into a tight JS band (0.213 to 0.283), then fan moderately to TRUTH (0.200 to 0.346), with Roberto Clemente highlighted dipping from 0.333 to 0.279 before rebounding to 0.346."
 data(baseball, package = "CASIdata")
@@ -531,19 +504,19 @@ bb |>
 
 ###
 
-Notice the hourglass geometry across the three columns: `JS` compresses the `0.145`–`0.345` `MLE` fan into `0.213`–`0.283`—actually narrower than `TRUTH` (`0.200`–`0.346`) because optimal linear Bayes rules intentionally overshrink variance by factor $A / (A + 1)$ to minimize individual squared error.
+The lines squeeze from the wide spread of `MLE` values into a narrow band of James-Stein estimates, then spread out again at `TRUTH`. The James-Stein band is narrower than the truth, because shrinkage gives up spread to lower each player's error.
 
-### Exercise 11
+### Exercise 10
 
-Polish that `18`-player shrinkage chart into a finished graphic: label the three ordered stages clearly (`"First 90 At-Bats\n(MLE)"`, `"Arcsine Shrinkage\n(James-Stein)"`, `"Rest of Season\n(TRUTH)"`), highlight `Roberto Clemente (.333 -> .279 -> .346)`, `Player 1 (.345 -> .283 -> .298)`, and `Player 18 (.145 -> .213 -> .200)` in distinct colors over subdued grey lines for the other `15` batters, mark the `0.254` grand mean with a dashed horizontal line, format the y-axis to `3` decimals (`label_number(accuracy = 0.001)`), apply `theme_minimal()`, and include a clear title, a takeaway subtitle citing the `48.6%` squared-error reduction (`0.0425` to `0.0219`) and Clemente's overshrinkage, readable labels, and a source caption. Render.
+Improve the plot. Label the three stages, highlight Clemente, Player 1, and Player 18 over grey lines for the others, and mark the 0.254 grand mean with a dashed line. Add a title, a subtitle that states the main finding, a source caption, and a minimal theme. Render.
 
 Take a screenshot of the plot in your rendered page and paste it below.
 
 ```{r}
-#| label: stein-s-paradox-on-1970-baseball-batting-averages-11
+#| label: stein-s-paradox-on-1970-baseball-batting-averages-10
 #| echo: false
 learnr2::question(
-  "Polish that 18-player shrinkage chart into a finished graphic: label the three ordered stages clearly (\"First 90 At-Bats\\n(MLE)\", \"Arcsine Shrinkage\\n(James-Stein)\", \"Rest of Season\\n(TRUTH)\"), highlight Roberto Clemente (.333 -> .279 -> .346), Player 1 (.345 -> .283 -> .298), and Player 18 (.145 -> .213 -> .200) in distinct colors over subdued grey lines for the other 15 batters, mark the 0.254 grand mean with a dashed horizontal line, format the y-axis to 3 decimals (label_number(accuracy = 0.001)), apply theme_minimal(), and include a clear title, a takeaway subtitle citing the 48.6% squared-error reduction (0.0425 to 0.0219) and Clemente's overshrinkage, readable labels, and a source caption. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  "Improve the plot. Label the three stages, highlight Clemente, Player 1, and Player 18 over grey lines for the others, and mark the 0.254 grand mean with a dashed line. Add a title, a subtitle that states the main finding, a source caption, and a minimal theme. Render. Take a screenshot of the plot in your rendered page and paste it below.",
   type = "reflection",
   allow_image = TRUE,
   allow_text = FALSE,
@@ -554,7 +527,7 @@ learnr2::question(
 ###
 
 ```{r}
-#| label: stein-s-paradox-on-1970-baseball-batting-averages-11-answer
+#| label: stein-s-paradox-on-1970-baseball-batting-averages-10-answer
 #| echo: true
 #| fig-alt: "Polished parallel-stage plot of 1970 Major League batting averages across First 90 At-Bats (MLE), Arcsine Shrinkage (James-Stein), and Rest of Season (TRUTH) for 18 batters, with a dashed line at the 0.254 grand mean. Fifteen grey trajectories converge toward 0.254, blue Player 1 drops from 0.345 to 0.283 near his 0.298 truth, green Player 18 rises from 0.145 to 0.213 near his 0.200 truth, and red Roberto Clemente is overshrunk from 0.333 to 0.279 before rebounding to 0.346."
 data(baseball, package = "CASIdata")
@@ -622,17 +595,17 @@ bb |>
 
 ###
 
-Highlighting those three trajectories side by side captures the entire Frequentist-Empirical-Bayes bargain: `Player 1` (`0.345 -> 0.283` vs `0.298`) and `Player 18` (`0.145 -> 0.213` vs `0.200`) regress toward `0.254` right on cue, while Clemente (`0.333 -> 0.279` vs `0.346`) pays the individual bias price that pays for the `48.6%` group gain.
+Player 1 and Player 18 move toward the 0.254 mean and land near their true averages. Clemente is pulled down the same way but then hits far above it, so he pays for the group's gain.
 
-### Exercise 12
+### Exercise 11
 
-Describe out loud what your finished `1970` baseball shrinkage graphic shows.
+Describe what this graphic shows.
 
 ```{r}
-#| label: stein-s-paradox-on-1970-baseball-batting-averages-12
+#| label: stein-s-paradox-on-1970-baseball-batting-averages-11
 #| echo: false
 learnr2::question(
-  "Describe out loud what your finished 1970 baseball shrinkage graphic shows.",
+  "Describe what this graphic shows.",
   type = "reflection",
   allow_audio = TRUE,
   allow_text = FALSE,
@@ -643,13 +616,13 @@ learnr2::question(
 
 ###
 
-The graphic tracks all `18` batters from their first `90`-at-bat `MLE` averages (`0.145` to `0.345`) through arcsine James-Stein shrinkage (`0.213` to `0.283`) to their rest-of-season `TRUTH` (`0.200` to `0.346`) around the dashed `0.254` grand mean. Shrinkage cuts total squared error by `48.6%` (`0.0425` down to `0.0219`), pulling `Player 1` (`0.345` to `0.283`) and `Player 18` (`0.145` to `0.213`) right near their true rest-of-season marks (`0.298` and `0.200`) while overshrinking star hitter Roberto Clemente from `0.333` down to `0.279` compared with his `0.346` truth.
+The graphic follows 18 batters from their early averages, through James-Stein shrinkage, to their rest-of-season averages. Shrinkage cuts total squared error by 48.6%, but it pulls Roberto Clemente down to 0.279 when he went on to hit 0.346.
 
 ###
 
-Notice that `13` distinct `MLE` dots appear on the left because five early-season pairs and triples tie on exact fractions of `90` at-bats (`0.289`, `0.233`, `0.222`, and `0.211`), yet diverge cleanly once rest-of-season `TRUTH` unfolds on the right.
+Only 13 distinct dots appear in the `MLE` column, because some players had the same number of hits in their 90 at-bats. Their lines separate once the rest of the season is played.
 
-### Exercise 13
+### Exercise 12
 
 Commit `analysis.qmd` with the message below, and push.
 
@@ -660,7 +633,7 @@ Analyze James-Stein shrinkage on 1970 baseball averages
 In the bash Terminal, run `git log --oneline -3`. CP/CR.
 
 ```{r}
-#| label: stein-s-paradox-on-1970-baseball-batting-averages-13
+#| label: stein-s-paradox-on-1970-baseball-batting-averages-12
 #| echo: false
 learnr2::question(
   "Commit analysis.qmd with the message below, and push. Analyze James-Stein shrinkage on 1970 baseball averages In the bash Terminal, run git log --oneline -3. CP/CR.",
@@ -678,15 +651,15 @@ learnr2::question(
 
 ###
 
-Ordinary least-squares linear regression is maximum likelihood estimation for a multivariate slope vector $\beta \in \mathbb{R}^p$, where correlated predictors inflate individual slope variances far more violently than `90`-at-bat binomial noise.
+Least squares regression is maximum likelihood for a whole vector of slopes. When the predictors are correlated, the variance of each slope can grow very large.
 
 ## Ridge regression and Bayesian shrinkage on diabetes progression
 
-Linear regression estimates $\widehat{\beta} = (X^\top X)^{-1} X^\top y$ with covariance matrix $\sigma^2 (X^\top X)^{-1}$, which explodes along any direction where correlated predictors make $X^\top X$ nearly singular. This section analyzes all `442` patients and `10` baseline clinical predictors in `diabetes` from **CASIdata** to show how Hoerl and Kennard's $\ell_2$ ridge penalty and its Gaussian Bayesian prior tame collinear cholesterol slopes.
+When predictors are correlated, least squares slopes become unstable. This section uses the 442 patients in `diabetes` from **CASIdata** to show how ridge regression, which also has a Bayesian reading, steadies them.
 
 ### Exercise 1
 
-Start a new chunk in `analysis.qmd` that loads `diabetes` with `data(diabetes, package = "CASIdata")`, drops the row-index column `X`, and prints the `442`-row tibble of `10` baseline predictors (`age` through `glu`) and one-year disease progression (`prog`). Render.
+Start a new chunk that loads `diabetes` from **CASIdata**, drops the row-number column `X`, and prints the result. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -694,7 +667,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: ridge-regression-and-bayesian-shrinkage-on-diabetes-progression-1
 #| echo: false
 learnr2::question(
-  "Start a new chunk in analysis.qmd that loads diabetes with data(diabetes, package = \"CASIdata\"), drops the row-index column X, and prints the 442-row tibble of 10 baseline predictors (age through glu) and one-year disease progression (prog). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Start a new chunk that loads diabetes from CASIdata, drops the row-number column X, and prints the result. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -712,11 +685,11 @@ as_tibble(diabetes) |>
 
 ###
 
-Assembled by Efron, Hastie, Johnstone, and Tibshirani (2004), `diabetes` records `age`, `sex`, body mass index (`bmi`), mean arterial blood pressure (`map`), six blood serum markers—total cholesterol (`tc`), low-density lipoprotein (`ldl`), high-density lipoprotein (`hdl`), total-to-HDL cholesterol ratio (`tch`), log triglycerides (`ltg`), and glucose (`glu`)—and quantitative one-year disease progression `prog` across `442` patients.
+Each of the 442 rows is a patient, with 10 baseline measurements from `age` to `glu`, six of them from blood tests. `prog` measures how far the disease progressed after one year.
 
 ### Exercise 2
 
-Replace the code in that chunk to summarize all `11` variables (`age` through `prog`) after dropping `X`, displaying `variable`, `mean`, `sd`, `min`, and `max` rounded to `2` decimal places. Render.
+Replace the code in that chunk so that it shows the mean, standard deviation, minimum, and maximum of each of the 11 variables. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -724,7 +697,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: ridge-regression-and-bayesian-shrinkage-on-diabetes-progression-2
 #| echo: false
 learnr2::question(
-  "Replace the code in that chunk to summarize all 11 variables (age through prog) after dropping X, displaying variable, mean, sd, min, and max rounded to 2 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code in that chunk so that it shows the mean, standard deviation, minimum, and maximum of each of the 11 variables. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -750,11 +723,11 @@ as_tibble(diabetes) |>
 
 ###
 
-One-year progression `prog` averages `152.13` (`SD = 77.09`, spanning `25` to `346`), while predictor scales differ by two orders of magnitude: `tc` has `SD = 34.61` (`97` to `301`) whereas `ltg` has `SD = 0.23` (`1.41` to `2.65`). Unlike ordinary least squares, an $\ell_2$ penalty $\lambda \sum \beta_j^2$ is not scale-equivariant, so every predictor must be centered and standardized before ridging.
+The predictors sit on very different scales: `tc` has a standard deviation of 34.61, while `ltg` has 0.23. A ridge penalty depends on scale, so the predictors must be standardized before it is applied.
 
 ### Exercise 3
 
-Compute all `45` pairwise Pearson correlations among the `10` baseline predictors (`age` through `glu`) and print the `6` pairs with the largest absolute correlation (`var1`, `var2`, and `r` rounded to `3` decimals). Render.
+Replace the code so that it finds the correlation between every pair of the 10 predictors and shows the 6 pairs with the largest correlations, ignoring sign. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -762,7 +735,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: ridge-regression-and-bayesian-shrinkage-on-diabetes-progression-3
 #| echo: false
 learnr2::question(
-  "Compute all 45 pairwise Pearson correlations among the 10 baseline predictors (age through glu) and print the 6 pairs with the largest absolute correlation (var1, var2, and r rounded to 3 decimals). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code so that it finds the correlation between every pair of the 10 predictors and shows the 6 pairs with the largest correlations, ignoring sign. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -787,11 +760,11 @@ as_tibble(as.table(cor_mat), .name_repair = ~ c("var1", "var2", "r")) |>
 
 ###
 
-Serum lipids are tightly coupled: `ldl` and `tc` correlate at $r = 0.897$, `hdl` and the cholesterol ratio `tch` correlate at `-0.738`, and `ldl`, `ltg`, and `tc` all correlate between `0.516` and `0.660` with `tch` or each other. Because total cholesterol is nearly the sum of LDL, HDL, and triglyceride-linked VLDL cholesterol, $X^\top X$ carries a near-zero eigenvalue (`0.0076`) along that lipid balance.
+`ldl` and `tc` have a correlation of 0.897, so the data can barely tell their effects apart. Total cholesterol is close to the sum of the other cholesterol measures, which makes the predictors nearly redundant.
 
 ### Exercise 4
 
-Center `prog` at `0` and standardize each of the `10` predictors so every column has mean `0` and sum of squares `1` ($S_{jj} = 1$ in $S = X^\top X$). Compute ordinary least squares $\widehat{\beta}(0) = S^{-1} X^\top y$ and ridge regression $\widehat{\beta}(0.1) = (S + 0.1 I)^{-1} X^\top y$ alongside exact standard errors from $\widehat{\sigma}^2 S^{-1}$ and $\widehat{\sigma}^2 (S + 0.1 I)^{-1} S (S + 0.1 I)^{-1}$ using the unbiased OLS residual scale $\widehat{\sigma} = \sqrt{\text{RSS} / (442 - 10 - 1)}$. Display `term`, `ols_est`, `ridge_01_est`, `ols_se`, and `ridge_01_se` rounded to whole integers (`0` decimal places). Render.
+Replace the code to center `prog`, standardize each predictor to mean 0 and sum of squares 1, and fit both least squares and ridge regression with a penalty of 0.1. Show each slope and its standard error under both fits. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -799,7 +772,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: ridge-regression-and-bayesian-shrinkage-on-diabetes-progression-4
 #| echo: false
 learnr2::question(
-  "Center prog at 0 and standardize each of the 10 predictors so every column has mean 0 and sum of squares 1 (S_jj = 1 in S = X'X). Compute ordinary least squares beta_hat(0) = S^(-1) X'y and ridge regression beta_hat(0.1) = (S + 0.1 * I)^(-1) X'y alongside exact standard errors from sigma_hat^2 * S^(-1) and sigma_hat^2 * (S + 0.1 * I)^(-1) * S * (S + 0.1 * I)^(-1) using the unbiased OLS residual scale sigma_hat = sqrt(RSS / (442 - 10 - 1)). Display term, ols_est, ridge_01_est, ols_se, and ridge_01_se rounded to whole integers (0 decimal places). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code to center prog, standardize each predictor to mean 0 and sum of squares 1, and fit both least squares and ridge regression with a penalty of 0.1. Show each slope and its standard error under both fits. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -833,44 +806,19 @@ tibble(
 
 ###
 
-Collinearity inflates `ols_est` into violent cancelling swings—`tc = -792` (`ols_se = 417`) pitted against `ldl = 477` (`ols_se = 339`)—making "bad cholesterol" `ldl` appear strongly harmful only to offset an enormous negative total-cholesterol slope. Adding $\lambda = 0.1$ collapses `tc` to `-83` (`ridge_01_se = 44`, nearly a `10x` SE cut!), flips `ldl` to `-71` (`ridge_01_se = 52`), and shifts `hdl` from `101` to `-189` while leaving well-conditioned `bmi` (`520` to `490`) and `map` (`324` to `302`) intact.
+Least squares gives `tc` and `ldl` huge slopes of opposite sign that mostly cancel. A ridge penalty of 0.1 shrinks `tc` from -792 to -83 and cuts its standard error about tenfold.
 
 ### Exercise 5
 
-Record a spoken explanation describing what that `10`-predictor comparison table shows between ordinary least squares (`lambda = 0`) and ridge regression (`lambda = 0.1`), including both the slope estimates and their standard errors.
+Replace the code to show that, with a penalty of 0.1, three routes give the same slopes: the ridge formula, the posterior mean under a normal prior centered at zero, and **glmnet**. Show each route's slopes and their differences from the formula. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
 ```{r}
 #| label: ridge-regression-and-bayesian-shrinkage-on-diabetes-progression-5
 #| echo: false
 learnr2::question(
-  "Record a spoken explanation describing what that 10-predictor comparison table shows between ordinary least squares (lambda = 0) and ridge regression (lambda = 0.1), including both the slope estimates and their standard errors.",
-  type = "reflection",
-  allow_audio = TRUE,
-  allow_text = FALSE,
-  max_seconds = 45,
-  show_text = FALSE
-)
-```
-
-###
-
-Under ordinary least squares, collinear lipid predictors swing wildly with huge standard errors: `tc` is `-792` (`SE = 417`) and `ldl` is `+477` (`SE = 339`). At ridge penalty `lambda = 0.1`, `tc` shrinks nearly tenfold to `-83` with its standard error dropping almost tenfold to `44`, `ldl` flips sign to `-71` (`SE = 52`), and `ltg` shrinks from `751` to `444` (`SE` from `172` to `58`), while stable clinical predictors like `bmi` (`520` to `490`) and `map` (`324` to `302`) barely change.
-
-###
-
-Adding $\lambda I$ to $S = X^\top X$ raises every eigenvalue $d_j^2$ to $d_j^2 + \lambda$: when $d_j^2 \approx 1$ adding `0.1` changes little, whereas when $d_{10}^2 = 0.0076$ adding `0.1` multiplies the denominator fourteenfold and quenches the collinear explosion.
-
-### Exercise 6
-
-Verify the three-way identity uniting linear-algebra ridge $(S + \lambda I)^{-1} X^\top y$, the Gaussian Bayesian posterior mean $\mathbb{E}[\beta \mid \widehat{\beta}] = (S + \lambda I)^{-1} S \widehat{\beta}$ under normal prior $\beta \sim \mathcal{N}_p(0, (\sigma^2 / \lambda) I)$, and **glmnet** coordinate descent (`glmnet(..., alpha = 0, standardize = FALSE, intercept = FALSE, control = list(thresh = 1e-14))` evaluated at $\lambda_{\text{glmnet}} = 0.1 \cdot s_y / n$, where $s_y = \sqrt{\text{mean}(y_c^2)}$ matches **glmnet**'s internal objective scaling) at $\lambda = 0.1$. Display `term`, `matrix_ridge`, `bayes_post_mean`, `glmnet_ridge` (rounded to `0` decimals), `abs_diff_bayes` (rounded to `6` decimals), and `abs_diff_glmnet` (rounded to `4` decimals). Render.
-
-In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
-
-```{r}
-#| label: ridge-regression-and-bayesian-shrinkage-on-diabetes-progression-6
-#| echo: false
-learnr2::question(
-  "Verify the three-way identity uniting linear-algebra ridge (S + lambda * I)^(-1) X'y, the Gaussian Bayesian posterior mean E[beta | beta_hat] = (S + lambda * I)^(-1) S * beta_hat under normal prior beta ~ N_p(0, (sigma^2 / lambda) * I), and glmnet coordinate descent (glmnet(..., alpha = 0, standardize = FALSE, intercept = FALSE, control = list(thresh = 1e-14)) evaluated at lambda_glmnet = 0.1 * s_y / n, where s_y = sqrt(mean(y_c^2)) matches glmnet's internal objective scaling) at lambda = 0.1. Display term, matrix_ridge, bayes_post_mean, glmnet_ridge (rounded to 0 decimals), abs_diff_bayes (rounded to 6 decimals), and abs_diff_glmnet (rounded to 4 decimals). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code to show that, with a penalty of 0.1, three routes give the same slopes: the ridge formula, the posterior mean under a normal prior centered at zero, and glmnet. Show each route's slopes and their differences from the formula. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -879,7 +827,7 @@ learnr2::question(
 ###
 
 ```{r}
-#| label: ridge-regression-and-bayesian-shrinkage-on-diabetes-progression-6-answer
+#| label: ridge-regression-and-bayesian-shrinkage-on-diabetes-progression-5-answer
 #| echo: true
 data(diabetes, package = "CASIdata")
 diab <- as_tibble(diabetes) |> select(-X)
@@ -911,19 +859,19 @@ tibble(
 
 ###
 
-Closed-form matrix inversion and the Gaussian posterior mean match to `0` (`10^-13`), and coordinate-descent `glmnet()` agrees within `0.0005` on every slope. Minimizing penalized least squares $\|y - X\beta\|_2^2 + \lambda \|\beta\|_2^2$ is mathematically identical to maximizing a Gaussian log-posterior (MAP estimation) under an isotropic normal prior $\beta_j \stackrel{\text{iid}}{\sim} \mathcal{N}(0, \sigma^2 / \lambda)$.
+The formula and the posterior mean match exactly, and **glmnet** agrees to within 0.0005. Ridge regression is Bayesian estimation with a normal prior, centered at zero, on every slope.
 
-### Exercise 7
+### Exercise 6
 
-Track effective model degrees of freedom $\text{df}(\lambda) = \text{tr}[X(X^\top X + \lambda I)^{-1} X^\top] = \sum_{j=1}^{10} d_j^2 / (d_j^2 + \lambda)$ (using singular values $d_j$ from `svd(X_std)$d`), Euclidean slope length `l2_norm` ($\|\widehat{\beta}(\lambda)\|_2$), `tc_coef`, `ldl_coef`, and `tc_se` across `lambda = c(0, 0.01, 0.05, 0.10, 0.25, 1.00)`, rounding `eff_df` to `2` decimals and the remaining four columns to whole integers (`0` decimals). Render.
+Replace the code so that, for penalties of 0, 0.01, 0.05, 0.10, 0.25, and 1, it shows the effective degrees of freedom, the length of the slope vector, the `tc` and `ldl` slopes, and the standard error of `tc`. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
 ```{r}
-#| label: ridge-regression-and-bayesian-shrinkage-on-diabetes-progression-7
+#| label: ridge-regression-and-bayesian-shrinkage-on-diabetes-progression-6
 #| echo: false
 learnr2::question(
-  "Track effective model degrees of freedom df(lambda) = sum(d_j^2 / (d_j^2 + lambda)) (using singular values d_j from svd(X_std)$d), Euclidean slope length l2_norm, tc_coef, ldl_coef, and tc_se across lambda = c(0, 0.01, 0.05, 0.10, 0.25, 1.00), rounding eff_df to 2 decimals and the remaining four columns to whole integers (0 decimals). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code so that, for penalties of 0, 0.01, 0.05, 0.10, 0.25, and 1, it shows the effective degrees of freedom, the length of the slope vector, the tc and ldl slopes, and the standard error of tc. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -932,7 +880,7 @@ learnr2::question(
 ###
 
 ```{r}
-#| label: ridge-regression-and-bayesian-shrinkage-on-diabetes-progression-7-answer
+#| label: ridge-regression-and-bayesian-shrinkage-on-diabetes-progression-6-answer
 #| echo: true
 data(diabetes, package = "CASIdata")
 diab <- as_tibble(diabetes) |> select(-X)
@@ -961,19 +909,19 @@ map_dfr(c(0, 0.01, 0.05, 0.10, 0.25, 1.00), function(l) {
 
 ###
 
-Notice how a tiny penalty $\lambda = 0.01$ shaves off just `0.75` effective degrees of freedom (`10.00` down to `9.25`—selectively zeroing out the single redundant lipid direction!) yet slashes `tc_se` more than in half (`417` to `194`) and `l2_norm` from `1378` to `988`. By $\lambda = 0.10$ (`eff_df = 7.64`), `ldl_coef` has already crossed below zero (`-71`) and `tc_se` stands at `44`.
+A penalty of just 0.01 costs less than one degree of freedom, yet it cuts the standard error of `tc` from 417 to 194. Most of the penalty falls on the one direction in which the predictors are nearly redundant.
 
-### Exercise 8
+### Exercise 7
 
-Contrast directional ridge shrinkage ($\lambda = 0.1$) with the regression James-Stein estimator $\widetilde{\beta}^{\text{JS}} = [1 - (p - 2)\widehat{\sigma}^2 / (\widehat{\beta}^\top S \widehat{\beta})] \widehat{\beta}$ by displaying `term`, `ols_est`, `reg_js_est`, and `ridge_01_est` rounded to whole integers (`0` decimals) for `bmi`, `map`, `tc`, `ldl`, `hdl`, and `ltg`. Render.
+Replace the code to compare least squares, ridge with a penalty of 0.1, and the regression version of James-Stein, which shrinks every slope by the same factor. Show the three sets of slopes for `bmi`, `map`, `tc`, `ldl`, `hdl`, and `ltg`. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
 ```{r}
-#| label: ridge-regression-and-bayesian-shrinkage-on-diabetes-progression-8
+#| label: ridge-regression-and-bayesian-shrinkage-on-diabetes-progression-7
 #| echo: false
 learnr2::question(
-  "Contrast directional ridge shrinkage (lambda = 0.1) with the regression James-Stein estimator beta_tilde_JS = [1 - (p - 2) * sigma_hat^2 / (beta_hat' S beta_hat)] * beta_hat by displaying term, ols_est, reg_js_est, and ridge_01_est rounded to whole integers (0 decimals) for bmi, map, tc, ldl, hdl, and ltg. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code to compare least squares, ridge with a penalty of 0.1, and the regression version of James-Stein, which shrinks every slope by the same factor. Show the three sets of slopes for bmi, map, tc, ldl, hdl, and ltg. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -982,7 +930,7 @@ learnr2::question(
 ###
 
 ```{r}
-#| label: ridge-regression-and-bayesian-shrinkage-on-diabetes-progression-8-answer
+#| label: ridge-regression-and-bayesian-shrinkage-on-diabetes-progression-7-answer
 #| echo: true
 data(diabetes, package = "CASIdata")
 diab <- as_tibble(diabetes) |> select(-X)
@@ -1006,19 +954,19 @@ tibble(
 
 ###
 
-Because $\widehat{\beta}^\top S \widehat{\beta} = \|X\widehat{\beta}\|_2^2$ is large on `diabetes`, regression James-Stein multiplies every slope uniformly by `0.983`—guaranteeing lower fitted-value error $\mathbb{E}\|X\widetilde{\beta}^{\text{JS}} - X\beta\|_2^2 < p\sigma^2$ yet leaving `tc = -778` and `ldl = 469` completely unstabilized. Unlike Fisher's unified theory of optimal unbiased estimation, biased estimation has no single all-purpose winner: regression James-Stein targets prediction norm $X\beta$, whereas ridge regression targets coordinate stability in $\beta$ itself.
+Regression James-Stein multiplies every slope by 0.983, so `tc` and `ldl` stay huge. It improves the predictions as a whole, while ridge steadies the individual slopes, and no single biased estimator is best for every goal.
 
-### Exercise 9
+### Exercise 8
 
-Run `10`-fold cross-validation (`set.seed(1)`) on the raw `442 x 10` predictor matrix predicting `prog` with `cv.glmnet(X_raw, diab$prog, alpha = 0)`, and print the `10` raw-unit clinical slopes comparing unpenalized `lm(prog ~ ., data = diab)` (`ols_raw`) against `coef(cv_fit, s = "lambda.min")` (`cv_min_raw`) and `coef(cv_fit, s = "lambda.1se")` (`cv_1se_raw`), all rounded to `2` decimals. Render.
+Replace the code to choose the ridge penalty by 10-fold cross-validation (`set.seed(1)`) on the unstandardized predictors. Show each least squares slope next to the ridge slopes at the penalty with the lowest error and at the largest penalty within one standard error of it. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
 ```{r}
-#| label: ridge-regression-and-bayesian-shrinkage-on-diabetes-progression-9
+#| label: ridge-regression-and-bayesian-shrinkage-on-diabetes-progression-8
 #| echo: false
 learnr2::question(
-  "Run 10-fold cross-validation (set.seed(1)) on the raw 442 x 10 predictor matrix predicting prog with cv.glmnet(X_raw, diab$prog, alpha = 0), and print the 10 raw-unit clinical slopes comparing unpenalized lm(prog ~ ., data = diab) (ols_raw) against coef(cv_fit, s = \"lambda.min\") (cv_min_raw) and coef(cv_fit, s = \"lambda.1se\") (cv_1se_raw), all rounded to 2 decimals. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code to choose the ridge penalty by 10-fold cross-validation (set.seed(1)) on the unstandardized predictors. Show each least squares slope next to the ridge slopes at the penalty with the lowest error and at the largest penalty within one standard error of it. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -1027,7 +975,7 @@ learnr2::question(
 ###
 
 ```{r}
-#| label: ridge-regression-and-bayesian-shrinkage-on-diabetes-progression-9-answer
+#| label: ridge-regression-and-bayesian-shrinkage-on-diabetes-progression-8-answer
 #| echo: true
 data(diabetes, package = "CASIdata")
 diab <- as_tibble(diabetes) |> select(-X)
@@ -1045,19 +993,19 @@ tibble(
 
 ###
 
-Cross-validation (`lambda.min = 4.52`, `CV RMSE = 54.8`, and `lambda.1se = 50.73`, `CV RMSE = 56.5`) keeps out-of-sample prediction error flat because squared bias roughly offsets reduced prediction variance on $p = 10$ predictors, yet on clinical mg/dL units `lambda.min` already cuts `tc` from `-1.09` to `-0.16` and flips `ldl` from `+0.75` to `-0.08` while keeping `bmi` steady (`5.60` to `5.44`). Notice too that every $\ell_2$-penalized slope remains nonzero—setting exact zeros requires replacing $\lambda \|\beta\|_2^2$ with the $\ell_1$ lasso penalty $\lambda \|\beta\|_1$ in Chapter 16.
+At the penalty with the lowest error, the `ldl` slope flips from 0.75 to -0.08, while `bmi` barely moves. Ridge never sets a slope exactly to zero, which takes a different penalty, the lasso.
 
-### Exercise 10
+### Exercise 9
 
-Build a rough ridge coefficient trace plot across `lambda = seq(0, 0.25, by = 0.005)` on the standardized `diabetes` matrix `X_std` ($S_{jj} = 1$) and centered `prog`, plotting all `10` trajectories $\widehat{\beta}_j(\lambda)$ against `lambda` with a dashed horizontal line at `0`. Render.
+Replace the code with a rough plot of how each of the 10 standardized slopes changes as the penalty rises from 0 to 0.25 in steps of 0.005, with a dashed line at zero. Render.
 
 Take a screenshot of the plot in your rendered page and paste it below.
 
 ```{r}
-#| label: ridge-regression-and-bayesian-shrinkage-on-diabetes-progression-10
+#| label: ridge-regression-and-bayesian-shrinkage-on-diabetes-progression-9
 #| echo: false
 learnr2::question(
-  "Build a rough ridge coefficient trace plot across lambda = seq(0, 0.25, by = 0.005) on the standardized diabetes matrix X_std (S_jj = 1) and centered prog, plotting all 10 trajectories beta_hat_j(lambda) against lambda with a dashed horizontal line at 0. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  "Replace the code with a rough plot of how each of the 10 standardized slopes changes as the penalty rises from 0 to 0.25 in steps of 0.005, with a dashed line at zero. Render. Take a screenshot of the plot in your rendered page and paste it below.",
   type = "reflection",
   allow_image = TRUE,
   allow_text = FALSE,
@@ -1068,7 +1016,7 @@ learnr2::question(
 ###
 
 ```{r}
-#| label: ridge-regression-and-bayesian-shrinkage-on-diabetes-progression-10-answer
+#| label: ridge-regression-and-bayesian-shrinkage-on-diabetes-progression-9-answer
 #| echo: true
 #| fig-alt: "Rough ridge coefficient trace plot showing 10 standardized diabetes regression slopes on the vertical axis (-792 to +751) across penalty parameter lambda from 0.00 to 0.25 on the horizontal axis. Four lipid curves (tc, ldl, ltg, hdl) bend steeply between lambda = 0 and 0.05 before leveling out, while bmi, map, and sex decay gently."
 data(diabetes, package = "CASIdata")
@@ -1093,19 +1041,19 @@ map_dfr(seq(0, 0.25, by = 0.005), function(lam) {
 
 ###
 
-All `10` curves start at their OLS heights on the left edge (`lambda = 0`), but four trajectories (`tc`, `ldl`, `ltg`, and `hdl`) bend violently inside the first `0.05` penalty units—where `ldl` plunges straight across zero—while `bmi`, `map`, and `sex` glide nearly horizontally.
+The four lipid curves, `tc`, `ldl`, `ltg`, and `hdl`, bend sharply before a penalty of 0.05, and `ldl` crosses zero. The curves for `bmi`, `map`, and `sex` stay nearly flat.
 
-### Exercise 11
+### Exercise 10
 
-Polish that standardized diabetes ridge trace (`lambda` from `0` to `0.25`) into a finished graphic: group the `10` curves by clinical stability (`"Collinear Lipid Predictors (tc, ldl, ltg, hdl)"`, `"Stable Clinical Signals (bmi, map, sex)"`, `"Minor Predictors (tch, glu, age)"`), label each variable directly along the left edge (`lambda = 0`) so readers never have to decode a `10`-item color legend, mark `lambda = 0.10` with a dashed vertical line, format the y-axis with `label_comma()`, apply `theme_minimal()`, and include a clear title, a takeaway subtitle citing `tc` shrinking from `-792` to `-83` and `ldl` flipping from `+477` to `-71` at `lambda = 0.10` while `bmi` stays at `+490`, readable axis titles, and a source caption. Render.
+Improve the plot. Color the curves in three groups, the lipids, the stable clinical signals, and the minor predictors, label each curve at its left end, and add a dashed line at a penalty of 0.10. Add a title, a subtitle that states the main finding, axis labels, a source caption, and a minimal theme. Render.
 
 Take a screenshot of the plot in your rendered page and paste it below.
 
 ```{r}
-#| label: ridge-regression-and-bayesian-shrinkage-on-diabetes-progression-11
+#| label: ridge-regression-and-bayesian-shrinkage-on-diabetes-progression-10
 #| echo: false
 learnr2::question(
-  "Polish that standardized diabetes ridge trace (lambda from 0 to 0.25) into a finished graphic: group the 10 curves by clinical stability (\"Collinear Lipid Predictors (tc, ldl, ltg, hdl)\", \"Stable Clinical Signals (bmi, map, sex)\", \"Minor Predictors (tch, glu, age)\"), label each variable directly along the left edge (lambda = 0) so readers never have to decode a 10-item color legend, mark lambda = 0.10 with a dashed vertical line, format the y-axis with label_comma(), apply theme_minimal(), and include a clear title, a takeaway subtitle citing tc shrinking from -792 to -83 and ldl flipping from +477 to -71 at lambda = 0.10 while bmi stays at +490, readable axis titles, and a source caption. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  "Improve the plot. Color the curves in three groups, the lipids, the stable clinical signals, and the minor predictors, label each curve at its left end, and add a dashed line at a penalty of 0.10. Add a title, a subtitle that states the main finding, axis labels, a source caption, and a minimal theme. Render. Take a screenshot of the plot in your rendered page and paste it below.",
   type = "reflection",
   allow_image = TRUE,
   allow_text = FALSE,
@@ -1116,7 +1064,7 @@ learnr2::question(
 ###
 
 ```{r}
-#| label: ridge-regression-and-bayesian-shrinkage-on-diabetes-progression-11-answer
+#| label: ridge-regression-and-bayesian-shrinkage-on-diabetes-progression-10-answer
 #| echo: true
 #| fig-alt: "Polished standardized ridge trace for 442 diabetes patients across lambda from 0.00 to 0.25, with direct variable labels on the left and a dashed vertical line at lambda = 0.10. Red collinear lipid paths change sharply by lambda = 0.10 (tc rises from -792 to -83, ldl drops across zero from +477 to -71, ltg falls from +751 to +444, and hdl drops from +101 to -189), while blue clinical signals bmi (+520 to +490), map (+324 to +302), and sex (-240 to -207) remain stable."
 data(diabetes, package = "CASIdata")
@@ -1194,17 +1142,17 @@ ggplot(ridge_path, aes(x = lambda, y = estimate, group = term, color = role)) +
 
 ###
 
-Direct left-margin labels turn Hoerl and Kennard's ridge trace into an immediate diagnostic for multicollinearity: the four red serum-lipid curves untangle their cancelling OLS artifacts before `lambda = 0.10`, leaving `bmi` (`+490`) and `ltg` (`+444`) clearly visible as the two dominant positive predictors of one-year diabetes progression.
+A plot of slopes against the penalty is called a ridge trace, and it is a quick check for collinearity. Once the lipid curves settle, `bmi` and `ltg` stand out as the two strongest positive predictors.
 
-### Exercise 12
+### Exercise 11
 
-Describe out loud what your finished diabetes ridge-trace graphic shows as `lambda` increases from `0` to `0.25`.
+Describe what this graphic shows.
 
 ```{r}
-#| label: ridge-regression-and-bayesian-shrinkage-on-diabetes-progression-12
+#| label: ridge-regression-and-bayesian-shrinkage-on-diabetes-progression-11
 #| echo: false
 learnr2::question(
-  "Describe out loud what your finished diabetes ridge-trace graphic shows as lambda increases from 0 to 0.25.",
+  "Describe what this graphic shows.",
   type = "reflection",
   allow_audio = TRUE,
   allow_text = FALSE,
@@ -1215,15 +1163,15 @@ learnr2::question(
 
 ###
 
-The graphic plots standardized regression slopes for all `10` baseline diabetes predictors across `442` patients as the ridge penalty `lambda` increases from `0.00` to `0.25`. Four collinear serum-lipid slopes move rapidly at small penalties—by the dashed `lambda = 0.10` mark, total cholesterol `tc` rises from `-792` to `-83`, `ldl` drops across zero from `+477` to `-71`, `ltg` shrinks from `+751` to `+444`, and `hdl` shifts from `+101` to `-189`—whereas non-collinear clinical predictors `bmi` (`+520` to `+490`), `map` (`+324` to `+302`), and `sex` (`-240` to `-207`) decline smoothly and remain stable.
+The graphic shows how the 10 standardized slopes change as the ridge penalty grows from 0 to 0.25. By a penalty of 0.10, total cholesterol shrinks from -792 to -83 and LDL flips from +477 to -71, while BMI stays near +490.
 
 ###
 
-What began with `10` correlated clinical predictors in `diabetes` scales to thousands or millions of features in modern genomics and machine learning, where unbiased estimation is impossible and regularization is mandatory.
+The diabetes data have only 10 predictors, but genomics and machine learning problems can have thousands. With that many, unbiased estimates become unusable, and some form of shrinkage is required.
 
 ## Summary
 
-This tutorial covered Chapter 7: James-Stein Estimation and Ridge Regression from [*Computer Age Statistical Inference: Algorithms, Evidence, and Data Science*](https://hastie.su.domains/CASI/) by Bradley Efron and Trevor Hastie. You have learned how deliberate shrinkage toward a central target lowers total squared error across multiple parameters by predicting `1970` Major League batting averages with the James-Stein rule and stabilizing collinear clinical slopes in `diabetes` with ridge regression.
+This tutorial covered Chapter 7: James-Stein Estimation and Ridge Regression from [*Computer Age Statistical Inference: Algorithms, Evidence, and Data Science*](https://hastie.su.domains/CASI/) by Bradley Efron and Trevor Hastie. You shrank early-season batting averages with the James-Stein rule and steadied correlated diabetes slopes with ridge regression.
 
 For deeper background on the methods introduced in this chapter, read Bradley Efron and Carl Morris's [*Data Analysis Using Stein's Estimator and Its Generalizations*](https://doi.org/10.1080/01621459.1975.10479864) in the *Journal of the American Statistical Association* and Arthur E. Hoerl and Robert W. Kennard's [*Ridge Regression: Biased Estimation for Nonorthogonal Problems*](https://doi.org/10.1080/00401706.1970.10488634) in *Technometrics*.
 
@@ -1249,7 +1197,7 @@ Your answer should look like `https://github.com/your-github-username/james-stei
 
 ###
 
-Your completed page pairs the two pillars of shrinkage estimation: empirical Bayes James-Stein pooling cutting `18`-batter prediction error in half while highlighting Roberto Clemente's outlier bias, and $\ell_2$ ridge regularization taming a `10`-fold variance inflation between total and LDL cholesterol across `442` diabetes patients.
+James-Stein pooling halved the prediction error for 18 batters but treated Clemente badly, and ridge regression tamed the huge, cancelling slopes of `tc` and `ldl`. Both trade a little bias for a large cut in variance.
 
 ### Exercise 2
 
@@ -1277,7 +1225,7 @@ Your answer should look like `https://your-github-username.github.io/james-stein
 
 ###
 
-James-Stein shrinkage and ridge regression launched the modern regularization era, trading strict Fisherian unbiasedness for dramatic variance reductions across high-dimensional parameter vectors.
+James-Stein estimation and ridge regression began the modern use of regularization. Both give up unbiasedness to reduce variance when many parameters are estimated at once.
 
 ## Your Answers
 
